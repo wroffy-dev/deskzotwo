@@ -1,7 +1,7 @@
 import { actorRef, cmsAudit, refLabels, type CmsActor } from "@/lib/cms/audit";
 import { CmsRefused, DEFAULT_SEARCH_POLICY, LLMS_SUMMARY_MAX, type EffectiveSearchPolicy, type SearchPolicy, type SearchPolicyDetail } from "@/lib/cms/types";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { shared } from "@/lib/cluster/hub";
 
 /**
@@ -113,7 +113,7 @@ export const forgetSearchPolicy = shared("forgetSearchPolicy", (): void => {
 // ─── The Search & AI page ────────────────────────────────────────────────────────────────────────
 
 function siteOriginForLinks(): string {
-  const host = `${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
+  const host = `${platformDomain()}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 

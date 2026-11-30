@@ -18,6 +18,7 @@ import { ConsoleTimeZoneSetting } from "@/components/console/settings/time-zone-
 import { AlertRecipientsSetting } from "@/components/console/settings/alert-recipients-setting";
 import { consoleZone } from "@/lib/platform/console-clock";
 import { zoneOptions } from "@/lib/time/zones";
+import { platformDomain } from "@/lib/tenancy/host";
 import { LinkedSignInSwitch } from "@/components/console/settings/linked-sign-in-setting";
 import { AutomateSwitch } from "@/components/console/settings/automate-setting";
 import { platformPause } from "@/lib/automate/switches";
@@ -404,6 +405,22 @@ export default async function ConsoleSettingsPage() {
             ) : (
               <p className="text-sm text-muted">{"Deskzo AI settings appear once this release's migrations have run."}</p>
             )}
+          </Panel>
+
+          <Panel
+            id="domains"
+            title="Domains"
+            description="The domains the platform answers on: workspaces at <name>.<domain>, the site and signup at www.<domain>. One is primary."
+            footer={
+              <Link href="/settings/domains" className={LINK}>
+                {caps.owner ? "Manage domains" : "See domains"}
+                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              </Link>
+            }
+          >
+            <p className="text-sm text-muted">
+              Primary: <span className="font-mono text-text">{platformDomain()}</span>
+            </p>
           </Panel>
 
           <Panel

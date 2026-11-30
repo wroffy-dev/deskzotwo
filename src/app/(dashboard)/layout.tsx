@@ -68,7 +68,7 @@ import { supportLauncherState } from "@/actions/support";
 import { getSupportAccess } from "@/actions/support-access";
 import { SupportLauncher } from "@/components/support/support-launcher";
 import { linkedSignInEnabled } from "@/lib/platform/linked/groups";
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 import { WorkspaceSwitcher } from "@/components/linked/workspace-switcher";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 import { ChatLiveProvider } from "@/components/chat/chat-live";
@@ -360,7 +360,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             {canSwitch && (
               <div className="flex items-center justify-between gap-2 py-1">
                 Workspace
-                <WorkspaceSwitcher current={{ name: (await currentTenant()).name, initials: "", logoDataUrl: branding.logoDataUrl }} domain={PLATFORM_DOMAIN} />
+                <WorkspaceSwitcher current={{ name: (await currentTenant()).name, initials: "", logoDataUrl: branding.logoDataUrl }} domain={platformDomain()} />
               </div>
             )}
             {!viewAs && viewAsTargets.length > 0 && (
@@ -410,7 +410,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 // name is the product's default, the same for all of them, and a switcher can't tell them apart.
                 // Initials come from that name too (blank lets the mark work them out).
                 current={{ name: (await currentTenant()).name, initials: "", logoDataUrl: branding.logoDataUrl }}
-                domain={PLATFORM_DOMAIN}
+                domain={platformDomain()}
               />
               </div>
             )}

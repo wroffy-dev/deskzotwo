@@ -7,7 +7,7 @@ import { billingStanding } from "@/lib/billing/lifecycle";
 import { platformApiOrigin } from "@/lib/platform/staff";
 import { autoDeprovision, gatewayModes, getSetting, secretsSet, signupOpen, trialDays } from "@/lib/platform/settings";
 import { subdomainHost } from "@/lib/tenancy/registry";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { lastSends } from "@/lib/platform/invite-mail";
 import { dayKeyLabel } from "@/lib/console-shared/format";
 import { actorLabel } from "@/lib/console-shared/labels";
@@ -538,7 +538,7 @@ export async function invitesBoard(f: InviteFilters, now = new Date()): Promise<
     : [];
   const [extras, sends] = await Promise.all([inviteExtras(rows, now), lastSends(rows.map((r) => r.codeHash)).catch(() => new Map())]);
   // Where people sign up: the public site's own address (the same one the invitation message gives).
-  const siteHost = `www.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
+  const siteHost = `www.${platformDomain()}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
   return {
     rows: rows.map((r) => {
       const extra = extras.get(r.codeHash)!;
@@ -565,7 +565,7 @@ export async function invitesBoard(f: InviteFilters, now = new Date()): Promise<
     counts: { live, used, expired, all },
     signupOpen: open,
     signupUrl: `${protocolFor(siteHost)}://${siteHost}/signup`,
-    workspaceSuffix: `.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`,
+    workspaceSuffix: `.${platformDomain()}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`,
     plans: offered,
   };
 }

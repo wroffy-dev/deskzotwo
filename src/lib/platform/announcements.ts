@@ -7,7 +7,7 @@ import { ConsoleRefused } from "@/lib/platform/refused";
 import type { Tenant } from "@/lib/tenancy/state";
 import { shared } from "@/lib/cluster/hub";
 import { notMigratedYet } from "@/lib/not-migrated";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 
 /**
  * Platform announcements: a banner the console puts across the top of workspaces' pages — to all of
@@ -321,7 +321,7 @@ function plainText(input: unknown, what: string): string {
 /** The platform's public site, as a link to it must name it: its scheme, host (bare or www.) and port. */
 function siteParts(): { protocol: string; hosts: string[]; port: string } {
   const port = process.env.PLATFORM_PORT?.trim() ?? "";
-  return { protocol: `${protocolFor(PLATFORM_DOMAIN)}:`, hosts: [PLATFORM_DOMAIN, `www.${PLATFORM_DOMAIN}`], port };
+  return { protocol: `${protocolFor(platformDomain())}:`, hosts: [platformDomain(), `www.${platformDomain()}`], port };
 }
 
 /**
@@ -336,15 +336,15 @@ export function linkProblem(value: unknown): { link: string | null } | { problem
   if (!raw) return { link: null };
   if (raw.length > LINK_MAX) return { problem: `Keep the link to ${LINK_MAX} characters.` };
   const site = siteParts();
-  const origin = `${site.protocol}//${PLATFORM_DOMAIN}${site.port ? `:${site.port}` : ""}`;
+  const origin = `${site.protocol}//${platformDomain()}${site.port ? `:${site.port}` : ""}`;
   let url: URL;
   try {
     url = raw.startsWith("/") && !raw.startsWith("//") ? new URL(raw, origin) : new URL(raw);
   } catch {
-    return { problem: `Give the link as a page on ${PLATFORM_DOMAIN}, like ${origin}/blog/maintenance.` };
+    return { problem: `Give the link as a page on ${platformDomain()}, like ${origin}/blog/maintenance.` };
   }
   const ours = url.protocol === site.protocol && site.hosts.includes(url.hostname.toLowerCase()) && url.port === site.port && !url.username && !url.password;
-  if (!ours) return { problem: `A banner may only link to a page on ${PLATFORM_DOMAIN} — nowhere else, and not a workspace's own address.` };
+  if (!ours) return { problem: `A banner may only link to a page on ${platformDomain()} — nowhere else, and not a workspace's own address.` };
   if (url.href.length > LINK_MAX) return { problem: `Keep the link to ${LINK_MAX} characters.` };
   return { link: url.href };
 }

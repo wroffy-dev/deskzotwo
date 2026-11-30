@@ -7,7 +7,7 @@ import { platformHmac } from "@/lib/platform/kek";
 import { templateMail } from "@/lib/platform/mail/templates";
 import { sendPlatformMail } from "@/lib/platform/mailer";
 import { getSetting, setSetting } from "@/lib/platform/settings";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { subdomainHost } from "@/lib/tenancy/registry";
 import { clockFor } from "@/lib/time/zone";
 
@@ -448,7 +448,7 @@ type Kind = "i" | "c" | "p";
 
 /** The public site's address, where the document page is — as src/lib/platform/site-content.ts makes it, without its weight. */
 export function siteOrigin(): string {
-  const host = `${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
+  const host = `${platformDomain()}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 

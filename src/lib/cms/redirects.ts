@@ -36,7 +36,7 @@ import {
 import { csvFilename } from "@/lib/console-shared/format";
 import { consoleClock } from "@/lib/platform/console-clock";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 
 export { normalisePath, redirectablePath, reservedSource } from "@/lib/cms/redirect-rules";
 
@@ -72,7 +72,7 @@ function assertPublisher(me: CmsMe): void {
 
 /** The public site's own hosts: an https:// target on one of them is stored as a path. */
 function ownHosts(): string[] {
-  const names = [PLATFORM_DOMAIN, `www.${PLATFORM_DOMAIN}`];
+  const names = [platformDomain(), `www.${platformDomain()}`];
   const port = process.env.PLATFORM_PORT?.trim();
   return port ? [...names, ...names.map((n) => `${n}:${port}`)] : names;
 }

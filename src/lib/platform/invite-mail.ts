@@ -2,7 +2,7 @@ import { controlDb } from "@/lib/platform/control-db";
 import { sendPlatformMail } from "@/lib/platform/mailer";
 import { templateMail } from "@/lib/platform/mail/templates";
 import { consoleClock } from "@/lib/platform/console-clock";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 
 /**
  * Getting an invitation to its customer (owner, 13 Nov 2026: "the tenant name is held up so console admin should have
@@ -21,13 +21,13 @@ export function inviteAddress(value: unknown): string | null {
 
 /** Where people sign up: the public site's own address, as the Invitations page shows it. */
 export function signupPageUrl(): string {
-  const siteHost = `www.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
+  const siteHost = `www.${platformDomain()}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
   return `${protocolFor(siteHost)}://${siteHost}/signup`;
 }
 
 /** The workspace address an invitation holds, in full: "acme" → "acme.deskzo.com". */
 export function heldAddress(slug: string): string {
-  return `${slug}.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
+  return `${slug}.${platformDomain()}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
 }
 
 /**

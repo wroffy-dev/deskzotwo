@@ -30,6 +30,8 @@ import {
 import { capsFor } from "@/lib/console-shared/roles";
 import { consoleStaff } from "@/lib/platform/console-page";
 import { closedWorkspaces, directoryFacets, workspaceDirectory } from "@/lib/platform/workspace-directory";
+import { newWorkspaceOptions } from "@/lib/platform/new-workspace";
+import { NewWorkspaceButton } from "@/components/console/workspaces/new-workspace-dialog";
 
 export const metadata: Metadata = { title: "Workspaces" };
 
@@ -58,10 +60,11 @@ export default async function ConsoleWorkspacesPage({ searchParams }: PageProps<
   const sp = await searchParams;
   const f = parseDirectoryFilters(sp);
   const closedView = f.view === "closed";
-  const [facets, directory, closed] = await Promise.all([
+  const [facets, directory, closed, newWorkspace] = await Promise.all([
     directoryFacets(),
     closedView ? null : workspaceDirectory(f),
     closedView ? closedWorkspaces() : null,
+    caps.manage ? newWorkspaceOptions() : null,
   ]);
 
   const openCount = facets.views.all;
@@ -106,6 +109,7 @@ export default async function ConsoleWorkspacesPage({ searchParams }: PageProps<
         actions={
           <>
             {caps.exportWorkspaces && <ExportCsvButton action={consoleExportWorkspaces.bind(null, exported)} />}
+            {newWorkspace && <NewWorkspaceButton {...newWorkspace} />}
             {caps.manage && newInviteLink}
           </>
         }
