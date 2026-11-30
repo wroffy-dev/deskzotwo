@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarPlus, LifeBuoy, ReceiptText, ShieldCheck, Tag, Tags } from "lucide-react";
+import { CalendarPlus, LifeBuoy, ReceiptText, Rocket, ShieldCheck, Tag, Tags } from "lucide-react";
 import { consoleApplyStanding, consoleMigrateWorkspace } from "@/actions/platform/console";
 import { consoleExportWorkspaces, consoleExtendTrial } from "@/actions/platform/console-directory";
 import { Meter } from "@/components/console/charts/meter";
@@ -26,7 +26,7 @@ import type { DirectorySort } from "@/lib/console-shared/params";
 import type { Caps } from "@/lib/console-shared/roles";
 import type { DirectoryRow } from "@/lib/platform/workspace-directory";
 import { cn } from "@/lib/utils";
-import { BulkStandingDialog, BulkTagDialog, BulkTrialDialog, type BulkRow } from "./bulk-dialogs";
+import { BulkRedeployDialog, BulkStandingDialog, BulkTagDialog, BulkTrialDialog, REDEPLOY_CAP, type BulkRow } from "./bulk-dialogs";
 
 /**
  * The workspace directory's table (spec §3.3): one row per workspace with its health at a glance,
@@ -53,7 +53,7 @@ type RowAction =
   | { kind: "standing"; row: DirectoryRow }
   | { kind: "trial"; row: DirectoryRow; days: 7 | 14 | 30 };
 
-type BulkDialog = "standing" | "trial" | "tag-add" | "tag-remove" | null;
+type BulkDialog = "standing" | "trial" | "tag-add" | "tag-remove" | "redeploy" | null;
 
 const LINK_ICON_BUTTON =
   "inline-grid h-7 w-7 shrink-0 place-items-center rounded-base text-subtle transition-colors duration-150 hover:bg-surface-sunken hover:text-brand active:scale-95";
@@ -83,7 +83,10 @@ export function DirectoryTable({
   // Only roles with at least one bulk action get the selection column at all.
   const canBulk = caps.exportWorkspaces || caps.manage || caps.sell || caps.write;
   const selected = rows.filter((r) => selection.isSelected(r.id));
-  const bulkRows: BulkRow[] = selected.map((r) => ({ id: r.id, slug: r.slug, name: r.name, tags: r.tags }));
+  const toBulkRow = (r: DirectoryRow): BulkRow => ({ id: r.id, slug: r.slug, name: r.name, tags: r.tags, behind: r.schemaBehind, open: r.status === "ACTIVE" || r.status === "MIGRATING" });
+  const bulkRows: BulkRow[] = selected.map(toBulkRow);
+  // A row menu's Redeploy… opens the same dialog for that one workspace, leaving the selection alone.
+  const [redeployOnly, setRedeployOnly] = useState<BulkRow[] | null>(null);
   const pageTags = [...new Set(rows.flatMap((r) => r.tags))];
   const overCap = selection.count > BULK_CAP;
 
@@ -142,6 +145,16 @@ export function DirectoryTable({
     if (caps.manage) {
       items.push({ key: "sep-manage", separator: true });
       if (row.schemaBehind) items.push({ key: "migrate", label: "Migrate now", onSelect: () => setPendingAction({ kind: "migrate", row }) });
+      if (row.status === "ACTIVE" || row.status === "MIGRATING") {
+        items.push({
+          key: "redeploy",
+          label: "Redeploy…",
+          onSelect: () => {
+            setRedeployOnly([toBulkRow(row)]);
+            setBulk("redeploy");
+          },
+        });
+      }
       // The installation's own workspace is never touched by billing.
       if (!row.isDefault) items.push({ key: "standing", label: "Apply billing rules", onSelect: () => setPendingAction({ kind: "standing", row }) });
       // Open, or held for billing (a staff hold replaces it): the two a hold can be placed on.
@@ -179,6 +192,21 @@ export function DirectoryTable({
               <Button type="button" variant="secondary" size="sm" disabled={overCap} onClick={() => setBulk("standing")}>
                 <ReceiptText aria-hidden="true" className="h-4 w-4" />
                 Apply billing rules
+              </Button>
+            )}
+            {caps.manage && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={selection.count > REDEPLOY_CAP}
+                onClick={() => {
+                  setRedeployOnly(null);
+                  setBulk("redeploy");
+                }}
+              >
+                <Rocket aria-hidden="true" className="h-4 w-4" />
+                Redeploy
               </Button>
             )}
             {caps.sell && (
@@ -347,6 +375,17 @@ export function DirectoryTable({
       />
 
       {caps.manage && <BulkStandingDialog open={bulk === "standing"} onClose={() => setBulk(null)} rows={bulkRows} onFinished={selection.clear} />}
+      {caps.manage && (
+        <BulkRedeployDialog
+          open={bulk === "redeploy"}
+          onClose={() => {
+            setBulk(null);
+            setRedeployOnly(null);
+          }}
+          rows={redeployOnly ?? bulkRows}
+          onFinished={redeployOnly ? undefined : selection.clear}
+        />
+      )}
       {caps.sell && <BulkTrialDialog open={bulk === "trial"} onClose={() => setBulk(null)} rows={bulkRows} onFinished={selection.clear} />}
       {caps.write && (
         <BulkTagDialog
