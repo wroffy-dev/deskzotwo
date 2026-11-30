@@ -4,7 +4,7 @@ import { sendPlatformMail } from "@/lib/platform/mailer";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import type { Staff } from "@/lib/platform/staff-session";
 import { SIGNUP_BROWSER_MS } from "@/lib/console-shared/signup-browser";
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 import { defaultPlatformMail, templateMail } from "@/lib/platform/mail/templates";
 
 /**
@@ -33,7 +33,7 @@ function signupCodeTemplate(input: SignupCodeInput): { key: string; values: Reco
   const lasts = input.minutes >= 60 && input.minutes % 60 === 0 ? `${input.minutes / 60} hour${input.minutes === 60 ? "" : "s"}` : `${input.minutes} minutes`;
   return {
     key: input.resent ? "workspaces.signup-code-resent" : "workspaces.signup-code",
-    values: { name: input.ownerName, workspace: input.companyName, address: `${input.slug}.${PLATFORM_DOMAIN}`, code: input.code, lasts },
+    values: { name: input.ownerName, workspace: input.companyName, address: `${input.slug}.${platformDomain()}`, code: input.code, lasts },
   };
 }
 

@@ -21,8 +21,15 @@
  * read it (check:tenancy).
  */
 import { PLATFORM_HOSTS, SLUG_PATTERN } from "@/lib/workspace-names";
+import { ENV_PLATFORM_DOMAIN, platformDomain, platformDomains } from "@/lib/tenancy/domain-state";
 
-export const PLATFORM_DOMAIN = (process.env.PLATFORM_DOMAIN ?? "localhost").trim().toLowerCase().replace(/\.$/, "");
+/**
+ * The environment's PLATFORM_DOMAIN: the primary only until staff name the platform's domains in the
+ * console (src/lib/tenancy/domain-state.ts). Code that builds an address uses `platformDomain()`, the
+ * primary now; this stays for scripts and checks run outside the app.
+ */
+export const PLATFORM_DOMAIN = ENV_PLATFORM_DOMAIN;
+export { platformDomain, platformDomains };
 
 /**
  * The platform's own addresses — subdomains it answers on itself, or will: never served as a
@@ -71,10 +78,11 @@ export function legacyHosts(): string[] {
 export function classifyHost(host: string): HostKind {
   if (legacyHosts().includes(host)) return { kind: "other", host };
   const name = hostnameOf(host);
-  if (name === PLATFORM_DOMAIN) return { kind: "root", host };
-  const suffix = `.${PLATFORM_DOMAIN}`;
-  if (!name.endsWith(suffix)) return { kind: "other", host };
-  const sub = name.slice(0, -suffix.length);
+  // Under any of the platform's domains (the primary and any being brought in or retired), longest first.
+  const domain = platformDomains().find((d) => name === d || name.endsWith(`.${d}`));
+  if (!domain) return { kind: "other", host };
+  if (name === domain) return { kind: "root", host };
+  const sub = name.slice(0, -(domain.length + 1));
   if (sub === "admin") return { kind: "console", host };
   if (sub === "cms") return { kind: "cms", host };
   if (sub === "partners") return { kind: "partners", host };

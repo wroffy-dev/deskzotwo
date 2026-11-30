@@ -314,6 +314,9 @@ model ProvisioningJob {
   ownerName         String
   ownerEmail        String
   ownerPasswordHash String?
+  /// Staff set the workspace up from the console with a temporary password: the owner chooses their own
+  /// at their first sign-in (src/actions/platform/console-new-workspace.ts).
+  ownerMustChangePassword Boolean @default(false)
   /// The organisation's legal name, and its country (ISO 3166-1 alpha-2).
   companyName String
   country     String

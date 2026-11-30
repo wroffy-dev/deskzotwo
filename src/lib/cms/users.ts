@@ -8,7 +8,7 @@ import { deviceFromUserAgent } from "@/lib/console-shared/format";
 import { controlDb } from "@/lib/platform/control-db";
 import { sendPlatformMail } from "@/lib/platform/mailer";
 import { templateMail } from "@/lib/platform/mail/templates";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 
 /**
  * The CMS's accounts — from the CMS's own Users page (ADMIN), the platform console's "Website CMS"
@@ -24,7 +24,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The CMS's own address: cms.<PLATFORM_DOMAIN>[:PLATFORM_PORT]. */
 export function cmsOrigin(): string {
-  const host = `cms.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
+  const host = `cms.${platformDomain()}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 

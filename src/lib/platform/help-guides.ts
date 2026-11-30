@@ -1,7 +1,7 @@
 import { redactSecrets } from "@/lib/console-shared/redact";
 import { moduleEntitled } from "@/lib/entitlements";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import type { Tenant } from "@/lib/tenancy/state";
 import { shared } from "@/lib/cluster/hub";
 
@@ -33,7 +33,7 @@ const MAX_GUIDES = 200;
 /** The public website's own address — where the Help Center is — from PLATFORM_DOMAIN[:PLATFORM_PORT]. */
 export function helpCenterOrigin(): string {
   const port = process.env.PLATFORM_PORT?.trim();
-  const host = `${PLATFORM_DOMAIN}${port ? `:${port}` : ""}`;
+  const host = `${platformDomain()}${port ? `:${port}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 

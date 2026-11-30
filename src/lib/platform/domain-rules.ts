@@ -1,5 +1,5 @@
 import { domainToASCII } from "node:url";
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 import type { Clock } from "@/lib/time/zone";
 
 /**
@@ -42,7 +42,7 @@ export type DomainStatusKey = "PENDING" | "ACTIVE" | "BROKEN";
 
 /** What the rules depend on — the environment by default; a check passes its own. */
 export type HostRules = { production: boolean; platformDomain: string };
-export const hostRules = (): HostRules => ({ production: process.env.NODE_ENV === "production", platformDomain: PLATFORM_DOMAIN });
+export const hostRules = (): HostRules => ({ production: process.env.NODE_ENV === "production", platformDomain: platformDomain() });
 
 export type NormalisedHost = { ok: true; host: string; hostname: string; apex: boolean } | { ok: false; error: string };
 
@@ -118,7 +118,7 @@ export function isApex(hostname: string): boolean {
 export const verifyRecordName = (host: string) => `${VERIFY_LABEL}.${hostnameOf(host)}`;
 export const verifyRecordValue = (token: string) => `${VERIFY_VALUE_PREFIX}${token}`;
 /** Where the address is pointed: the workspace's own subdomain, without a port. */
-export const routingTarget = (slug: string, platformDomain: string = PLATFORM_DOMAIN) => `${slug}.${platformDomain}`;
+export const routingTarget = (slug: string, domain: string = platformDomain()) => `${slug}.${domain}`;
 
 export type DomainRecord = { type: "TXT" | "CNAME"; name: string; value: string };
 

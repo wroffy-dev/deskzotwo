@@ -2,8 +2,9 @@ import { UNRESTRICTED, parseEntitlements } from "@/lib/entitlements";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { openForTenant } from "@/lib/platform/kek";
 import { browseHostOf } from "@/lib/tenancy/browse-host";
-import { PLATFORM_DOMAIN, classifyHost, legacyHosts, normaliseHost, type HostKind } from "@/lib/tenancy/host";
+import { platformDomain, classifyHost, legacyHosts, normaliseHost, type HostKind } from "@/lib/tenancy/host";
 import { tenancyState, type Tenant } from "@/lib/tenancy/state";
+import { refreshPlatformDomains } from "@/lib/tenancy/platform-domains";
 
 /**
  * The list of workspaces, and which host reaches which.
@@ -33,7 +34,7 @@ const FOUND_MS = 30_000;
 const MISSING_MS = 5_000;
 
 const portSuffix = () => (process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : "");
-export const subdomainHost = (slug: string) => `${slug}.${PLATFORM_DOMAIN}${portSuffix()}`;
+export const subdomainHost = (slug: string) => `${slug}.${platformDomain()}${portSuffix()}`;
 
 export function defaultSlug(): string {
   return (process.env.TENANCY_DEFAULT_SLUG ?? "deskzo").trim().toLowerCase();
@@ -242,6 +243,8 @@ export async function tenantForHost(host: string): Promise<Tenant | null> {
 }
 
 export async function tenantForKind(kind: HostKind): Promise<Tenant | null> {
+  // The platform's domains, as staff last set them (src/lib/tenancy/domain-state.ts).
+  await refreshPlatformDomains();
   if (kind.kind === "tenant") return tenantBySlug(kind.slug);
   if (kind.kind !== "other") return null;
   const host = normaliseHost(kind.host);
@@ -267,6 +270,8 @@ export async function legacyTenant(): Promise<Tenant | null> {
 
 /** Every workspace that can be served now — for cron fan-out and the migration runner. */
 export async function activeTenants(): Promise<Tenant[]> {
+  // The platform's domains, as staff last set them (src/lib/tenancy/domain-state.ts).
+  await refreshPlatformDomains();
   const tenants = [...environmentExtras()];
   if (controlConfigured()) {
     const rows = await controlDb().tenant.findMany({ where: { status: "ACTIVE" }, select: SELECT, orderBy: { createdAt: "asc" } });

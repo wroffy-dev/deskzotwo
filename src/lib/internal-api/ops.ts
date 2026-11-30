@@ -27,9 +27,11 @@ import * as act_console_mail from "@/actions/platform/console-mail";
 import * as act_console_mail_queue from "@/actions/platform/console-mail-queue";
 import * as act_console_mail_suppressions from "@/actions/platform/console-mail-suppressions";
 import * as act_console_names from "@/actions/platform/console-names";
+import * as act_console_new_workspace from "@/actions/platform/console-new-workspace";
 import * as act_console_offline from "@/actions/platform/console-offline";
 import * as act_console_offsite from "@/actions/platform/console-offsite";
 import * as act_console_partners from "@/actions/platform/console-partners";
+import * as act_console_platform_domains from "@/actions/platform/console-platform-domains";
 import * as act_console_privacy from "@/actions/platform/console-privacy";
 import * as act_console_sales_crm from "@/actions/platform/console-sales-crm";
 import * as act_console_shell from "@/actions/platform/console-shell";
@@ -47,6 +49,8 @@ import * as lib_platform_helpdesk_from from "@/lib/platform/helpdesk-from";
 import * as lib_platform_mail_templates from "@/lib/platform/mail/templates";
 import * as lib_platform_tick_summary from "@/lib/platform/tick-summary";
 import * as lib_storage_box from "@/lib/storage/box";
+import * as lib_platform_platform_domains_console from "@/lib/platform/platform-domains-console";
+import * as lib_platform_new_workspace from "@/lib/platform/new-workspace";
 import * as app_platform_console__console__help_content_load from "@/app/platform-console/(console)/help-content/load";
 import * as lib_ai_training_store from "@/lib/ai-training/store";
 import * as lib_ai_accounts from "@/lib/ai/accounts";
@@ -181,9 +185,11 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-mail-queue", act_console_mail_queue),
   ...actionsOf("console-mail-suppressions", act_console_mail_suppressions),
   ...actionsOf("console-names", act_console_names),
+  ...actionsOf("console-new-workspace", act_console_new_workspace),
   ...actionsOf("console-offline", act_console_offline),
   ...actionsOf("console-offsite", act_console_offsite),
   ...actionsOf("console-partners", act_console_partners),
+  ...actionsOf("console-platform-domains", act_console_platform_domains),
   ...actionsOf("console-privacy", act_console_privacy),
   ...actionsOf("console-sales-crm", act_console_sales_crm),
   ...actionsOf("console-shell", act_console_shell),
@@ -211,6 +217,9 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...loadersOf(lib_platform_mail_templates, ["savedWordings"], pages("settings")),
   ...loadersOf(lib_ai_training_models, ["teammateModels"], pages("settings")),
   ...loadersOf(lib_storage_box, ["storageBoxState"], pages("settings")),
+  // The platform's domains: Settings › Domains reads them; the admin app reads them for every page's addresses.
+  ...loadersOf(lib_platform_platform_domains_console, ["platformDomainsList"], every),
+  ...loadersOf(lib_platform_new_workspace, ["newWorkspaceOptions"], pages("workspaces")),
 
   ...loadersOf(app_platform_console__console__help_content_load, ["helpContentList", "helpEditorChoices", "helpItemById"], pages("help")),
   ...loadersOf(lib_ai_training_store, ["listTrainingFiles", "trainingWorkspaces"], pages("settings")),

@@ -12,7 +12,7 @@ import { templateMail } from "@/lib/platform/mail/templates";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase } from "@/lib/platform/provisioner";
 import { newKeyBundle, sealKeyBundle } from "@/lib/tenancy/keys";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { forgetRegistry, subdomainHost } from "@/lib/tenancy/registry";
 import { PlanRefused, planForNewWorkspace, startOnPlan } from "@/lib/platform/plans";
 import { refreshEntitlements } from "@/lib/platform/entitlements";
@@ -53,6 +53,8 @@ export type ProvisioningInput = {
   ownerName: string;
   ownerEmail: string;
   ownerPasswordHash: string;
+  /** A temporary password from staff: the owner must choose their own at the first sign-in. */
+  ownerMustChangePassword?: boolean;
   /** ISO 3166-1 alpha-2. */
   country: string;
   /** The plan it starts on — an invitation's; the default plan when absent. */
@@ -119,6 +121,7 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
         ownerName: input.ownerName.trim(),
         ownerEmail: input.ownerEmail.trim().toLowerCase(),
         ownerPasswordHash: input.ownerPasswordHash,
+        ownerMustChangePassword: input.ownerMustChangePassword ?? false,
         companyName: input.companyName.trim(),
         country: country.code,
         planKey: plan?.key ?? null,
@@ -236,7 +239,7 @@ async function runJob(claimed: ClaimedJob): Promise<void> {
     let owner = await workspace.user.findUnique({ where: { email: job.ownerEmail }, select: { id: true } });
     if (!owner) {
       if (!job.ownerPasswordHash) throw new Error("The owner's password is no longer on the job; the signup has to be started again.");
-      owner = await bootstrapOwner(workspace, { name: job.ownerName, email: job.ownerEmail, passwordHash: job.ownerPasswordHash });
+      owner = await bootstrapOwner(workspace, { name: job.ownerName, email: job.ownerEmail, passwordHash: job.ownerPasswordHash, mustChangePassword: job.ownerMustChangePassword });
     }
     await step(job.id, "Setting up your organisation");
     const countryName = WORLD_COUNTRIES.find((c) => c.code === job.country)?.name ?? null;
@@ -283,7 +286,7 @@ async function runJob(claimed: ClaimedJob): Promise<void> {
       to: job.ownerEmail,
       ...(await templateMail(
         "workspaces.ready",
-        { name: job.ownerName, workspace: tenant.name, link: `${protocolFor(host)}://${host}`, email: job.ownerEmail, platform: PLATFORM_DOMAIN },
+        { name: job.ownerName, workspace: tenant.name, link: `${protocolFor(host)}://${host}`, email: job.ownerEmail, platform: platformDomain() },
         { workspace: tenant.name },
       )),
     },

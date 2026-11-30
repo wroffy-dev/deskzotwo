@@ -9,7 +9,7 @@ import { controlDb } from "@/lib/platform/control-db";
 import { sendPlatformMail } from "@/lib/platform/mailer";
 import { templateMail } from "@/lib/platform/mail/templates";
 import { staffTwoFactorPolicy } from "@/lib/platform/settings";
-import { PLATFORM_DOMAIN, consoleServedHere, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, consoleServedHere, protocolFor } from "@/lib/tenancy/host";
 
 /**
  * Looking after the platform's staff — from the console (owners only) and `npm run platform:staff`.
@@ -36,7 +36,7 @@ export class StaffChangeRefused extends Error {}
 export function consoleOrigin(): string {
   const external = process.env.PLATFORM_CONSOLE_ORIGIN?.trim().replace(/\/+$/, "");
   if (external && /^https?:\/\/[^/\s]+$/.test(external)) return external;
-  const host = `admin.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
+  const host = `admin.${platformDomain()}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 
@@ -47,7 +47,7 @@ export function consoleOrigin(): string {
  */
 export function platformApiOrigin(): string {
   if (consoleServedHere() && !process.env.PLATFORM_CONSOLE_ORIGIN?.trim()) return consoleOrigin();
-  const host = `${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
+  const host = `${platformDomain()}${process.env.PLATFORM_PORT ? `:${process.env.PLATFORM_PORT}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 

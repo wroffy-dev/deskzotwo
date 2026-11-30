@@ -47,6 +47,8 @@ export const PLAIN_KEYS = [
   "staff.twoFactor",
   "platform.lastTick",
   "domains.offered",
+  // The platform's own domains and which is primary (src/lib/tenancy/domain-state.ts).
+  "platform.domains",
   "cloudflare.zoneId",
   "console.timezone",
   "support.enabled",

@@ -11,7 +11,7 @@ import type { PrismaClient } from "@prisma/client";
  * The password arrives hashed. Nobody forces a change at first sign-in: it was chosen by the person
  * it belongs to, not issued to them.
  */
-export async function bootstrapOwner(workspace: PrismaClient, owner: { name: string; email: string; passwordHash: string }) {
+export async function bootstrapOwner(workspace: PrismaClient, owner: { name: string; email: string; passwordHash: string; mustChangePassword?: boolean }) {
   const existing = await workspace.user.count();
   if (existing > 0) throw new Error(`This database already has ${existing} account(s); its owner is not created twice.`);
   return workspace.user.create({
@@ -22,7 +22,7 @@ export async function bootstrapOwner(workspace: PrismaClient, owner: { name: str
       role: "ADMIN",
       isSuperAdmin: true,
       active: true,
-      mustChangePassword: false,
+      mustChangePassword: owner.mustChangePassword ?? false,
     },
     select: { id: true, name: true, email: true },
   });

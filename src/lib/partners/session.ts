@@ -8,7 +8,7 @@ import type { PartnerMe, PartnerTwoFactorMode } from "@/lib/partners/types";
 import { controlDb } from "@/lib/platform/control-db";
 import { openForPlatform, sealForPlatform } from "@/lib/platform/kek";
 import { clearFailures, lockoutState, recordFailure } from "@/lib/security/lockout";
-import { PLATFORM_DOMAIN, classifyHost, protocolFor, requestHost } from "@/lib/tenancy/host";
+import { platformDomain, classifyHost, protocolFor, requestHost } from "@/lib/tenancy/host";
 import { totpQrCodeDataUrl, verifyTotpCode, verifyTotpCodeOnce } from "@/lib/totp";
 import { sessionPendingSecret } from "@/lib/totp-enrolment";
 
@@ -198,7 +198,7 @@ export async function signOutPartner(): Promise<void> {
 // ─── Two-factor enrolment ────────────────────────────────────────────────────────────────────────
 
 /** The authenticator app's label: whose account, on which portal. */
-const totpLabel = (email: string) => `${email} (partners.${PLATFORM_DOMAIN})`;
+const totpLabel = (email: string) => `${email} (partners.${platformDomain()})`;
 
 /**
  * The enrolment page's QR code and secret, for the signed-in user's authenticator — kept sealed on

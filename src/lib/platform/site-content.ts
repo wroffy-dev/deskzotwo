@@ -5,7 +5,7 @@ import { DEFAULT_SITE_PAGES, DEFAULT_SITE_SETTINGS } from "@/components/site/def
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { forgetHelpGuides } from "@/lib/platform/help-guides";
 import { signupOpen, trialDays } from "@/lib/platform/settings";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { shared } from "@/lib/cluster/hub";
 
 /**
@@ -41,7 +41,7 @@ export const POSTS_PER_PAGE = 12;
 
 /** The public site's own address: <PLATFORM_DOMAIN>[:PLATFORM_PORT], for links made elsewhere (the CMS's preview links). */
 export function siteOrigin(): string {
-  const host = `${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
+  const host = `${platformDomain()}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 
@@ -406,5 +406,5 @@ export const siteStatus = requestCache(async (): Promise<{ signupOpen: boolean; 
 /** ".<PLATFORM_DOMAIN>[:port]" — what follows a workspace's name in its address. */
 export function workspaceSuffix(): string {
   const port = process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : "";
-  return `.${PLATFORM_DOMAIN}${port}`;
+  return `.${platformDomain()}${port}`;
 }

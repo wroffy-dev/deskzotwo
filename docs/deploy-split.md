@@ -132,3 +132,23 @@ If VM-2 is down, customers notice nothing.
 Both apps keep an audit log:
 - The CRM's (Audit log page) has every change, under the admin staff member's id.
 - The admin app's `admin_audit_log` table has every sign-in and every call to the CRM.
+
+## Domains and new workspaces, from the console
+
+**Settings › Domains** (owners) lists the platform's domains. Workspaces live at `<name>.<domain>`, and the site and signup at `www.<domain>`. Every domain on the list is served at once; links, mail and new addresses use the **primary**.
+
+1. **Add** a domain, then set its two DNS records to the server: `<domain>` and `*.<domain>`.
+2. **Check now.** The check makes sure that:
+   - `www.<domain>` answers as this installation;
+   - a made-up name under it resolves to the same address.
+3. **Make primary** once it is working. The old primary keeps answering, so nobody is cut off.
+4. **Remove** the old one. The primary can never be removed.
+
+Changes reach every server within 30 seconds; no restart. The environment's `PLATFORM_DOMAIN` is only the starting primary, until the first domain is added here.
+
+**Workspaces › New workspace** (owners and admins):
+
+- Set the company, the address, one plan, the country and the owner.
+- The owner's temporary password is shown once. The owner must choose their own at the first sign-in.
+- The platform worker sets the database up in about a minute.
+- A reserved word may be used in the address; a platform address or a taken name may not.

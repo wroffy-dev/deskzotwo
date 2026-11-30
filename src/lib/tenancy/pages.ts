@@ -3,7 +3,7 @@
  * or the platform's own hosts before they have anything to show. Plain HTML from the proxy: there is
  * no workspace whose database or branding could render anything else.
  */
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -21,7 +21,7 @@ export function noWorkspacePage(host: string | null): string {
   const where = host ? escape(host) : "this address";
   return page(
     "No such workspace",
-    `Nothing answers at <strong>${where}</strong>. Check the address — each workspace has its own, like <em>yourcompany</em>.${escape(PLATFORM_DOMAIN)}.`,
+    `Nothing answers at <strong>${where}</strong>. Check the address — each workspace has its own, like <em>yourcompany</em>.${escape(platformDomain())}.`,
   );
 }
 

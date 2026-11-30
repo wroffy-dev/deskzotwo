@@ -1,7 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { ResetPasswordForm } from "@/components/auth/password-reset-forms";
 import { getBranding } from "@/actions/branding";
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 
 /**
  * The emailed link's page: choosing the new password. The link's token stays in the address only.
@@ -21,7 +21,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
         <CardContent className="pt-6">
           <h1 className="text-lg font-semibold text-text">{branding.appName}</h1>
           <p className="mt-1 text-sm text-muted">{settingUp ? "Set up your account: choose a password." : "Choose a new password."}</p>
-          <ResetPasswordForm token={typeof t === "string" ? t : ""} offerLink={offerLink} domain={PLATFORM_DOMAIN} />
+          <ResetPasswordForm token={typeof t === "string" ? t : ""} offerLink={offerLink} domain={platformDomain()} />
         </CardContent>
       </Card>
     </div>

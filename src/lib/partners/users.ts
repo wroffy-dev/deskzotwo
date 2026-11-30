@@ -8,7 +8,7 @@ import { PARTNER_LIMITS, PARTNER_MIN_PASSWORD, PARTNER_ROLES, PartnerRefused, ty
 import { controlDb } from "@/lib/platform/control-db";
 import { sendPlatformMail } from "@/lib/platform/mailer";
 import { templateMail } from "@/lib/platform/mail/templates";
-import { PLATFORM_DOMAIN, protocolFor } from "@/lib/tenancy/host";
+import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 
 /**
  * The partner portal's accounts — from the portal's own Team page (a partner's ADMIN), the console's
@@ -33,7 +33,7 @@ const TERMINATED = "This partner is terminated, so its people cannot sign in.";
 
 /** The portal's own address: partners.<PLATFORM_DOMAIN>[:PLATFORM_PORT]. */
 export function partnerOrigin(): string {
-  const host = `partners.${PLATFORM_DOMAIN}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
+  const host = `partners.${platformDomain()}${process.env.PLATFORM_PORT?.trim() ? `:${process.env.PLATFORM_PORT.trim()}` : ""}`;
   return `${protocolFor(host)}://${host}`;
 }
 

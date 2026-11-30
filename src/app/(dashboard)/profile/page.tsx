@@ -23,7 +23,7 @@ import { documentSendMode } from "@/lib/documents/mail-route";
 import { isModuleEntitled } from "@/lib/modules-access";
 import { myLinkedWorkspaces } from "@/actions/linked-sign-in";
 import { LinkedWorkspacesCard } from "@/components/linked/linked-workspaces-card";
-import { PLATFORM_DOMAIN } from "@/lib/tenancy/host";
+import { platformDomain } from "@/lib/tenancy/host";
 import { currentTenant } from "@/lib/tenancy/resolve";
 
 export default async function ProfilePage({
@@ -160,7 +160,7 @@ export default async function ProfilePage({
           <Card id="linked-workspaces" className="scroll-mt-20">
             <CardHeader className="text-sm font-medium text-text">Linked workspaces</CardHeader>
             <CardContent>
-              <LinkedWorkspacesCard initial={linked} domain={PLATFORM_DOMAIN} openWith={openWith} currentName={workspaceName} />
+              <LinkedWorkspacesCard initial={linked} domain={platformDomain()} openWith={openWith} currentName={workspaceName} />
             </CardContent>
           </Card>
         )}
