@@ -56,6 +56,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "linked-sign-in", label: "Linked sign-in", icon: Link2 },
   { id: "automate", label: "Automate", icon: Workflow },
   { id: "ai", label: "Deskzo AI", icon: Sparkles },
+  { id: "domains", label: "Domains", icon: Network },
   { id: "custom-domains", label: "Custom domains", icon: Globe },
   { id: "time-zone", label: "Time zone", icon: Clock },
   { id: "support", label: "Support", icon: LifeBuoy },
