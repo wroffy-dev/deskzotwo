@@ -28,6 +28,7 @@ export type ConsolePageKey =
   | "commissions"
   | "plans"
   | "health"
+  | "servers"
   | "errors"
   | "provisioning"
   | "migrations"
@@ -62,6 +63,7 @@ export type NavIconName =
   | "HandCoins"
   | "Layers"
   | "HeartPulse"
+  | "Server"
   | "Rocket"
   | "DatabaseZap"
   | "Fingerprint"
@@ -119,6 +121,8 @@ export const PAGE_ROLES: Record<ConsolePageKey, readonly ConsoleRole[] | undefin
   commissions: SELLERS,
   plans: undefined,
   health: undefined,
+  // The servers the platform runs on, their agents' readings (owner, 30 Nov 2026): the separate admin app's page; managers add and remove one.
+  servers: MANAGERS,
   // Server errors, grouped (src/lib/platform/errors.ts — owner, 30 Oct 2026): every staff member, as System health.
   errors: undefined,
   provisioning: undefined,
@@ -155,6 +159,7 @@ export const CONSOLE_PAGES: readonly ConsolePage[] = [
   { key: "commissions", href: "/commissions", label: "Commissions", group: "revenue", icon: "HandCoins", roles: PAGE_ROLES.commissions, badge: "commissions", keywords: ["payouts", "statements", "partner revenue"], inNav: true },
   { key: "plans", href: "/plans", label: "Plans", group: "revenue", icon: "Layers", keywords: ["pricing", "editions", "modules", "prices"], inNav: true },
   { key: "health", href: "/health", label: "System health", group: "platform", icon: "HeartPulse", badge: "health", keywords: ["status", "checks", "jobs", "configuration"], shortcut: "h", inNav: true },
+  { key: "servers", href: "/servers", label: "Servers", group: "platform", icon: "Server", roles: PAGE_ROLES.servers, keywords: ["vm", "machines", "agent", "cpu", "ram", "disk", "containers", "azure"], inNav: true },
   { key: "errors", href: "/errors", label: "Server errors", group: "platform", icon: "DatabaseZap", keywords: ["exceptions", "crashes", "500", "bugs", "failures"], inNav: true },
   { key: "provisioning", href: "/provisioning", label: "Provisioning", group: "platform", icon: "Rocket", badge: "provisioning", keywords: ["setup", "jobs", "warm pool", "worker"], shortcut: "p", inNav: true },
   { key: "migrations", href: "/migrations", label: "Migrations", group: "platform", icon: "DatabaseZap", badge: "migrations", keywords: ["schema", "database", "behind"], shortcut: "m", inNav: true },
