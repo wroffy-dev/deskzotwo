@@ -29,6 +29,8 @@ import { StaffChangeRefused, createStaff, deactivateStaff, endStaffSessions, iss
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 import { confirmStaffCode, tellOtherOwners } from "@/lib/platform/step-up";
 import { migrateEverything, type MigrationSummary } from "@/lib/platform/tenant-migrations";
+import { latestMigrationName } from "@/lib/platform/migrate";
+import type { BulkItemResult, BulkResult } from "@/lib/console-shared/types";
 
 /**
  * What staff can do from the console. Every action starts with `requireStaff` and the roles allowed —
@@ -161,6 +163,65 @@ export async function consoleMigrateWorkspace(slug: string) {
       throw new ConsoleRefused(`It failed: ${outcome.error?.split("\n")[0] || "its output is on the Migrations page."}`);
     }
     return summary.runId;
+  });
+}
+
+/** The most workspaces one redeploy takes: each is migrated in the request, eight at a time. */
+const REDEPLOY_CAP = 50;
+
+/**
+ * Workspaces > select > Redeploy (owner, 30 Nov 2026): each selected workspace brought onto the code this
+ * server runs — its database migrated to the latest schema, a migration-held workspace reopened once that
+ * works, and its connection opened afresh. Every workspace runs the same code; what a workspace can be
+ * behind on is its database, so that is what this updates.
+ *
+ * Without `force`, a workspace already on the latest schema is skipped. With it ("Force update"), every
+ * selected open workspace is run again: each migration re-checked against its database, its connection
+ * reset — for one that misbehaves after a release though it reads as current.
+ */
+export async function consoleRedeployWorkspaces(tenantIds: string[], force = false): Promise<ConsoleResult<BulkResult>> {
+  return asStaff(MANAGERS, async (staff) => {
+    const ids = [...new Set((Array.isArray(tenantIds) ? tenantIds : []).map((v) => cleanText(String(v ?? ""), 64)).filter(Boolean))];
+    if (ids.length === 0) throw new ConsoleRefused("Select the workspaces to redeploy.");
+    if (ids.length > REDEPLOY_CAP) throw new ConsoleRefused(`${REDEPLOY_CAP} workspaces at most at a time.`);
+    const forced = force === true;
+    const latest = latestMigrationName();
+    const tenants = await controlDb().tenant.findMany({ where: { id: { in: ids } }, select: { id: true, slug: true, status: true, schemaVersion: true } });
+    const byId = new Map(tenants.map((t) => [t.id, t]));
+    const items: BulkItemResult[] = [];
+    const run: { id: string; slug: string }[] = [];
+    for (const id of ids) {
+      const t = byId.get(id);
+      if (!t) items.push({ tenantId: id, slug: "", ok: false, error: "No longer exists." });
+      else if (t.status !== "ACTIVE" && t.status !== "MIGRATING") items.push({ tenantId: id, slug: t.slug, ok: true, skipped: true, outcome: "Not open: setting up, held or closed." });
+      else if (!forced && t.status === "ACTIVE" && t.schemaVersion === latest) items.push({ tenantId: id, slug: t.slug, ok: true, skipped: true, outcome: "Already up to date." });
+      else run.push({ id: t.id, slug: t.slug });
+    }
+    let runId = "";
+    if (run.length) {
+      let summary: MigrationSummary;
+      try {
+        summary = await migrateEverything({ only: run.map((r) => r.slug) });
+      } catch (err) {
+        if (err instanceof Error && err.message === MIGRATION_BUSY) throw new ConsoleRefused("Another migration run is in progress — try again when it has finished.");
+        throw err;
+      }
+      runId = summary.runId;
+      const outcome = new Map(summary.workspaces.map((w) => [w.slug, w]));
+      for (const r of run) {
+        const o = outcome.get(r.slug);
+        if (!o && summary.stoppedAt === "canary") items.push({ tenantId: r.id, slug: r.slug, ok: true, skipped: true, outcome: "Not run: the default workspace, which goes first, failed." });
+        else if (!o) items.push({ tenantId: r.id, slug: r.slug, ok: true, skipped: true, outcome: "Not open any more, so not migrated." });
+        else if (o.ok === "skipped") items.push({ tenantId: r.id, slug: r.slug, ok: true, skipped: true, outcome: "A migration of it was already running." });
+        else if (o.ok) items.push({ tenantId: r.id, slug: r.slug, ok: true, outcome: "On the latest version." });
+        else items.push({ tenantId: r.id, slug: r.slug, ok: false, error: `Failed, and held until a run works: ${o.error?.split("\n")[0] || "see the Migrations page."}` });
+      }
+    }
+    await consoleAudit(staff, "workspace.redeploy", { force: forced, runId: runId || null, slugs: run.map((r) => r.slug), skipped: items.filter((i) => i.skipped).length });
+    revalidateConsole();
+    const ok = items.filter((i) => i.ok && !i.skipped).length;
+    const failed = items.filter((i) => !i.ok).length;
+    return { batchId: runId || "none", ok, failed, skipped: items.filter((i) => i.skipped).length, items };
   });
 }
 

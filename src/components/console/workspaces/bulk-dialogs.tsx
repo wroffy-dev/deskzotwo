@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ConsoleResult } from "@/actions/platform/console";
+import { consoleRedeployWorkspaces } from "@/actions/platform/console";
 import {
   consoleBulkApplyStanding,
   consoleBulkExtendTrial,
@@ -32,7 +33,15 @@ import { cn } from "@/lib/utils";
  * operator was shown. There is no bulk hold, reopen, close, plan change or migration.
  */
 
-export type BulkRow = { id: string; slug: string; name: string; tags?: string[] };
+export type BulkRow = {
+  id: string;
+  slug: string;
+  name: string;
+  tags?: string[];
+  /** For Redeploy: its database is behind this release's schema; it is open (or held mid-migration). */
+  behind?: boolean;
+  open?: boolean;
+};
 
 type BulkDialogProps = {
   open: boolean;
@@ -416,6 +425,65 @@ export function BulkTagDialog({
       rows={listed}
       preview={field}
       run={run}
+      onFinished={onFinished}
+    />
+  );
+}
+
+// ─── Redeploy ────────────────────────────────────────────────────────────────────────────────────
+
+/** As consoleRedeployWorkspaces takes them. */
+export const REDEPLOY_CAP = 50;
+
+/**
+ * Redeploy (owner, 30 Nov 2026): each selected workspace brought onto this release — its database migrated,
+ * a migration hold lifted once that works, its connection opened afresh. Without "Force update", one
+ * already up to date is skipped; with it, every open one is run again.
+ */
+export function BulkRedeployDialog({ open, onClose, rows, onFinished }: BulkDialogProps) {
+  const id = useId();
+  const [force, setForce] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setForce(false);
+  }
+  const runs = (r: BulkRow) => r.open !== false && (force || r.behind === true);
+  const listed = rows
+    .map((r, index) => {
+      if (r.open === false) return { id: r.id, label: r.name, note: "Not open: skipped", order: 2, index };
+      if (r.behind) return { id: r.id, label: r.name, note: "Update waiting", tone: "warning" as const, order: 0, index };
+      return { id: r.id, label: r.name, note: force ? "Up to date: run again" : "Up to date: skipped", order: force ? 0 : 1, index };
+    })
+    .sort((a, b) => a.order - b.order || a.index - b.index);
+  const running = rows.filter(runs).length;
+  const preview = (
+    <div className="space-y-3">
+      <label htmlFor={id} className="flex cursor-pointer items-start gap-2 text-sm">
+        <input id={id} type="checkbox" className="mt-0.5" checked={force} onChange={(e) => setForce(e.target.checked)} />
+        <span>
+          <span className="font-medium text-text">Force update</span>
+          <span className="block text-xs text-muted">Run it on every selected open workspace, even one already up to date: each migration is checked again against its database, and its connection is reset.</span>
+        </span>
+      </label>
+      <ImpactList
+        items={[
+          { label: "Redeployed", value: plural(running, "workspace"), tone: running ? "success" : undefined },
+          ...(rows.length - running > 0 ? [{ label: "Skipped", value: plural(rows.length - running, "workspace") }] : []),
+        ]}
+      />
+    </div>
+  );
+  return (
+    <BulkRunDialog
+      open={open}
+      onClose={onClose}
+      title={rows.length === 1 ? `Redeploy ${rows[0].name}` : `Redeploy ${plural(rows.length, "workspace")}`}
+      description="Brings each workspace onto the version this server runs: its database is updated to the latest schema, a workspace held by a failed migration reopens once it works, and its connection starts afresh. Every workspace already runs the same code; to update the code itself, redeploy the server from Servers. Each takes seconds to a minute; its users may see a short pause."
+      confirmLabel={force ? "Force update" : "Redeploy"}
+      rows={listed}
+      preview={preview}
+      run={() => consoleRedeployWorkspaces(rows.map((r) => r.id), force)}
       onFinished={onFinished}
     />
   );

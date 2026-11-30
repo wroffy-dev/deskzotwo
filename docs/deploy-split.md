@@ -152,3 +152,12 @@ Changes reach every server within 30 seconds; no restart. The environment's `PLA
 - The owner's temporary password is shown once. The owner must choose their own at the first sign-in.
 - The platform worker sets the database up in about a minute.
 - A reserved word may be used in the address; a platform address or a taken name may not.
+
+## Redeploying workspaces, from the console
+
+**Workspaces** (owners and admins): select workspaces, then **Redeploy**, or use a row's menu, **Redeploy…**. At most 50 at a time.
+
+- Every workspace on a server runs that server's code. What a workspace can be behind on is its database, so a redeploy brings each selected workspace's database to the latest schema. A workspace held by a failed migration reopens once that works, and its connection starts afresh.
+- A workspace already up to date is skipped. Tick **Force update** to run every selected open workspace again, for one that misbehaves after a release though it reads as current.
+- The default workspace goes first. If it fails, the rest are not run.
+- To update the code itself, redeploy the server: the admin console's **Servers** page, through the server's agent.
