@@ -95,3 +95,6 @@ public/sample-vendor-statement.csv
 # what customers sent — screenshots, documents, recordings of their screens. Anchored for the reason
 # /backups/ is.
 /storage/
+
+# Routes to each workspace's own container, written on the server by the agent (deploy/azure/Caddyfile).
+deploy/azure/workspaces/

@@ -23,7 +23,12 @@ echo "── Migrations: control plane, reference data, warm pool, then every wo
 docker compose run --rm ops npm run tenants:migrate
 
 echo "── Starting"
+# Routes to each workspace's own container are written here by the server's agent (Caddyfile, "import workspaces").
+mkdir -p workspaces
 docker compose up -d --remove-orphans app worker scheduler caddy
+# Caddy reads its Caddyfile once: a changed one takes effect now. The workspaces' own containers run apart from
+# this project (the agent's), so --remove-orphans leaves them alone; the agent moves each to the new image in turn.
+docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || docker compose restart caddy
 
 docker image prune -f >/dev/null
 docker compose ps

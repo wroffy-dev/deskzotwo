@@ -52,12 +52,23 @@ https:// {
 		on_demand
 	}
 
-	# The certificate question is for Caddy inside the server, never for the internet.
-	@tlsAsk path /api/platform/tls-ask
-	respond @tlsAsk 404
+	# The certificate question and the agent's list of addresses are for inside the server, never for the internet.
+	@inside path /api/platform/tls-ask /api/platform/workspace-hosts
+	handle @inside {
+		respond 404
+	}
 
 	encode zstd gzip
 
+	# A workspace's own container, when it has one (src/lib/platform/workspace-hosts.ts): routes written by the
+	# server's agent into ./workspaces, one file, reloaded when it changes. Each sends that workspace's addresses to
+	# its container, and to the main app while the container is down, starting or being replaced. None at all until
+	# containers are switched on in the admin console (Servers › Workspace containers).
+	import workspaces/*.caddy
+
+	# Everything else: the site, signing up, every workspace without a container of its own.
 	# Caddy sets X-Forwarded-For, -Host and -Proto itself; the app believes them (TRUST_PROXY=1).
-	reverse_proxy app:3000
+	handle {
+		reverse_proxy app:3000
+	}
 }

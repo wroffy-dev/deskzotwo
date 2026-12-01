@@ -47,6 +47,8 @@ services:
       ACME_EMAIL: ${ACME_EMAIL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Routes to each workspace's own container, written by the server's agent (Caddyfile, "import workspaces").
+      - ./workspaces:/etc/caddy/workspaces:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:

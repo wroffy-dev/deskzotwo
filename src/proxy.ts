@@ -30,6 +30,7 @@ import { holdFor } from "@/lib/tenancy/hold";
 import { clockOfTenant } from "@/lib/time/workspace";
 import { accessLogEnabled, logAccess } from "@/lib/logs/access-log";
 import { admitRequest } from "@/lib/platform/fair-use";
+import { onlyWorkspaceId } from "@/lib/platform/workspace-hosts";
 
 /**
  * Served from the proxy while a restore is running, so it depends on nothing.
@@ -263,6 +264,20 @@ const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
     return harden(new NextResponse("Misdirected request.", { status: 421, headers: { "content-type": "text/plain; charset=utf-8" } }) as NextResponse, pathname);
   }
   /**
+   * A workspace's own container (src/lib/platform/workspace-hosts.ts — owner, 1 Dec 2026): it serves its workspace and
+   * nothing else — not the internal API, not the public site, not another workspace's address. Anything else is a
+   * 404 here, before it is looked at further, so a wrong route in the HTTPS proxy can't show one workspace's pages
+   * on another's address.
+   */
+  const only = onlyWorkspaceId();
+  if (only) {
+    const ownKind = host ? classifyHost(host) : null;
+    const own = ownKind ? await tenantForKind(ownKind) : null;
+    if (!own || own.id !== only) {
+      return harden(new NextResponse("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }) as NextResponse, pathname);
+    }
+  }
+  /**
    * The internal API the separate admin app controls the CRM through (src/lib/internal-api/gate.ts):
    * on its own private host, from the private network, and nowhere else — before any workspace is
    * looked up, so no workspace's address, the public site or a custom domain ever answers it.
@@ -293,6 +308,8 @@ const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
    * already does; the proxy refuses it from outside.
    */
   if (!tenant && api && pathname === "/api/platform/tls-ask") return NextResponse.next();
+  // The same for the server's agent asking which addresses each workspace has (src/app/api/platform/workspace-hosts).
+  if (!tenant && api && pathname === "/api/platform/workspace-hosts") return NextResponse.next();
   if (!tenant && api) {
     // A machine asking the wrong address: a plain answer, not a page and not a stack trace.
     return NextResponse.json({ error: "No such workspace." }, { status: 404, headers: { "cache-control": "no-store" } });

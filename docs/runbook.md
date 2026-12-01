@@ -52,6 +52,7 @@ Set in the server's environment (pm2 ecosystem file or systemd unit), never in t
 | `TENANCY_STATEMENT_TIMEOUT_MS` (30000), `TENANCY_LOCK_TIMEOUT_MS` (10000), `TENANCY_IDLE_IN_TRANSACTION_MS` (60000), `TENANCY_ROLE_CONNECTION_LIMIT` (20) | tune | Each workspace role's limits; after changing, `npm run platform:tenant -- limits` |
 | `TENANCY_REQUESTS_PER_MINUTE` (3000) | tune | Requests a minute each workspace may make before it is turned away with 429, 0 for no limit (src/lib/platform/fair-use.ts). Only the default: the admin console's Servers › Workspace load changes it, for every workspace or for one, without a deploy. With several web processes each takes its share |
 | `TENANCY_HEAVY_PER_WORKSPACE` (1), `TENANCY_HEAVY_TOTAL` (3), `TENANCY_HEAVY_WAIT_MS` (45000) | tune | Imports, exports and migration parts: how many one workspace runs at once, how many a process runs at once, and how long one waits its turn before it is refused with a sentence. What waits is let in workspace by workspace |
+| `DESKZO_ONLY_WORKSPACE` | never by hand | Set by the server's agent on a workspace's own container (§7.2): the id of the one workspace it serves. Anything else — another workspace's address, the site, the internal API — is a 404 there |
 | `BACKUP_DIR` | no (`backups/`) | Where workspace backups are written; each workspace under `workspaces/<id>/` |
 | `BACKUP_LOCAL_KEEP` | no (1) | While backups go off-site (a store set in the console, or the storage box, §4.2): how many of each workspace's newest backups — and of the control plane's dumps — stay on this server. Older ones are removed here once the store has them; their rows stay in Settings › Backups, and Download and Restore fetch them back (§4.1). A large number keeps the old behaviour. Without a store it does nothing |
 | `SUPPORT_DIR` | no (`storage/support` in the app's folder) | Contact Support's attachments and screen recordings (§11) — **back it up** (§4). Every app process must see the same folder: a file is uploaded to one and claimed when the request is sent, perhaps by another |
@@ -338,7 +339,7 @@ Console → Billing → "What the gateways said" shows each failure; the gateway
 
 ### 5.8 A workspace overloading the server
 
-Each workspace's role has its own limits: a statement stops at thirty seconds, a lock wait at ten, an idle transaction at a minute, and it opens at most twenty connections. If one workspace still crowds the others, hold it from the console and talk to its owner.
+Each workspace's role has its own limits: a statement stops at thirty seconds, a lock wait at ten, an idle transaction at a minute, and it opens at most twenty connections. If one workspace still crowds the others, lower its requests a minute (admin console › Servers › the server › Workspace load), switch on workspace containers (§7.2) so its pages run under a CPU and memory limit of their own, or hold it from the console and talk to its owner.
 
 ### 5.9 Suspected exposure of one workspace's data to another
 
@@ -436,6 +437,29 @@ A copy that stops is started again five seconds later, and the others forget wha
 Not covered: several *containers*. Their memory isn't shared — sign-in counters would be one budget per container, and chat would need Postgres NOTIFY or Redis between them.
 
 Checked by `npm run check:cluster` (a real three-process cluster, with a probe in place of `next start`).
+
+### 7.2 A container for every workspace
+
+Off by default; switched on per server in the admin console (Servers › the server › Workspace containers), which needs its agent at 1.3 or later. Once a minute the agent:
+
+1. asks the app, inside the server, which workspaces are open and their addresses: `docker exec <app> node -e "fetch('http://127.0.0.1:3000/api/platform/workspace-hosts')"` (src/app/api/platform/workspace-hosts — only from inside, as the TLS question is; Caddy answers 404 to it from outside);
+2. starts a container for each one that has none, named `deskzo-ws-<slug>`, from the app container's own image, env, network and `/data` volume, with `DESKZO_ONLY_WORKSPACE=<id>`, one web process, and the console's memory and CPU limit — three a turn, and none that would leave the server under 512 MB free;
+3. replaces a container whose image or limits are out of date (after a deploy) — two a turn — and removes one whose workspace was closed;
+4. writes `deploy/azure/workspaces/routes.caddy` and reloads Caddy when it changed. Each route sends a workspace's addresses to its container, and to the main app while that one is down, starting or being replaced, so nobody sees an error.
+
+The worker, the scheduler and Postgres stay shared. The containers are `docker run`, not compose, so `deploy.sh` (`--remove-orphans`) leaves them alone; `deploy.sh` creates the `workspaces/` folder and reloads Caddy. Switching off in the console removes every one and empties the routes.
+
+What a container keeps in memory is its own (§7.1's hub doesn't reach it). A workspace's sign-ins, chat and requests all go to its container, so that is the same budget as before; but a cache cleared on a save in the console (maintenance, a company's lock, support access, IP rules) reaches the containers when it expires — within 10 to 60 seconds — not at once. Fair use's counts are per container too, and the admin console's Workspace load reads only the main app's.
+
+By hand on the server:
+
+```bash
+docker ps --filter label=deskzo.workspace               # every workspace's container
+docker logs --tail 100 deskzo-ws-<slug>                 # one's output
+cat /opt/deskzo/deploy/azure/workspaces/routes.caddy    # where each workspace's traffic goes
+```
+
+Removing one by hand is safe: its workspace falls back to the main app, and the agent starts it again within a minute while the switch is on.
 
 ## 8. Before the first paying customer
 
