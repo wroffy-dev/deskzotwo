@@ -79,7 +79,8 @@ export async function withoutRoleLimits<T>(role: string | null, work: () => Prom
   }
 }
 
-function provisionerUrl(): string {
+/** The database server's admin address: what makes and drops workspace databases, and reads their load (workspace-load.ts). */
+export function provisionerUrl(): string {
   const configured = process.env.PLATFORM_PROVISIONER_URL?.trim();
   if (configured) return configured;
   const fallback = process.env.DATABASE_URL;

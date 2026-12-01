@@ -90,6 +90,7 @@ import * as lib_platform_revenue from "@/lib/platform/revenue";
 import * as lib_platform_settings from "@/lib/platform/settings";
 import * as lib_platform_signups from "@/lib/platform/signups";
 import * as lib_platform_storage_summary from "@/lib/platform/storage-summary";
+import * as lib_platform_workspace_load from "@/lib/platform/workspace-load";
 import * as lib_platform_trials from "@/lib/platform/trials";
 import * as lib_platform_workspace_data from "@/lib/platform/workspace-data";
 import * as lib_platform_workspace_directory from "@/lib/platform/workspace-directory";
@@ -276,6 +277,8 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...loadersOf(lib_platform_settings, ["autoDeprovision", "customDomainsOffered", "gatewayModes", "getSetting", "settingsOverview", "staffTwoFactorPolicy", "trialDays", "trialSeats"], pages("settings")),
   ...loadersOf(lib_platform_signups, ["signupFunnel", "stuckSignups"], pages("signups")),
   ...loadersOf(lib_platform_storage_summary, ["storageSummary"], pages("settings")),
+  // Each workspace's database load, live, for the admin console's server page.
+  ...loadersOf(lib_platform_workspace_load, ["workspaceLoad"], pages("servers")),
   ...loadersOf(lib_platform_trials, ["trialsBoard"], pages("trials")),
   ...loadersOf(lib_platform_workspace_data, ["workspaceBilling", "workspaceHeader", "workspaceNotes", "workspaceOps", "workspacePlan", "workspaceSupport", "workspaceTimeline", "workspaceUsage"], pages("workspaces")),
   ...loadersOf(lib_platform_workspace_directory, ["closedWorkspaces", "directoryFacets", "workspaceDirectory"], pages("workspaces")),
