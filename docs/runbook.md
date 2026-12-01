@@ -117,6 +117,7 @@ Set up in the console under **Settings › Backups & logs** (owners). Without on
 - **Azure Blob Storage** — a container in a storage account in Central India or South India, with a SAS token on the container: read, add, create, write, delete, list; a year's expiry or more, with a reminder to renew it.
 - **S3-compatible** — AWS S3 in `ap-south-1` (Mumbai), or Cloudflare R2, Wasabi, MinIO…: an access key for that one bucket, allowed to put, get, list and delete. Tick "address the bucket in the path" for MinIO.
 - **A folder** — a disk mounted from elsewhere (an Azure Files share, NFS). Never one on the same disk: the console refuses a folder inside `BACKUP_DIR` or `LOG_DIR`.
+- **Our own server** — a second server of ours, in India, running an S3-compatible store (Garage behind HTTPS) set up by the admin console's `backup-store.sh` (its docs/architecture.md, "A backup store on a server of ours"): S3-compatible, region `garage`, bucket `deskzo-backups`, path addressing. It takes a copy of the store each night that no S3 key can delete, in place of versioning. Never the CRM's own server.
 
 Keep it in India: CERT-In requires the logs (§14) to stay in the country. Use **Check connection** before saving — it writes, reads, lists and deletes a small object and says which of the four failed.
 
