@@ -475,7 +475,7 @@ Removing one by hand is safe: its workspace falls back to the main app, and the 
 
 Workspaces' databases can live on a server of ours other than this one (src/lib/platform/db-servers.ts, the control table `db_servers`). It joins with nothing typed on it:
 
-1. **Before:** the two servers reach each other over their private network: in Azure, peer the two VNets (both directions). Azure's default rule `AllowVnetInBound` then lets port 5432 in from the CRM's server; nothing else is opened, and nothing is published on a public address. Docker installed on the new server, its agent at 1.4 or later.
+1. **Before:** the two servers reach each other over their private network: in Azure, peer the two VNets (both directions). Azure's default rule `AllowVnetInBound` then lets port 5432 in from the CRM's server; nothing else is opened, and nothing is published on a public address. Its agent at 1.4.1 or later: with no Docker on the server, the agent installs it first (Docker's own script, get.docker.com), a few minutes more.
 2. **Admin console › Servers › the server › Database server › Make this a database server** (a fresh authenticator code). The console asks this app for a one-time token (`console-db-servers.consoleAddDbServer`, audited as `dbServer.enroll`; only its SHA-256 is kept, good for seven days) and passes it to the server's agent in its next report's answer.
 3. **The agent, within a minute or two:** runs `postgres:16-alpine` as `deskzo-db` on the server's private address only (`-p <private ip>:5432:5432`, data in the volume `deskzo-db-data`), makes the login `deskzo_provisioner` (CREATEDB, CREATEROLE) with a random password kept in `/etc/deskzo-agent/db-server.env` (root-only), and POSTs it to `https://www.<platform domain>/api/platform/db-servers/enroll` with the token. The password goes from the agent to this app only, never through the admin console.
 4. **This app** connects to it as the provisioner (5 s timeout), checks that it may create databases and roles, and keeps the address sealed under the platform key (purpose `db-server`): **READY**, and the token is spent; or **UNREACHABLE** with the reason, and the agent tries again each minute until the token runs out.
@@ -490,7 +490,7 @@ When it stays UNREACHABLE:
 |---|---|
 | Couldn't reach 10.x.x.x:5432 … VNet peering … firewall | From this server: `nc -vz <private ip> 5432`. The peering is both ways and "Connected"; no NSG rule denies 5432 from the CRM's VNet; the two VNets' address ranges don't overlap; Docker's networks here don't take 10.0.0.0/8 (`ip route get <private ip>` goes via `eth0`). |
 | Postgres there refused the login | Its password changed on that server (the secrets file was removed): Send a fresh one. |
-| The agent: Docker isn't installed / no private address | Install Docker there; the agent carries on by itself. |
+| The agent: couldn't install Docker / no private address | It tries again every 10 minutes; or install Docker there by hand (`curl -fsSL https://get.docker.com \| sudo sh`) and it carries on by itself. |
 
 On the database server:
 
