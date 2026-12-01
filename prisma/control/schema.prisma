@@ -266,6 +266,44 @@ model PlatformAuditLog {
   @@map("platform_audit_log")
 }
 
+enum DbServerStatus {
+  /// Made in the console; its server's agent hasn't enrolled it yet.
+  PENDING
+  /// Enrolled, and the last check could connect as its provisioner.
+  READY
+  /// Enrolled, but the last check couldn't connect (the private network, its firewall, Postgres down).
+  UNREACHABLE
+}
+
+/// A database server of ours for workspaces' databases besides the CRM's own (src/lib/platform/db-servers.ts):
+/// Servers › a server › Database server in the admin console sets one up — that server's agent runs Postgres on its
+/// private address, makes a provisioner login there and enrolls it here with the one-time token, over HTTPS.
+model DbServer {
+  id                String         @id @default(cuid())
+  name              String
+  /// The admin console's server it runs on (its `servers.id`), so the console finds its row.
+  adminServerId     String?        @unique
+  status            DbServerStatus @default(PENDING)
+  /// Its private address and port, as the agent reported them.
+  host              String?
+  port              Int?
+  /// The provisioner's address, sealed under the platform key (purpose "db-server"). Never shown, never sent.
+  provisionerCipher String?
+  /// Postgres's version there, as the last check read it ("16.4").
+  serverVersion     String?
+  lastError         String?
+  checkedAt         DateTime?
+  enrolledAt        DateTime?
+  /// SHA-256 of the one-time enrollment token, until it is used; when it stops working.
+  enrollTokenHash   String?        @unique
+  enrollExpiresAt   DateTime?
+  createdBy         String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@map("db_servers")
+}
+
 /// A scheduled job running for one workspace — so two schedulers (the platform's fan-out and an
 /// older per-workspace cron) never run the same job for the same workspace at once, and the
 /// console can see when each last ran and how it went. Not tied to a Tenant row: workspaces read

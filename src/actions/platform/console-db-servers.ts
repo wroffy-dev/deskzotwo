@@ -1,0 +1,55 @@
+"use server";
+
+import type { ConsoleResult } from "@/actions/platform/console";
+import { MANAGERS, consoleAudit, consoleRefusal } from "@/lib/platform/console-guard";
+import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, type DbServerRow } from "@/lib/platform/db-servers";
+import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
+
+/**
+ * Servers › a server › Database server in the admin console (src/lib/platform/db-servers.ts): the database servers
+ * of ours for workspaces' databases, one being set up on a server, checked again, or forgotten. Owners and admins;
+ * the admin console asks for a fresh authenticator code before it adds one. Every change is in the audit log.
+ */
+
+async function run<T>(work: (staff: Staff) => Promise<T>): Promise<ConsoleResult<T>> {
+  let staff: Staff;
+  try {
+    staff = await requireStaff(MANAGERS);
+  } catch (err) {
+    if (err instanceof StaffRefused) return { ok: false, error: err.message };
+    throw err;
+  }
+  try {
+    return { ok: true, data: await work(staff) };
+  } catch (err) {
+    if (err instanceof DbServerRefused) return { ok: false, error: err.message };
+    const refusal = consoleRefusal(err);
+    if (refusal !== null) return { ok: false, error: refusal };
+    throw err;
+  }
+}
+
+export async function consoleDbServers(): Promise<ConsoleResult<DbServerRow[]>> {
+  return run(() => listDbServers());
+}
+
+/** A database server on one of the admin console's servers, or a fresh token for it: the token and where to enroll, this once. */
+export async function consoleAddDbServer(input: { adminServerId?: unknown; name?: unknown }): Promise<ConsoleResult<{ id: string; token: string; url: string; expiresAt: Date }>> {
+  return run(async (staff) => {
+    const made = await addDbServer({ adminServerId: String(input?.adminServerId ?? ""), name: String(input?.name ?? "") }, staff.id);
+    await consoleAudit(staff, "dbServer.enroll", { id: made.id, adminServerId: String(input?.adminServerId ?? ""), name: String(input?.name ?? "") });
+    return made;
+  });
+}
+
+export async function consoleCheckDbServer(id: string): Promise<ConsoleResult<DbServerRow>> {
+  return run(() => checkDbServer(String(id ?? "")));
+}
+
+export async function consoleRemoveDbServer(id: string): Promise<ConsoleResult<null>> {
+  return run(async (staff) => {
+    const gone = await removeDbServer(String(id ?? ""));
+    await consoleAudit(staff, "dbServer.remove", { id: String(id ?? ""), name: gone.name });
+    return null;
+  });
+}
