@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 import { offsiteSetup } from "@/lib/offsite/config";
 import { KeptByStore } from "@/lib/offsite/store";
-import { storageBox, workspaceBox } from "@/lib/storage/box";
+import { storageBox, storageMoveActive, workspaceBox } from "@/lib/storage/box";
 import { keepBytes, keepDataUrl, storedRef, TEXT_REF } from "@/lib/storage/files";
 import { FILE_COLUMNS, type FileColumn } from "@/lib/storage/registry";
 import { currentTenant } from "@/lib/tenancy/resolve";
@@ -144,6 +144,8 @@ export type SweepResult = { checked: number; removed: number; kept: number; grac
 
 /** The workspace's files in the box that no row has pointed at for longer than the grace, deleted. */
 export async function sweepStoredFiles(now = new Date()): Promise<SweepResult | null> {
+  // Not while the box is being moved (src/lib/storage/move.ts): it deletes, and the two stores are being made one.
+  if (await storageMoveActive()) return null;
   const box = (await storageBox());
   if (!box) return null;
   const tenant = await currentTenant();

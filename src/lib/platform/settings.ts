@@ -15,8 +15,10 @@ export const GATEWAY_SECRET_KEYS = ["stripe.secretKey", "stripe.webhookSecret", 
  * `cloudflare.apiToken`: workspaces' own addresses on Cloudflare for SaaS (src/lib/platform/cloudflare-hostnames.ts).
  * `offsite.secret`: the off-site store's SAS token or secret access key (src/lib/offsite/config.ts).
  * `storage.connection`: the storage box's Azure connection string (src/lib/storage/box.ts).
+ * `storage.s3Secret`: its secret access key when it is S3 or Cloudflare R2.
+ * `storage.next.*`: the same for the store the box is moving to, while a move runs (src/lib/storage/move.ts).
  */
-export const SECRET_KEYS = [...GATEWAY_SECRET_KEYS, "cloudflare.apiToken", "offsite.secret", "storage.connection"] as const;
+export const SECRET_KEYS = [...GATEWAY_SECRET_KEYS, "cloudflare.apiToken", "offsite.secret", "storage.connection", "storage.s3Secret", "storage.next.connection", "storage.next.s3Secret"] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 /**
  * `platform.lastTick`: what the platform tick did last, as JSON (src/lib/platform/tick-summary.ts).
@@ -77,6 +79,12 @@ export const PLAIN_KEYS = [
   "trial.aiCredits",
   // Off-site backups and the log archive (src/lib/offsite/config.ts): the store, and how long each is kept there.
   "storage.container",
+  // The box on S3-compatible storage (Cloudflare R2, AWS, Wasabi): "s3" here, its address in storage.s3; and, while a
+  // move runs, the box it goes to and how far it has got (src/lib/storage/box.ts, src/lib/storage/move.ts).
+  "storage.provider",
+  "storage.s3",
+  "storage.next",
+  "storage.move",
   "offsite.provider",
   "offsite.config",
   "offsite.backupKeepDays",

@@ -40,6 +40,7 @@ import { runDueChores } from "../src/lib/offsite/chores";
 import { notifyAlerts } from "../src/lib/platform/alert-notify";
 import { markWorkerAlive } from "../src/lib/platform/worker-heartbeat";
 import { drainMailQueue } from "../src/lib/platform/mail/queue";
+import { runStorageMove } from "../src/lib/storage/move";
 
 // Each line it writes names the workspace it was working on.
 installLogLabels();
@@ -109,6 +110,31 @@ function offsiteTurn(): void {
     });
 }
 
+let boxMove: Promise<void> | null = null;
+let boxMoveFailure = { message: "", at: 0 };
+
+/**
+ * A move of the storage box (src/lib/storage/move.ts), when one is due: it copies every file to the new store and can
+ * take hours, so it runs beside the loop and is never awaited by it.
+ */
+function boxMoveTurn(): void {
+  if (boxMove) return;
+  boxMove = runStorageMove()
+    .then((said) => {
+      if (said) console.log(`[worker] storage box: ${said}`);
+    })
+    .catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message !== boxMoveFailure.message || Date.now() - boxMoveFailure.at > 3_600_000) {
+        console.error("[worker] the storage box move could not run", err);
+        boxMoveFailure = { message, at: Date.now() };
+      }
+    })
+    .finally(() => {
+      boxMove = null;
+    });
+}
+
 let alertFailure = { message: "", at: 0 };
 
 /** The alerts' email turn: under a lease, so two workers never send the same news. A failure is said once an hour. */
@@ -160,6 +186,7 @@ async function main() {
       offsiteTurn();
       lastOffsite = Date.now();
     }
+    boxMoveTurn();
     if (Date.now() - lastAlerts > ALERTS_EVERY_MS) {
       await alertTurn();
       lastAlerts = Date.now();

@@ -54,6 +54,7 @@
     "check:leave-year": "tsx scripts/check-leave-year.ts",
     "check:booking-extras": "tsx scripts/check-booking-extras.ts",
     "check:sales-crm": "tsx scripts/check-sales-crm.ts",
+    "check:storage-move": "tsx scripts/check-storage-move.ts",
     "check:ai-teammates": "tsx scripts/check-ai-teammates.ts",
     "check:teammate-work": "tsx scripts/check-teammate-work.ts",
     "check:crm-migration": "tsx scripts/check-crm-migration.ts",

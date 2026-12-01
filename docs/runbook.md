@@ -193,6 +193,21 @@ Support requests' files sent before the box stay in `SUPPORT_DIR` and keep worki
 
 **The sweep.** Deleting a record never deletes its file from the box — a workspace restored from last month's backup points at files that must still be there. Once a day the platform tick (`/api/platform/tick`, the daily run) goes through every active workspace and deletes the files no row has pointed at for longer than backups are kept: 45 days, or the backup days plus ten if that is longer. A workspace that fails is named in the tick's `daily.failed` and the others carry on. Without the platform tick (a single-workspace server), run `npm run storage -- sweep` from cron once a day.
 
+**Changing the box: Cloudflare R2, another S3 store, or another Azure container.** An owner does it from the admin console, on the server's page (Storage › Change files box). The console's settings win over the `STORAGE_*` variables. The owner picks the store, **Check it** writes, reads, lists and deletes a small file there, and a fresh authenticator code sets it (`consoleSetStorageBox`; every other owner is told). For R2, use an API token with Object Read & Write limited to the one bucket; its secret is sealed in the control plane (`storage.s3Secret`) and never shown again.
+
+- **The box in use holds no files:** the new store is the box at once.
+- **It holds files:** the move runs in the platform worker (`src/lib/storage/move.ts`, `move-engine.ts`; state in the `storage.move` setting):
+  - **At once:** new files go to the new store. Every file is read from the new store, or from the old one when it isn't there yet. Listings show both, and a delete removes from both.
+  - **After 90 seconds:** once every process has picked the change up, the worker copies what's missing. It runs two passes, then checks nothing is left. A file the new store already holds, newer or the same size, is never overwritten.
+  - **At the end:** the new store becomes the box. The old one is **never emptied**: delete it yourself once you're happy, after the backup days have passed.
+  - **Meanwhile:** the daily sweep is paused, and only one move runs at a time (under the `storage-move` lease).
+  - **Progress:** shows on the server's page and in the setting.
+  - **If it stops:** it shows as *Stopped* with the error, and **Retry** carries on.
+  - **Cancel:** copies what reached only the new store back, then the old store is the box again.
+  - **Retry and Cancel** each need a fresh code.
+
+A move copies every file once more, which costs egress on the old store, and it can take hours for a large box. `npm run check:storage-move` tests the copy, the both-stores box and the way back with two folders.
+
 **Checks:** `npm run check:storage-box` (the box, sealing, the move and the sweep), `npm run check:storage-support` (support files in the box, the sweep in the tick, exports with files in the box).
 
 ### 4.3 Backup & Restore bundles

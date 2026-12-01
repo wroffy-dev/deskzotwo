@@ -1,4 +1,5 @@
-import { KeptByStore, openAzureWithKey, openStore, OffsiteError, type OffsiteStore } from "@/lib/offsite/store";
+import { KeptByStore, openAzureWithKey, openStore, OffsiteError, type OffsiteStore, type S3Config } from "@/lib/offsite/store";
+import { movingStore } from "@/lib/storage/move-engine";
 
 /**
  * The storage box (owner, 13 Nov 2026: "deskzo k saare pdf and doc vhi pr save ho naa ki vm mein"): one Azure Blob
@@ -37,26 +38,99 @@ import { KeptByStore, openAzureWithKey, openStore, OffsiteError, type OffsiteSto
  *   support/…                                               support requests' attachments (src/lib/support/storage.ts)
  */
 
-export type BoxMode = "azure" | "filesystem";
+export type BoxMode = "azure" | "s3" | "filesystem";
 
 export type BoxSource = "console" | "environment";
 
 let cached: { signature: string; store: OffsiteStore | null; mode: BoxMode | null; error: string | null; source: BoxSource | null } | null = null;
 
+/**
+ * A box saved in the console: an Azure container (its connection string, `storage.connection`, and `storage.container`)
+ * or a bucket on S3-compatible storage — Cloudflare R2, AWS S3, Wasabi (`storage.provider` "s3", its address in
+ * `storage.s3`, its secret access key in `storage.s3Secret`).
+ */
+export type SavedBox = { kind: "azure"; connection: string; container: string } | { kind: "s3"; config: S3Config; secret: string };
+
+/**
+ * A move of the box to another store (src/lib/storage/move.ts), as `storage.move` keeps it. While it is active
+ * (waiting, copying, failed or cancelling) the box is both stores at once (`movingStore`): going forward, new files go
+ * to the new store and reads look there first, then in the old; cancelling, the other way round.
+ */
+export type MoveStatus = "waiting" | "copying" | "failed" | "cancelling" | "done" | "cancelled";
+export type MoveState = {
+  id: string;
+  status: MoveStatus;
+  /** The stores' labels, never a key. */
+  from: string;
+  to: string;
+  by: string;
+  startedAt: string;
+  /** When the status last changed: the worker waits 90 s after it before copying, until every process has seen it. */
+  changedAt: string;
+  finishedAt: string | null;
+  pass: number;
+  total: number;
+  done: number;
+  copied: number;
+  bytes: number;
+  failed: number;
+  error: string | null;
+};
+export const MOVE_ACTIVE: readonly MoveStatus[] = ["waiting", "copying", "failed", "cancelling"];
+/** Whether a move is going back to the old box: cancelling, or a cancel that failed (its pass is negative). */
+export const movingBack = (m: Pick<MoveState, "status" | "pass">) => m.status === "cancelling" || (m.status === "failed" && m.pass < 0);
+
 /** The console's saved box, read at most every 30 seconds — every file saved and opened asks for the box. */
-type ConsoleBox = { connection: string; container: string } | null;
+type ConsoleBox = { active: SavedBox | null; next: SavedBox | null; move: MoveState | null };
 let consoleCache: { at: number; value: ConsoleBox } | null = null;
 const CONSOLE_TTL_MS = 30_000;
 
+function parseJson<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
 async function consoleBox(): Promise<ConsoleBox> {
   if (consoleCache && Date.now() - consoleCache.at < CONSOLE_TTL_MS) return consoleCache.value;
-  let value: ConsoleBox = null;
+  let value: ConsoleBox = { active: null, next: null, move: null };
   // Loaded when asked, not imported: the request proxy reaches this file, and needs no database client to.
   const { controlConfigured } = await import("@/lib/platform/control-db");
   if (controlConfigured()) {
     const { getSecret, getSetting } = await import("@/lib/platform/settings");
-    const [connection, container] = await Promise.all([getSecret("storage.connection").catch(() => null), getSetting("storage.container").catch(() => null)]);
-    if (connection) value = { connection, container: container?.trim() || "deskzo" };
+    const secret = (key: Parameters<typeof getSecret>[0]) => getSecret(key).catch(() => null);
+    const setting = (key: Parameters<typeof getSetting>[0]) => getSetting(key).catch(() => null);
+    const [provider, connection, container, s3, s3Secret, nextRaw, nextConnection, nextS3Secret, moveRaw] = await Promise.all([
+      setting("storage.provider"),
+      secret("storage.connection"),
+      setting("storage.container"),
+      setting("storage.s3"),
+      secret("storage.s3Secret"),
+      setting("storage.next"),
+      secret("storage.next.connection"),
+      secret("storage.next.s3Secret"),
+      setting("storage.move"),
+    ]);
+    const s3Config = parseJson<S3Config>(s3);
+    const active: SavedBox | null =
+      provider === "s3"
+        ? s3Config && s3Secret
+          ? { kind: "s3", config: s3Config, secret: s3Secret }
+          : null
+        : connection
+          ? { kind: "azure", connection, container: container?.trim() || "deskzo" }
+          : null;
+    const nextConfig = parseJson<{ kind: "azure"; container: string } | { kind: "s3"; config: S3Config }>(nextRaw);
+    const next: SavedBox | null =
+      nextConfig?.kind === "azure" && nextConnection
+        ? { kind: "azure", connection: nextConnection, container: nextConfig.container }
+        : nextConfig?.kind === "s3" && nextS3Secret
+          ? { kind: "s3", config: nextConfig.config, secret: nextS3Secret }
+          : null;
+    value = { active, next, move: parseJson<MoveState>(moveRaw) };
   }
   consoleCache = { at: Date.now(), value };
   return value;
@@ -108,11 +182,25 @@ export function openAzureBox(connection: string, container: string, prefix = "")
   return openAzureWithKey({ provider: "azure", containerUrl, prefix }, key);
 }
 
-function open(saved: ConsoleBox): { store: OffsiteStore | null; mode: BoxMode | null; error: string | null; source: BoxSource | null } {
+/** A bucket on S3-compatible storage as the box. https only, as for Azure. */
+export function openS3Box(config: S3Config, secret: string, prefix = ""): OffsiteStore {
+  checkAddress(config.endpoint);
+  return openStore({ ...config, prefix }, secret);
+}
+
+/** A saved box opened, at the installation's prefix. */
+export function openSavedBox(saved: SavedBox, prefix = env("STORAGE_PREFIX")): OffsiteStore {
+  return saved.kind === "azure" ? openAzureBox(saved.connection, saved.container, prefix) : openS3Box(saved.config, saved.secret, prefix);
+}
+
+type Opened = { store: OffsiteStore | null; mode: BoxMode | null; error: string | null; source: BoxSource | null };
+
+/** The box with any move put aside: the console's saved box, or the environment's. */
+function openBase(active: SavedBox | null): Opened {
   const prefix = env("STORAGE_PREFIX");
-  if (saved) {
+  if (active) {
     try {
-      return { store: openAzureBox(saved.connection, saved.container, prefix), mode: "azure", error: null, source: "console" };
+      return { store: openSavedBox(active, prefix), mode: active.kind, error: null, source: "console" };
     } catch (err) {
       return { store: null, mode: null, error: err instanceof Error ? err.message : String(err), source: "console" };
     }
@@ -138,12 +226,47 @@ function open(saved: ConsoleBox): { store: OffsiteStore | null; mode: BoxMode | 
   }
 }
 
+/** The box as it is now: during a move, the old and the new store together (`movingStore`). */
+function open(saved: ConsoleBox): Opened {
+  const base = openBase(saved.active);
+  const move = saved.move;
+  if (!move || !MOVE_ACTIVE.includes(move.status) || !saved.next) return base;
+  let next: OffsiteStore;
+  try {
+    next = openSavedBox(saved.next);
+  } catch (err) {
+    return { store: null, mode: null, error: `The box being moved to can't be opened: ${err instanceof Error ? err.message : String(err)}`, source: "console" };
+  }
+  if (!base.store) return base.error ? base : { store: next, mode: saved.next.kind, error: null, source: "console" };
+  // Going back (cancelling, or a cancel that failed — its pass is negative): new files go to the old box again.
+  return movingBack(move)
+    ? { ...base, store: movingStore(base.store, next) }
+    : { store: movingStore(next, base.store), mode: saved.next.kind, error: null, source: "console" };
+}
+
 async function current() {
   const saved = await consoleBox();
-  // The console's connection is part of what decides the box: a new one opens a new store.
-  const sig = `${signature()}\u0001${saved ? `${saved.container}\u0000${saved.connection}` : ""}`;
+  // What the console saved is part of what decides the box: a new connection, bucket or move opens a new store.
+  const sig = `${signature()}\u0001${JSON.stringify(saved)}`;
   if (!cached || cached.signature !== sig) cached = { signature: sig, ...open(saved) };
   return cached;
+}
+
+/**
+ * For the move (src/lib/storage/move.ts), read afresh: the store it copies from and the one it copies to, each on its
+ * own and never the two together, and the move's state.
+ */
+export async function moveStores(): Promise<{ base: OffsiteStore | null; baseError: string | null; next: OffsiteStore | null; move: MoveState | null; saved: ConsoleBox }> {
+  forgetStorageBoxSettings();
+  const saved = await consoleBox();
+  const base = openBase(saved.active);
+  return { base: base.store, baseError: base.error, next: saved.next ? openSavedBox(saved.next) : null, move: saved.move, saved };
+}
+
+/** Whether the box is being moved: the nightly sweep waits meanwhile, as it deletes. */
+export async function storageMoveActive(): Promise<boolean> {
+  const saved = await consoleBox();
+  return Boolean(saved.move && MOVE_ACTIVE.includes(saved.move.status));
 }
 
 /**
@@ -157,9 +280,10 @@ export async function storageBox(): Promise<OffsiteStore | null> {
 }
 
 /** Whether a box is set up — and if it is set up wrongly, why. For the console and the status script. */
-export async function storageBoxState(): Promise<{ configured: boolean; mode: BoxMode | null; label: string | null; error: string | null; source: BoxSource | null }> {
+export async function storageBoxState(): Promise<{ configured: boolean; mode: BoxMode | null; label: string | null; error: string | null; source: BoxSource | null; move: MoveState | null }> {
   const c = await current();
-  return { configured: Boolean(c.store), mode: c.mode, label: c.store?.label ?? null, error: c.error, source: c.source };
+  const saved = await consoleBox();
+  return { configured: Boolean(c.store), mode: c.mode, label: c.store?.label ?? null, error: c.error, source: c.source, move: saved.move };
 }
 
 /** A part of the box: everything under `folder` ("workspaces/abc/files"), keys relative to it. */

@@ -7,7 +7,10 @@ import { MANAGERS, OWNERS, consoleAudit, consoleRefusal, revalidateConsole } fro
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { getSecret, getSetting, setSecret, setSetting } from "@/lib/platform/settings";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
-import { forgetStorageBoxSettings, openAzureBox, parseConnectionString, storageBox } from "@/lib/storage/box";
+import { confirmStaffCode, tellOtherOwners } from "@/lib/platform/step-up";
+import { parseStoreConfig } from "@/lib/offsite/config";
+import { forgetStorageBoxSettings, openAzureBox, openSavedBox, parseConnectionString, storageBox, type MoveState, type SavedBox } from "@/lib/storage/box";
+import { cancelStorageMove, currentMove, moveIsActive, retryStorageMove, saveActiveBox, startStorageMove } from "@/lib/storage/move";
 
 /**
  * Settings › Backups & logs › Storage box (owner, 24 Nov 2026: "Azure Blob Storage connection — ye saas admin me option
@@ -89,6 +92,7 @@ export async function consoleCheckStorageBox(input?: StorageBoxInput | null): Pr
 
 export async function consoleSaveStorageBox(input: StorageBoxInput): Promise<ConsoleResult<{ label: string }>> {
   return asStaff(OWNERS, async (staff) => {
+    if (moveIsActive(await currentMove())) throw new ConsoleRefused("The box is being moved. Let the move finish, or cancel it, first.");
     const { connection, container, typedConnection } = await readInput(input ?? {});
     const next = openAzureBox(connection, container);
     const steps = await checkStore(next);
@@ -113,6 +117,7 @@ export async function consoleSaveStorageBox(input: StorageBoxInput): Promise<Con
 /** The box saved here taken away: the server's environment decides again (or none). */
 export async function consoleRemoveStorageBox(input?: StorageBoxInput | null): Promise<ConsoleResult<null>> {
   return asStaff(OWNERS, async (staff) => {
+    if (moveIsActive(await currentMove())) throw new ConsoleRefused("The box is being moved. Let the move finish, or cancel it, first.");
     const saved = await getSecret("storage.connection");
     if (!saved) throw new ConsoleRefused("No storage box is saved in the console.");
     const now = await storageBox().catch(() => null);
@@ -126,5 +131,127 @@ export async function consoleRemoveStorageBox(input?: StorageBoxInput | null): P
     await consoleAudit(staff, "storage.remove", { box: label });
     revalidateConsole();
     return null;
+  });
+}
+
+// ─── Another store, and moving the box to it (owner, 1 Dec 2026) ───────────────────────────────────────────────────
+
+/**
+ * A store for the box: Cloudflare R2 or any S3-compatible bucket, or an Azure container. Nothing here is kept until it
+ * is set; the secret is never shown back.
+ *
+ *   R2      endpoint https://<account id>.r2.cloudflarestorage.com, bucket, access key id and secret (an R2 API token's
+ *           "Object Read & Write" keys, limited to the bucket); region "auto"
+ *   S3      endpoint, region, bucket, access key id and secret
+ *   Azure   the storage account's connection string, and the container
+ */
+export type StorageTargetInput = {
+  provider?: unknown;
+  endpoint?: unknown;
+  region?: unknown;
+  bucket?: unknown;
+  accessKeyId?: unknown;
+  secret?: unknown;
+  pathStyle?: unknown;
+  connection?: unknown;
+  container?: unknown;
+  /** A fresh code from the owner's authenticator: setting the box changes where every file is kept. */
+  code?: unknown;
+};
+
+const R2_HOST = /\.r2\.cloudflarestorage\.com$/i;
+
+function targetOf(input: StorageTargetInput | null | undefined): SavedBox {
+  const x = input ?? {};
+  if (x.provider === "azure") {
+    const connection = text(x.connection, 4000).replace(/^"|"$/g, "");
+    if (!connection) throw new ConsoleRefused("Paste the storage account's connection string (Azure portal › Storage account › Access keys).");
+    if (/\s/.test(connection)) throw new ConsoleRefused("Paste the connection string exactly as Azure shows it, on one line.");
+    parseConnectionString(connection);
+    return { kind: "azure", connection, container: text(x.container, 63) || "deskzo" };
+  }
+  if (x.provider === "s3") {
+    const endpoint = text(x.endpoint, 300).replace(/\/+$/, "");
+    const r2 = (() => {
+      try {
+        return R2_HOST.test(new URL(endpoint).hostname);
+      } catch {
+        return false;
+      }
+    })();
+    const config = parseStoreConfig({
+      provider: "s3",
+      endpoint,
+      region: text(x.region, 32) || (r2 ? "auto" : ""),
+      bucket: text(x.bucket, 63),
+      accessKeyId: text(x.accessKeyId, 128),
+      // R2 answers at the account's address with the bucket in the path.
+      pathStyle: r2 ? true : x.pathStyle === true,
+      prefix: "",
+    });
+    if (config.provider !== "s3") throw new ConsoleRefused("Choose Cloudflare R2 (S3) or Azure Blob.");
+    const secret = text(x.secret, 256);
+    if (!secret) throw new ConsoleRefused("Paste the secret access key.");
+    return { kind: "s3", config, secret };
+  }
+  throw new ConsoleRefused("Choose Cloudflare R2 (S3) or Azure Blob.");
+}
+
+/** The store typed, checked: it is written to, read, listed and deleted from. Nothing is saved. */
+export async function consoleCheckStorageTarget(input: StorageTargetInput): Promise<ConsoleResult<{ label: string; steps: CheckStep[] }>> {
+  return asStaff(OWNERS, async () => {
+    const store = openSavedBox(targetOf(input));
+    return { label: store.label, steps: await checkStore(store) };
+  });
+}
+
+/**
+ * The box set to the store typed. When the box in use holds files they are moved there (src/lib/storage/move.ts): the
+ * platform worker copies every one, and the new store becomes the box only when all are across. With no box, or an
+ * empty one, it is the box at once.
+ */
+export async function consoleSetStorageBox(input: StorageTargetInput): Promise<ConsoleResult<{ label: string; moving: boolean }>> {
+  return asStaff(OWNERS, async (staff) => {
+    await confirmStaffCode(staff, input?.code);
+    if (moveIsActive(await currentMove())) throw new ConsoleRefused("The box is already being moved. Let the move finish, or cancel it, first.");
+    const target = targetOf(input);
+    const next = openSavedBox(target);
+    const now = await storageBox().catch(() => null);
+    if (now && now.fingerprint === next.fingerprint) throw new ConsoleRefused("That is the box already in use.");
+    if (now && (await holdsFiles(now).catch(() => true))) {
+      const move = await startStorageMove(target, staff.id);
+      await consoleAudit(staff, "storage.move.start", { from: move.from, to: move.to, moveId: move.id });
+      await tellOtherOwners(staff, `started moving the storage box from ${move.from} to ${move.to}`);
+      revalidateConsole();
+      return { label: move.to, moving: true };
+    }
+    const failed = (await checkStore(next)).find((s) => !s.ok);
+    if (failed) throw new ConsoleRefused(`Not saved: the store didn't answer ${failed.step}: ${failed.detail}`);
+    await saveActiveBox(target, staff.id);
+    await consoleAudit(staff, "storage.save", { box: next.label, changedFrom: now?.label ?? null });
+    await tellOtherOwners(staff, `set the storage box to ${next.label}`);
+    revalidateConsole();
+    return { label: next.label, moving: false };
+  });
+}
+
+export async function consoleRetryStorageMove(code: unknown): Promise<ConsoleResult<MoveState>> {
+  return asStaff(OWNERS, async (staff) => {
+    await confirmStaffCode(staff, code);
+    const move = await retryStorageMove(staff.id);
+    await consoleAudit(staff, "storage.move.retry", { moveId: move.id });
+    revalidateConsole();
+    return move;
+  });
+}
+
+export async function consoleCancelStorageMove(code: unknown): Promise<ConsoleResult<MoveState>> {
+  return asStaff(OWNERS, async (staff) => {
+    await confirmStaffCode(staff, code);
+    const move = await cancelStorageMove(staff.id);
+    await consoleAudit(staff, "storage.move.cancel", { moveId: move.id, from: move.from, to: move.to });
+    await tellOtherOwners(staff, `cancelled moving the storage box to ${move.to}`);
+    revalidateConsole();
+    return move;
   });
 }

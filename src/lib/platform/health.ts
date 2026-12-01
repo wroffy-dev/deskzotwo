@@ -266,6 +266,9 @@ const KEY_WORDS: Record<SecretKey, string> = {
   "cloudflare.apiToken": "the API token",
   "offsite.secret": "the off-site store's SAS token or secret key",
   "storage.connection": "the storage box's connection string",
+  "storage.s3Secret": "the storage box's S3 or R2 secret key",
+  "storage.next.connection": "the connection string of the store the box is moving to",
+  "storage.next.s3Secret": "the secret key of the store the box is moving to",
 };
 const GATEWAY_KEYS: { stripe: readonly SecretKey[]; razorpay: readonly SecretKey[] } = {
   stripe: ["stripe.secretKey", "stripe.webhookSecret"],

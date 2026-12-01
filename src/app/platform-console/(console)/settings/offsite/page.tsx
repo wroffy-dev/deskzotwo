@@ -373,7 +373,7 @@ async function StorageBoxPanel({ canEdit, canCheck }: { canEdit: boolean; canChe
                   {`${redactSecrets(box.error) ?? "Its settings can't be read."} Files can't be saved until it is fixed.`}
                 </Stated>
               ) : box.configured ? (
-                <Stated tone="success" label={box.mode === "filesystem" ? "A folder" : "Azure Blob"}>
+                <Stated tone="success" label={box.mode === "filesystem" ? "A folder" : box.mode === "s3" ? "S3 / Cloudflare R2" : "Azure Blob"}>
                   <span className="font-mono text-xs break-all">{box.label}</span>
                 </Stated>
               ) : (
