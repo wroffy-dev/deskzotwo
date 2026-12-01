@@ -37,7 +37,7 @@ import { refreshEntitlements } from "@/lib/platform/entitlements";
 import { platformKeyFingerprint, sealForTenant } from "@/lib/platform/kek";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase, dropWorkspaceDatabase, withoutRoleLimits, type WorkspaceDatabase } from "@/lib/platform/provisioner";
-import { forgetStorageBoxSettings, storageBox } from "@/lib/storage/box";
+import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, storageBox } from "@/lib/storage/box";
 import { forgetRememberedFiles } from "@/lib/storage/files";
 import { supportDir, validId } from "@/lib/support/storage";
 import { directClient } from "@/lib/tenancy/direct-client";
@@ -95,7 +95,23 @@ const SAFETY_COPY_DAYS = 30;
 /** What a restore needs on disk beyond its largest dump, largest file and safety copy. */
 const HEADROOM_BYTES = 64 * 1024 * 1024;
 /** Settings that belong to the server, not the data: kept from this server over a full restore. */
-const SERVER_SETTINGS = ["storage.connection", "storage.container", "offsite.provider", "offsite.config", "offsite.secret"] as const;
+const SERVER_SETTINGS = [
+  "storage.connection",
+  "storage.container",
+  // The box on S3 or Cloudflare R2, and a move of it under way (1 Dec 2026): this server's, like the Azure box above.
+  "storage.provider",
+  "storage.s3",
+  "storage.s3Secret",
+  "storage.next",
+  "storage.next.connection",
+  "storage.next.s3Secret",
+  "storage.move",
+  "offsite.provider",
+  "offsite.config",
+  "offsite.secret",
+] as const;
+/** This server's settings as a query: the list above, and each workspace's own files store (`storage.workspace.<id>`). */
+const SERVER_SETTINGS_WHERE = { OR: [{ key: { in: [...SERVER_SETTINGS] } }, { key: { startsWith: WORKSPACE_STORE_KEY } }] };
 
 export type RestoreSource = {
   /** The bundle's file on this server. */
@@ -1314,7 +1330,7 @@ async function restoreFull(runId: string, source: RestoreSource, passphrase: str
 
   // 2. This server's own settings, which survive the restore.
   const kept = await controlDb().platformSetting.findMany({
-    where: { key: { in: [...SERVER_SETTINGS] } },
+    where: SERVER_SETTINGS_WHERE,
   });
   const bundleRow = source.backupId
     ? await controlDb().platformBackup.findUnique({
@@ -1581,7 +1597,7 @@ async function applyServerSettings(
 ): Promise<void> {
   const control = controlDb();
   const theirs = await control.platformSetting.findMany({
-    where: { key: { in: [...SERVER_SETTINGS] } },
+    where: SERVER_SETTINGS_WHERE,
     select: { key: true, value: true, secretCipher: true },
   });
   const same = (k: string) => {
@@ -1592,7 +1608,7 @@ async function applyServerSettings(
   const offsiteChanged = !["offsite.provider", "offsite.config", "offsite.secret"].every(same);
   await control.$transaction(async (tx) => {
     await tx.platformSetting.deleteMany({
-      where: { key: { in: [...SERVER_SETTINGS] } },
+      where: SERVER_SETTINGS_WHERE,
     });
     await tx.platformSetting.createMany({
       data: kept.map((k) => ({

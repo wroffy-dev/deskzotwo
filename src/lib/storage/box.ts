@@ -1,5 +1,5 @@
 import { KeptByStore, openAzureWithKey, openStore, OffsiteError, type OffsiteStore, type S3Config } from "@/lib/offsite/store";
-import { movingStore } from "@/lib/storage/move-engine";
+import { movingStore, routedStore } from "@/lib/storage/move-engine";
 
 /**
  * The storage box (owner, 13 Nov 2026: "deskzo k saare pdf and doc vhi pr save ho naa ki vm mein"): one Azure Blob
@@ -42,7 +42,7 @@ export type BoxMode = "azure" | "s3" | "filesystem";
 
 export type BoxSource = "console" | "environment";
 
-let cached: { signature: string; store: OffsiteStore | null; mode: BoxMode | null; error: string | null; source: BoxSource | null } | null = null;
+let cached: { signature: string; store: OffsiteStore | null; server: OffsiteStore | null; mode: BoxMode | null; error: string | null; source: BoxSource | null } | null = null;
 
 /**
  * A box saved in the console: an Azure container (its connection string, `storage.connection`, and `storage.container`)
@@ -80,8 +80,48 @@ export const MOVE_ACTIVE: readonly MoveStatus[] = ["waiting", "copying", "failed
 /** Whether a move is going back to the old box: cancelling, or a cancel that failed (its pass is negative). */
 export const movingBack = (m: Pick<MoveState, "status" | "pass">) => m.status === "cancelling" || (m.status === "failed" && m.pass < 0);
 
+/**
+ * A workspace's own store (owner, 1 Dec 2026, phase 3: "workspace wise"): its `workspaces/<id>/` folder kept in a
+ * bucket or container of its own instead of the server's box, under the same keys. Kept as the platform setting
+ * `storage.workspace.<id>`, its secret sealed under the workspace's own key ("storage-secret"), so it opens only as
+ * that workspace's. `active` null: the server's box. A move of its files to another store, or back to the server's
+ * box (`next` "server"), runs as the box's own does (src/lib/storage/workspace-stores.ts).
+ */
+export const WORKSPACE_STORE_KEY = "storage.workspace.";
+export type WorkspaceTarget = SavedBox | "server";
+export type WorkspaceStore = { tenantId: string; active: SavedBox | null; next: WorkspaceTarget | null; move: MoveState | null; error: string | null };
+type SealedBox = { kind: "azure"; container: string; connection: string } | { kind: "s3"; config: S3Config; secret: string };
+type StoredWorkspace = { active: SealedBox | null; next: SealedBox | "server" | null; move: MoveState | null };
+
+/** A workspace's store as its setting's value: the secret sealed under the workspace's key. */
+export async function encodeWorkspaceStore(entry: Omit<WorkspaceStore, "error">): Promise<string> {
+  const { sealForTenant } = await import("@/lib/platform/kek");
+  const seal = (b: SavedBox): SealedBox =>
+    b.kind === "azure"
+      ? { kind: "azure", container: b.container, connection: sealForTenant(entry.tenantId, "storage-secret", b.connection) }
+      : { kind: "s3", config: b.config, secret: sealForTenant(entry.tenantId, "storage-secret", b.secret) };
+  const stored: StoredWorkspace = { active: entry.active && seal(entry.active), next: entry.next === "server" ? "server" : entry.next && seal(entry.next), move: entry.move };
+  return JSON.stringify(stored);
+}
+
+async function decodeWorkspaceStore(tenantId: string, raw: string | null): Promise<WorkspaceStore> {
+  const { openForTenant } = await import("@/lib/platform/kek");
+  const unseal = (b: SealedBox): SavedBox =>
+    b.kind === "azure"
+      ? { kind: "azure", container: b.container, connection: openForTenant(tenantId, "storage-secret", b.connection) }
+      : { kind: "s3", config: b.config, secret: openForTenant(tenantId, "storage-secret", b.secret) };
+  const stored = parseJson<StoredWorkspace>(raw);
+  if (!stored) return { tenantId, active: null, next: null, move: null, error: raw ? "Its setting can't be read." : null };
+  try {
+    return { tenantId, active: stored.active && unseal(stored.active), next: stored.next === "server" ? "server" : stored.next && unseal(stored.next), move: stored.move, error: null };
+  } catch (err) {
+    // Sealed under another platform key, or for another workspace: its files can't be reached until it is set again.
+    return { tenantId, active: null, next: null, move: stored.move, error: `Its secret can't be opened: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
 /** The console's saved box, read at most every 30 seconds — every file saved and opened asks for the box. */
-type ConsoleBox = { active: SavedBox | null; next: SavedBox | null; move: MoveState | null };
+type ConsoleBox = { active: SavedBox | null; next: SavedBox | null; move: MoveState | null; workspaces: WorkspaceStore[] };
 let consoleCache: { at: number; value: ConsoleBox } | null = null;
 const CONSOLE_TTL_MS = 30_000;
 
@@ -96,14 +136,17 @@ function parseJson<T>(raw: string | null): T | null {
 
 async function consoleBox(): Promise<ConsoleBox> {
   if (consoleCache && Date.now() - consoleCache.at < CONSOLE_TTL_MS) return consoleCache.value;
-  let value: ConsoleBox = { active: null, next: null, move: null };
+  let value: ConsoleBox = { active: null, next: null, move: null, workspaces: [] };
   // Loaded when asked, not imported: the request proxy reaches this file, and needs no database client to.
-  const { controlConfigured } = await import("@/lib/platform/control-db");
+  const { controlConfigured, controlDb } = await import("@/lib/platform/control-db");
   if (controlConfigured()) {
     const { getSecret, getSetting } = await import("@/lib/platform/settings");
     const secret = (key: Parameters<typeof getSecret>[0]) => getSecret(key).catch(() => null);
     const setting = (key: Parameters<typeof getSetting>[0]) => getSetting(key).catch(() => null);
-    const [provider, connection, container, s3, s3Secret, nextRaw, nextConnection, nextS3Secret, moveRaw] = await Promise.all([
+    const workspaceRows = controlDb()
+      .platformSetting.findMany({ where: { key: { startsWith: WORKSPACE_STORE_KEY } }, select: { key: true, value: true } })
+      .catch(() => []);
+    const [provider, connection, container, s3, s3Secret, nextRaw, nextConnection, nextS3Secret, moveRaw, rows] = await Promise.all([
       setting("storage.provider"),
       secret("storage.connection"),
       setting("storage.container"),
@@ -113,6 +156,7 @@ async function consoleBox(): Promise<ConsoleBox> {
       secret("storage.next.connection"),
       secret("storage.next.s3Secret"),
       setting("storage.move"),
+      workspaceRows,
     ]);
     const s3Config = parseJson<S3Config>(s3);
     const active: SavedBox | null =
@@ -130,7 +174,8 @@ async function consoleBox(): Promise<ConsoleBox> {
         : nextConfig?.kind === "s3" && nextS3Secret
           ? { kind: "s3", config: nextConfig.config, secret: nextS3Secret }
           : null;
-    value = { active, next, move: parseJson<MoveState>(moveRaw) };
+    const workspaces = await Promise.all(rows.map((r) => decodeWorkspaceStore(r.key.slice(WORKSPACE_STORE_KEY.length), r.value)));
+    value = { active, next, move: parseJson<MoveState>(moveRaw), workspaces };
   }
   consoleCache = { at: Date.now(), value };
   return value;
@@ -226,8 +271,46 @@ function openBase(active: SavedBox | null): Opened {
   }
 }
 
-/** The box as it is now: during a move, the old and the new store together (`movingStore`). */
-function open(saved: ConsoleBox): Opened {
+/** A store that can't be opened: every use says why, rather than quietly reading and writing somewhere else. */
+function brokenStore(label: string, why: string): OffsiteStore {
+  const fail = async (): Promise<never> => {
+    throw new OffsiteError(why);
+  };
+  return { label, fingerprint: `broken:${label}`, put: fail, putFile: fail, get: fail, getToFile: fail, list: fail, remove: fail };
+}
+
+/**
+ * Where one workspace's files are now, given the server's box: its own store, or during a move of them both stores
+ * together, as the box's own move has them. Null: the server's box, with nothing to route.
+ */
+function workspaceRoute(ws: WorkspaceStore, server: OffsiteStore): OffsiteStore | null {
+  const label = `workspace ${ws.tenantId}`;
+  if (ws.error) return brokenStore(label, `This workspace's own files store can't be opened: ${ws.error}`);
+  try {
+    const own = ws.active ? openSavedBox(ws.active) : null;
+    if (!ws.move || !MOVE_ACTIVE.includes(ws.move.status) || !ws.next) return own;
+    const from = own ?? server;
+    const to = ws.next === "server" ? server : openSavedBox(ws.next);
+    return movingBack(ws.move) ? movingStore(from, to) : movingStore(to, from);
+  } catch (err) {
+    return brokenStore(label, `This workspace's own files store can't be opened: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** The box as it is now, with the workspaces kept in stores of their own routed to them (`routedStore`). */
+function open(saved: ConsoleBox): Opened & { server: OffsiteStore | null } {
+  const server = openServer(saved);
+  if (!server.store) return { ...server, server: null };
+  const routes = new Map<string, OffsiteStore>();
+  for (const ws of saved.workspaces) {
+    const route = workspaceRoute(ws, server.store);
+    if (route) routes.set(ws.tenantId.replace(/[^A-Za-z0-9._-]/g, "-"), route);
+  }
+  return { ...server, store: routedStore(server.store, routes), server: server.store };
+}
+
+/** The server's box as it is now: during a move, the old and the new store together (`movingStore`). */
+function openServer(saved: ConsoleBox): Opened {
   const base = openBase(saved.active);
   const move = saved.move;
   if (!move || !MOVE_ACTIVE.includes(move.status) || !saved.next) return base;
@@ -263,10 +346,63 @@ export async function moveStores(): Promise<{ base: OffsiteStore | null; baseErr
   return { base: base.store, baseError: base.error, next: saved.next ? openSavedBox(saved.next) : null, move: saved.move, saved };
 }
 
-/** Whether the box is being moved: the nightly sweep waits meanwhile, as it deletes. */
+/** Whether the box, or any workspace's files, are being moved: the nightly sweep waits meanwhile, as it deletes. */
 export async function storageMoveActive(): Promise<boolean> {
   const saved = await consoleBox();
-  return Boolean(saved.move && MOVE_ACTIVE.includes(saved.move.status));
+  const active = (m: MoveState | null) => Boolean(m && MOVE_ACTIVE.includes(m.status));
+  return active(saved.move) || saved.workspaces.some((w) => active(w.move));
+}
+
+/** Every workspace kept in a store of its own, or with a move of its files on record — read afresh, secrets opened. */
+export async function workspaceStores(): Promise<WorkspaceStore[]> {
+  forgetStorageBoxSettings();
+  return (await consoleBox()).workspaces;
+}
+
+/**
+ * For a workspace's move (src/lib/storage/workspace-stores.ts), read afresh: the server's box on its own (not routed),
+ * the workspace's own store if it has one, and the store it is moving to — the server's box for "server".
+ */
+export async function workspaceMoveStores(tenantId: string): Promise<{ server: OffsiteStore | null; serverError: string | null; own: OffsiteStore | null; next: OffsiteStore | null; entry: WorkspaceStore | null }> {
+  forgetStorageBoxSettings();
+  const saved = await consoleBox();
+  const server = openServer(saved);
+  const entry = saved.workspaces.find((w) => w.tenantId === tenantId) ?? null;
+  const own = entry?.active ? openSavedBox(entry.active) : null;
+  const next = !entry?.next ? null : entry.next === "server" ? server.store : openSavedBox(entry.next);
+  return { server: server.store, serverError: server.error, own, next, entry };
+}
+
+/**
+ * The server's box without any workspace's own store: what a purge empties as well, for the copies a move to a
+ * workspace's own store left behind.
+ */
+export async function serverBox(): Promise<OffsiteStore | null> {
+  const c = await current();
+  if (c.error) throw new OffsiteError(`The storage box is set up wrongly: ${c.error}`);
+  return c.server;
+}
+
+/** The workspaces kept in stores of their own, for the console: where, and any move — never a key. */
+export type WorkspaceStoreState = { tenantId: string; kind: "azure" | "s3" | null; label: string | null; error: string | null; nextLabel: string | null; move: MoveState | null };
+
+export async function workspaceStoreStates(): Promise<WorkspaceStoreState[]> {
+  const saved = await consoleBox();
+  const labelOf = (b: SavedBox) => {
+    try {
+      return openSavedBox(b).label;
+    } catch (err) {
+      return `${b.kind === "s3" ? b.config.bucket : b.container} (${err instanceof Error ? err.message : String(err)})`;
+    }
+  };
+  return saved.workspaces.map((w) => ({
+    tenantId: w.tenantId,
+    kind: w.active?.kind ?? null,
+    label: w.active ? labelOf(w.active) : null,
+    error: w.error,
+    nextLabel: !w.next ? null : w.next === "server" ? "the server's box" : labelOf(w.next),
+    move: w.move,
+  }));
 }
 
 /**

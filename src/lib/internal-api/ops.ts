@@ -216,7 +216,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...loadersOf(lib_platform_helpdesk_from, ["helpdeskFromOwnAddress"], pages("settings")),
   ...loadersOf(lib_platform_mail_templates, ["savedWordings"], pages("settings")),
   ...loadersOf(lib_ai_training_models, ["teammateModels"], pages("settings")),
-  ...loadersOf(lib_storage_box, ["storageBoxState"], pages("settings")),
+  ...loadersOf(lib_storage_box, ["storageBoxState", "workspaceStoreStates"], pages("settings")),
   // The platform's domains: Settings › Domains reads them; the admin app reads them for every page's addresses.
   ...loadersOf(lib_platform_platform_domains_console, ["platformDomainsList"], every),
   ...loadersOf(lib_platform_new_workspace, ["newWorkspaceOptions"], pages("workspaces")),

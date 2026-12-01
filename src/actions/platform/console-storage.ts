@@ -4,13 +4,15 @@ import type { StaffRole } from "@deskzo/control-client";
 import type { ConsoleResult } from "@/actions/platform/console";
 import { OffsiteError, checkStore, type CheckStep, type OffsiteStore } from "@/lib/offsite/store";
 import { MANAGERS, OWNERS, consoleAudit, consoleRefusal, revalidateConsole } from "@/lib/platform/console-guard";
+import { controlDb } from "@/lib/platform/control-db";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { getSecret, getSetting, setSecret, setSetting } from "@/lib/platform/settings";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 import { confirmStaffCode, tellOtherOwners } from "@/lib/platform/step-up";
 import { parseStoreConfig } from "@/lib/offsite/config";
-import { forgetStorageBoxSettings, openAzureBox, openSavedBox, parseConnectionString, storageBox, type MoveState, type SavedBox } from "@/lib/storage/box";
-import { cancelStorageMove, currentMove, moveIsActive, retryStorageMove, saveActiveBox, startStorageMove } from "@/lib/storage/move";
+import { forgetStorageBoxSettings, openAzureBox, openSavedBox, parseConnectionString, serverBox, storageMoveActive, type MoveState, type SavedBox } from "@/lib/storage/box";
+import { cancelWorkspaceMove, retryWorkspaceMove, setWorkspaceStore } from "@/lib/storage/workspace-stores";
+import { cancelStorageMove, retryStorageMove, saveActiveBox, startStorageMove } from "@/lib/storage/move";
 
 /**
  * Settings › Backups & logs › Storage box (owner, 24 Nov 2026: "Azure Blob Storage connection — ye saas admin me option
@@ -83,7 +85,7 @@ export async function consoleCheckStorageBox(input?: StorageBoxInput | null): Pr
       const { connection, container } = await readInput(input);
       store = openAzureBox(connection, container);
     } else {
-      store = await storageBox();
+      store = await serverBox();
       if (!store) throw new ConsoleRefused("No storage box is set up yet.");
     }
     return { label: store.label, steps: await checkStore(store) };
@@ -92,14 +94,14 @@ export async function consoleCheckStorageBox(input?: StorageBoxInput | null): Pr
 
 export async function consoleSaveStorageBox(input: StorageBoxInput): Promise<ConsoleResult<{ label: string }>> {
   return asStaff(OWNERS, async (staff) => {
-    if (moveIsActive(await currentMove())) throw new ConsoleRefused("The box is being moved. Let the move finish, or cancel it, first.");
+    if (await storageMoveActive()) throw new ConsoleRefused("Files are being moved — the box, or a workspace's. Let that finish, or cancel it, first.");
     const { connection, container, typedConnection } = await readInput(input ?? {});
     const next = openAzureBox(connection, container);
     const steps = await checkStore(next);
     const failed = steps.find((s) => !s.ok);
     if (failed) throw new ConsoleRefused(`Not saved — the box didn't answer ${failed.step}: ${failed.detail}`);
 
-    const now = await storageBox().catch(() => null);
+    const now = await serverBox().catch(() => null);
     if (now && now.fingerprint !== next.fingerprint && input?.acknowledge !== true && (await holdsFiles(now))) {
       throw new ConsoleRefused(
         `The storage box now in use (${now.label}) holds workspaces' files. Saving a different account or container leaves them there, and every existing document and photo stops opening until they are copied across. Tick the box to say you understand, then save again.`,
@@ -117,10 +119,10 @@ export async function consoleSaveStorageBox(input: StorageBoxInput): Promise<Con
 /** The box saved here taken away: the server's environment decides again (or none). */
 export async function consoleRemoveStorageBox(input?: StorageBoxInput | null): Promise<ConsoleResult<null>> {
   return asStaff(OWNERS, async (staff) => {
-    if (moveIsActive(await currentMove())) throw new ConsoleRefused("The box is being moved. Let the move finish, or cancel it, first.");
+    if (await storageMoveActive()) throw new ConsoleRefused("Files are being moved — the box, or a workspace's. Let that finish, or cancel it, first.");
     const saved = await getSecret("storage.connection");
     if (!saved) throw new ConsoleRefused("No storage box is saved in the console.");
-    const now = await storageBox().catch(() => null);
+    const now = await serverBox().catch(() => null);
     if (now && input?.acknowledge !== true && (await holdsFiles(now).catch(() => true))) {
       throw new ConsoleRefused(`${now.label} holds workspaces' files. Without it they stop opening. Tick the box to say you understand, then remove it again.`);
     }
@@ -213,10 +215,10 @@ export async function consoleCheckStorageTarget(input: StorageTargetInput): Prom
 export async function consoleSetStorageBox(input: StorageTargetInput): Promise<ConsoleResult<{ label: string; moving: boolean }>> {
   return asStaff(OWNERS, async (staff) => {
     await confirmStaffCode(staff, input?.code);
-    if (moveIsActive(await currentMove())) throw new ConsoleRefused("The box is already being moved. Let the move finish, or cancel it, first.");
+    if (await storageMoveActive()) throw new ConsoleRefused("Files are already being moved — the box, or a workspace's. Let that finish, or cancel it, first.");
     const target = targetOf(input);
     const next = openSavedBox(target);
-    const now = await storageBox().catch(() => null);
+    const now = await serverBox().catch(() => null);
     if (now && now.fingerprint === next.fingerprint) throw new ConsoleRefused("That is the box already in use.");
     if (now && (await holdsFiles(now).catch(() => true))) {
       const move = await startStorageMove(target, staff.id);
@@ -251,6 +253,73 @@ export async function consoleCancelStorageMove(code: unknown): Promise<ConsoleRe
     const move = await cancelStorageMove(staff.id);
     await consoleAudit(staff, "storage.move.cancel", { moveId: move.id, from: move.from, to: move.to });
     await tellOtherOwners(staff, `cancelled moving the storage box to ${move.to}`);
+    revalidateConsole();
+    return move;
+  });
+}
+
+/**
+ * A workspace's files in a store of its own (owner, 1 Dec 2026, phase 3), or back in the server's box: `provider`
+ * "server" for the box, otherwise a store as `StorageTargetInput` gives one. When where its files are now holds
+ * some they are moved (src/lib/storage/workspace-stores.ts), as the box's own are. Owners, with a fresh code.
+ */
+export type WorkspaceStoreInput = {
+  /** The workspace's id. */
+  workspace?: unknown;
+  provider?: unknown;
+  endpoint?: unknown;
+  region?: unknown;
+  bucket?: unknown;
+  accessKeyId?: unknown;
+  secret?: unknown;
+  pathStyle?: unknown;
+  connection?: unknown;
+  container?: unknown;
+  /** A fresh code from the owner's authenticator: it changes where the workspace's files are kept. */
+  code?: unknown;
+};
+
+/** The workspace named, if it is one whose files can be moved: still on this server, its database not gone. */
+async function movableWorkspace(id: unknown): Promise<{ id: string; slug: string }> {
+  const tenantId = text(id, 64);
+  const tenant = tenantId ? await controlDb().tenant.findUnique({ where: { id: tenantId }, select: { id: true, slug: true, status: true } }) : null;
+  if (!tenant) throw new ConsoleRefused("That workspace isn't on this server.");
+  if (tenant.status === "DEPROVISIONED" || tenant.status === "PROVISIONING") throw new ConsoleRefused(`${tenant.slug} has no files to keep: it is ${tenant.status === "DEPROVISIONED" ? "closed and purged" : "still being set up"}.`);
+  return { id: tenant.id, slug: tenant.slug };
+}
+
+export async function consoleSetWorkspaceStore(input: WorkspaceStoreInput): Promise<ConsoleResult<{ label: string; moving: boolean }>> {
+  return asStaff(OWNERS, async (staff) => {
+    await confirmStaffCode(staff, input?.code);
+    const tenant = await movableWorkspace(input?.workspace);
+    const target = input?.provider === "server" ? "server" : targetOf(input);
+    const result = await setWorkspaceStore(tenant.id, target, staff.id);
+    const where = target === "server" ? "the server's box" : result.label;
+    await consoleAudit(staff, result.moving ? "storage.workspace.move.start" : "storage.workspace.save", { tenantId: tenant.id, to: result.label }, tenant.id);
+    await tellOtherOwners(staff, result.moving ? `started moving ${tenant.slug}'s files to ${where}` : `set ${tenant.slug}'s files to be kept in ${where}`);
+    revalidateConsole();
+    return result;
+  });
+}
+
+export async function consoleRetryWorkspaceMove(input: { workspace?: unknown; code?: unknown }): Promise<ConsoleResult<MoveState>> {
+  return asStaff(OWNERS, async (staff) => {
+    await confirmStaffCode(staff, input?.code);
+    const tenant = await movableWorkspace(input?.workspace);
+    const move = await retryWorkspaceMove(tenant.id, staff.id);
+    await consoleAudit(staff, "storage.workspace.move.retry", { tenantId: tenant.id, moveId: move.id }, tenant.id);
+    revalidateConsole();
+    return move;
+  });
+}
+
+export async function consoleCancelWorkspaceMove(input: { workspace?: unknown; code?: unknown }): Promise<ConsoleResult<MoveState>> {
+  return asStaff(OWNERS, async (staff) => {
+    await confirmStaffCode(staff, input?.code);
+    const tenant = await movableWorkspace(input?.workspace);
+    const move = await cancelWorkspaceMove(tenant.id, staff.id);
+    await consoleAudit(staff, "storage.workspace.move.cancel", { tenantId: tenant.id, moveId: move.id, to: move.to }, tenant.id);
+    await tellOtherOwners(staff, `cancelled moving ${tenant.slug}'s files to ${move.to}`);
     revalidateConsole();
     return move;
   });

@@ -147,3 +147,101 @@ export async function missingIn(from: OffsiteStore, to: OffsiteStore): Promise<s
   const there = new Map(target.objects.map((o) => [o.key, o]));
   return source.objects.filter((o) => !isMarker(o) && needsCopy(o, there.get(o.key))).map((o) => o.key);
 }
+
+/** How far a move's copy has got, as its state keeps it (`MoveState` in src/lib/storage/box.ts). */
+export type PassCounts = { pass: number; total: number; done: number; copied: number; bytes: number; failed: number };
+
+/**
+ * A move's copy: two passes of `copyMissing` — the second takes what the first missed — then a check that nothing is
+ * left. `back` (a cancelled move) numbers the passes -1 and -2. `save` is called with the counts as they change:
+ * `final` after each pass, not while one runs. Throws, with what failed, when anything is still not across; the
+ * counts already saved say how far it got, and running it again carries on from there.
+ */
+export async function copyPasses<S extends PassCounts>(
+  start: S,
+  from: OffsiteStore,
+  to: OffsiteStore,
+  back: boolean,
+  save: (state: S, final: boolean) => Promise<void>,
+  options: { saveEveryMs?: number; tmpDir?: string } = {},
+): Promise<S> {
+  let state = start;
+  const totals = { copied: start.copied, bytes: start.bytes };
+  let lastSave = 0;
+  for (let pass = 1; pass <= 2; pass += 1) {
+    state = { ...state, pass: back ? -pass : pass };
+    const result = await copyMissing(from, to, {
+      tmpDir: options.tmpDir,
+      onProgress: async (p) => {
+        state = { ...state, total: p.total, done: p.done, failed: p.failed };
+        if (Date.now() - lastSave > (options.saveEveryMs ?? 3_000)) {
+          lastSave = Date.now();
+          await save({ ...state, copied: totals.copied + p.copied, bytes: totals.bytes + p.bytes }, false);
+        }
+      },
+    });
+    totals.copied += result.copied;
+    totals.bytes += result.bytes;
+    state = { ...state, copied: totals.copied, bytes: totals.bytes, failed: result.failed };
+    await save(state, true);
+    if (pass === 2 && result.failed) {
+      const some = result.failures.slice(0, 3).map((f) => `${f.key}: ${f.error}`).join("; ");
+      throw new OffsiteError(`${result.failed} files wouldn't copy (${some}). Try again.`);
+    }
+  }
+  const left = await missingIn(from, to);
+  if (left.length) throw new OffsiteError(`${left.length} files are still not across (${left.slice(0, 3).join(", ")}). Try again.`);
+  return state;
+}
+
+/** The workspace a key or listing prefix belongs to: "workspaces/<id>/…" → id. */
+export function workspaceOfKey(key: string): string | null {
+  return key.match(/^workspaces\/([^/]+)\//)?.[1] ?? null;
+}
+
+/**
+ * The box with some workspaces' files in stores of their own (owner, 1 Dec 2026, phase 3): every key under
+ * `workspaces/<id>/` goes to that workspace's store when it has one (`routes`), every other key to `base`. A store of
+ * a workspace's own holds the same keys it would in the box, so moving a workspace's files is a copy of one folder.
+ *
+ * A listing inside one workspace's folder is that store's alone. One that spans workspaces ("", "workspaces/") is the
+ * box's — leaving out what it still holds of the workspaces kept elsewhere (copies left behind by a move) — and each
+ * of those workspaces' own, limited to its own folder (one bucket may hold several workspaces').
+ */
+export function routedStore(base: OffsiteStore, routes: ReadonlyMap<string, OffsiteStore>): OffsiteStore {
+  if (!routes.size) return base;
+  const pick = (key: string) => {
+    const id = workspaceOfKey(key);
+    return (id && routes.get(id)) || base;
+  };
+  const folderOf = (id: string) => `workspaces/${id}/`;
+  const ids = [...routes.keys()];
+  return {
+    label: base.label,
+    // The box's own: what is kept outside workspaces' folders (backups, support files) is where it was, and the
+    // off-site sync's record is keyed on it — a workspace given a store of its own mustn't make it start again.
+    fingerprint: base.fingerprint,
+    put: (key, body) => pick(key).put(key, body),
+    putFile: (key, file) => pick(key).putFile(key, file),
+    get: (key) => pick(key).get(key),
+    getToFile: (key, file) => pick(key).getToFile(key, file),
+    remove: (key) => pick(key).remove(key),
+    async list(prefix, options): Promise<Listing> {
+      if (workspaceOfKey(prefix)) return pick(prefix).list(prefix, options);
+      // Only the workspaces whose folder this listing reaches into, or sits inside.
+      const touched = ids.filter((id) => folderOf(id).startsWith(prefix) || prefix.startsWith(folderOf(id)));
+      const [own, ...theirs] = await Promise.all([base.list(prefix, options), ...touched.map((id) => routes.get(id)!.list(prefix, options))]);
+      const elsewhere = (key: string) => touched.some((id) => key.startsWith(folderOf(id)));
+      const objects = new Map<string, OffsiteObject>();
+      const prefixes = new Set<string>();
+      for (const o of own.objects) if (!elsewhere(o.key)) objects.set(o.key, o);
+      for (const p of own.prefixes) if (!elsewhere(p)) prefixes.add(p);
+      touched.forEach((id, i) => {
+        const folder = folderOf(id);
+        for (const o of theirs[i].objects) if (o.key.startsWith(folder)) objects.set(o.key, o);
+        for (const p of theirs[i].prefixes) if (p.startsWith(folder) || folder.startsWith(p)) prefixes.add(p);
+      });
+      return { objects: [...objects.values()].sort((x, y) => (x.key < y.key ? -1 : 1)), prefixes: [...prefixes].sort() };
+    },
+  };
+}

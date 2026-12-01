@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { checkStore, OffsiteError } from "@/lib/offsite/store";
 import { withPlatformLease } from "@/lib/platform/fanout";
 import { getSetting, setSecret, setSetting } from "@/lib/platform/settings";
-import { MOVE_ACTIVE, forgetStorageBoxSettings, moveStores, openSavedBox, type MoveState, type SavedBox } from "@/lib/storage/box";
-import { copyMissing, missingIn, type CopyProgress } from "@/lib/storage/move-engine";
+import { MOVE_ACTIVE, forgetStorageBoxSettings, moveStores, openSavedBox, workspaceStores, type MoveState, type SavedBox } from "@/lib/storage/box";
+import { copyPasses } from "@/lib/storage/move-engine";
 
 /**
  * Moving the storage box to another store — Azure to Cloudflare R2, or back (owner, 1 Dec 2026). Started, retried and
@@ -28,7 +28,6 @@ import { copyMissing, missingIn, type CopyProgress } from "@/lib/storage/move-en
 
 const GRACE_MS = 90_000;
 const LEASE_MS = 12 * 3_600_000;
-const SAVE_EVERY_MS = 3_000;
 
 const now = () => new Date().toISOString();
 
@@ -95,6 +94,7 @@ export const moveIsActive = (m: MoveState | null) => Boolean(m && MOVE_ACTIVE.in
  */
 export async function startStorageMove(target: SavedBox, by: string): Promise<MoveState> {
   if (moveIsActive(await readMove())) throw new OffsiteError("A move is already running. Let it finish, or cancel it, first.");
+  if ((await workspaceStores()).some((w) => moveIsActive(w.move))) throw new OffsiteError("A workspace's files are being moved. Let that finish, or cancel it, first.");
   const { base, baseError } = await moveStores();
   if (!base) throw new OffsiteError(baseError ? `The box in use can't be opened, so there is nothing to copy from: ${baseError}` : "There is no box to move from.");
   const next = openSavedBox(target);
@@ -166,32 +166,15 @@ export async function runStorageMove(): Promise<string | null> {
     }
     const [from, to] = back ? [next, base] : [base, next];
 
-    // Across passes (and, going forward, across a retry): what this pass copies is added as it goes.
-    const totals = { copied: back ? 0 : move.copied, bytes: back ? 0 : move.bytes };
-    let lastSave = 0;
-    const onProgress = async (p: CopyProgress) => {
-      state = { ...state, total: p.total, done: p.done, failed: p.failed };
-      if (Date.now() - lastSave > SAVE_EVERY_MS) {
-        lastSave = Date.now();
-        await setSetting("storage.move", JSON.stringify({ ...state, copied: totals.copied + p.copied, bytes: totals.bytes + p.bytes }), by);
-      }
-    };
-
     try {
-      for (let pass = 1; pass <= 2; pass += 1) {
-        state = { ...state, pass: back ? -pass : pass };
-        const result = await copyMissing(from, to, { onProgress });
-        totals.copied += result.copied;
-        totals.bytes += result.bytes;
-        state = { ...state, copied: totals.copied, bytes: totals.bytes, failed: result.failed };
-        await saveMove(state, by);
-        if (pass === 2 && result.failed) {
-          const some = result.failures.slice(0, 3).map((f) => `${f.key}: ${f.error}`).join("; ");
-          throw new OffsiteError(`${result.failed} files wouldn't copy (${some}). Try again.`);
-        }
-      }
-      const left = await missingIn(from, to);
-      if (left.length) throw new OffsiteError(`${left.length} files are still not across (${left.slice(0, 3).join(", ")}). Try again.`);
+      // Across passes (and, going forward, across a retry): what is copied adds to what already was.
+      state = await copyPasses(back ? { ...state, copied: 0, bytes: 0 } : state, from, to, back, async (s, final) => {
+        state = s;
+        // Progress alone needn't make every process read the settings again; a pass's end does.
+        if (final) await saveMove(s, by);
+        else await setSetting("storage.move", JSON.stringify(s), by);
+      });
+      const totals = { copied: state.copied };
 
       const { saved } = await moveStores();
       if (back) {

@@ -15,7 +15,8 @@ import { mkdtemp, rm, utimes } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { openStore, type OffsiteStore } from "../src/lib/offsite/store";
-import { copyMissing, missingIn, movingStore, needsCopy } from "../src/lib/storage/move-engine";
+import { boxFolder } from "../src/lib/storage/box";
+import { copyMissing, copyPasses, missingIn, movingStore, needsCopy, routedStore } from "../src/lib/storage/move-engine";
 
 let failures = 0;
 function ok(what: string, cond: boolean, detail = ""): void {
@@ -106,6 +107,59 @@ async function main() {
     };
     const gone = await copyMissing(vanishing, third);
     ok("a file gone meanwhile is skipped, not failed", gone.failed === 0 && gone.skipped >= 1, JSON.stringify(gone));
+
+    console.log("A workspace in a store of its own (routedStore)");
+    const server = folderStore(path.join(root, "server"));
+    const own = folderStore(path.join(root, "own"));
+    await server.put("workspaces/w1/files/a", Buffer.from("w1-in-box"));
+    await server.put("workspaces/w2/files/left-behind", Buffer.from("old copy"));
+    await server.put("support/w2/r/att", Buffer.from("support"));
+    const routed = routedStore(server, new Map([["w2", own]]));
+    await routed.put("workspaces/w2/files/b", Buffer.from("w2-own"));
+    await routed.put("workspaces/w1/files/c", Buffer.from("w1-new"));
+    await routed.put("support/w2/r/att2", Buffer.from("support-2"));
+    ok("a routed workspace's file goes to its own store", (await own.get("workspaces/w2/files/b"))?.toString() === "w2-own" && (await server.get("workspaces/w2/files/b")) === null);
+    ok("another workspace's file goes to the box", (await server.get("workspaces/w1/files/c"))?.toString() === "w1-new");
+    ok("support files stay in the box", (await server.get("support/w2/r/att2"))?.toString() === "support-2" && (await own.get("support/w2/r/att2")) === null);
+    ok("a routed read is its own store's", (await routed.get("workspaces/w2/files/left-behind")) === null && (await routed.get("workspaces/w2/files/b"))?.toString() === "w2-own");
+    const inFolder = (await routed.list("workspaces/w2/")).objects.map((o) => o.key);
+    ok("its folder lists its own store alone", JSON.stringify(inFolder) === JSON.stringify(["workspaces/w2/files/b"]), JSON.stringify(inFolder));
+    const everything = (await routed.list("")).objects.map((o) => o.key);
+    ok(
+      "the whole box lists both, without the copy left behind",
+      ["workspaces/w1/files/a", "workspaces/w1/files/c", "workspaces/w2/files/b", "support/w2/r/att"].every((k) => everything.includes(k)) && !everything.includes("workspaces/w2/files/left-behind"),
+      JSON.stringify(everything),
+    );
+    const folders = await routed.list("workspaces/", { delimiter: true });
+    ok("folders list both workspaces once", JSON.stringify(folders.prefixes) === JSON.stringify(["workspaces/w1/", "workspaces/w2/"]), JSON.stringify(folders.prefixes));
+    await own.put("workspaces/w9/files/x", Buffer.from("another workspace sharing the bucket"));
+    ok("a shared bucket's other folders aren't this workspace's", !(await routed.list("")).objects.some((o) => o.key.startsWith("workspaces/w9/")));
+    ok("the routed box keeps the box's fingerprint (the off-site sync's record is keyed on it)", routed.fingerprint === server.fingerprint);
+    await routed.remove("workspaces/w2/files/b");
+    ok("a routed delete is in its own store", (await own.get("workspaces/w2/files/b")) === null);
+
+    console.log("Moving one workspace's folder (copyPasses)");
+    const target = folderStore(path.join(root, "target"));
+    const saves: number[] = [];
+    const start = { pass: 0, total: 0, done: 0, copied: 0, bytes: 0, failed: 0 };
+    const forward = await copyPasses(start, boxFolder(server, "workspaces/w1"), boxFolder(target, "workspaces/w1"), false, async (s, final) => {
+      if (final) saves.push(s.pass);
+    });
+    ok("only that workspace's files are copied", (await target.list("")).objects.length === 2 && (await target.get("support/w2/r/att")) === null);
+    ok("under the same keys", (await target.get("workspaces/w1/files/c"))?.toString() === "w1-new");
+    ok("two passes, the second copying nothing", forward.copied === 2 && JSON.stringify(saves) === "[1,2]", JSON.stringify({ forward, saves }));
+    const backSaves: number[] = [];
+    await copyPasses(start, boxFolder(target, "workspaces/w1"), boxFolder(server, "workspaces/w1"), true, async (s, final) => {
+      if (final) backSaves.push(s.pass);
+    });
+    ok("going back numbers its passes -1 and -2", JSON.stringify(backSaves) === "[-1,-2]", JSON.stringify(backSaves));
+    const broken: OffsiteStore = { ...target, fingerprint: "broken", getToFile: async () => Promise.reject(new Error("503")) };
+    await target.put("workspaces/w1/files/new-only-here", Buffer.from("x"));
+    const failedMove = await copyPasses(start, boxFolder(broken, "workspaces/w1"), boxFolder(server, "workspaces/w1"), true, async () => {}).then(
+      () => null,
+      (err: Error) => err.message,
+    );
+    ok("a file that won't copy fails the move, naming it", Boolean(failedMove && /wouldn't copy/.test(failedMove) && failedMove.includes("new-only-here")), failedMove ?? "");
 
     console.log("Refusals");
     const self = await copyMissing(old, old).then(

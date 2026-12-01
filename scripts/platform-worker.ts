@@ -41,6 +41,7 @@ import { notifyAlerts } from "../src/lib/platform/alert-notify";
 import { markWorkerAlive } from "../src/lib/platform/worker-heartbeat";
 import { drainMailQueue } from "../src/lib/platform/mail/queue";
 import { runStorageMove } from "../src/lib/storage/move";
+import { runWorkspaceMove } from "../src/lib/storage/workspace-stores";
 
 // Each line it writes names the workspace it was working on.
 installLogLabels();
@@ -119,7 +120,8 @@ let boxMoveFailure = { message: "", at: 0 };
  */
 function boxMoveTurn(): void {
   if (boxMove) return;
-  boxMove = runStorageMove()
+  // The box's own move first; a workspace's files only when the box has none due (one move at a time).
+  boxMove = (async () => (await runStorageMove()) ?? (await runWorkspaceMove()))()
     .then((said) => {
       if (said) console.log(`[worker] storage box: ${said}`);
     })

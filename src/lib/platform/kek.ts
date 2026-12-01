@@ -32,7 +32,8 @@ function platformKey(): Buffer {
   return key;
 }
 
-export type SealPurpose = "db-url" | "key-bundle";
+/** "storage-secret": the secret of a workspace's own files store (src/lib/storage/box.ts, `storage.workspace.<id>`). */
+export type SealPurpose = "db-url" | "key-bundle" | "storage-secret";
 
 /** Whose it is and what for, as GCM associated data: "<tenant id>|db-url", "platform|reference-sync-key". */
 const aad = (owner: string, purpose: string) => Buffer.from(`${owner}|${purpose}`, "utf8");
