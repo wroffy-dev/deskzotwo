@@ -12,6 +12,7 @@ import { parseCsv } from "@/lib/legacy-import/files";
 import { discardDraft, ImportRefused, removeFile, setFileKind, setFileMapping } from "@/lib/legacy-import/store";
 import { requireUser } from "@/lib/session";
 import type { ActionResult } from "@/actions/company";
+import { heavyAction } from "@/lib/platform/fair-use";
 
 /**
  * Settings › Data & continuity › Old CRM migration (owner, 26 Oct 2026; src/lib/legacy-import). The workspace's super
@@ -32,6 +33,11 @@ async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
     if (err instanceof ImportRefused) return { ok: false, error: err.message };
     throw err;
   }
+}
+
+/** Reading the old CRM's files, or a step of bringing them in: heavy work, in the workspace's turn (src/lib/platform/fair-use.ts) — one workspace's never queues in front of another's. */
+function heavyRun<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
+  return heavyAction(() => run(work));
 }
 
 const PAGE = "/settings/data/old-crm";
@@ -75,7 +81,7 @@ export async function discardLegacyDraft(importId: string) {
 
 /** Reads the draft's files as the import would and keeps what it found; writes nothing else. */
 export async function analyseLegacyImport(importId: string) {
-  return run(async () => {
+  return heavyRun(async () => {
     await superAdmin();
     const analysis = await analyseAndKeep(String(importId ?? ""));
     revalidatePath(PAGE);
@@ -92,7 +98,7 @@ export async function startLegacyImport(importId: string, input: StartInput) {
 }
 
 export async function stepLegacyImport(importId: string) {
-  return run(async () => {
+  return heavyRun(async () => {
     const user = await superAdmin();
     const result = await importStep(String(importId ?? ""), user.id);
     if (result.status !== "IMPORTING") revalidatePath(PAGE);

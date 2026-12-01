@@ -12,6 +12,7 @@ import { documentWriteKey, documentWriteRefusal } from "@/lib/documents/write-pe
 import { documentDirection, tradeDocumentLabels } from "@/lib/trade-documents";
 import { csvRow } from "@/lib/csv";
 import type { ActionResult } from "@/actions/company";
+import { heavyAction } from "@/lib/platform/fair-use";
 
 /**
  * Open documents from the system a company used before Deskzo (owner, 18 Oct 2026) — the preview, the
@@ -46,7 +47,12 @@ function fileRefusal(input: { filename: string; base64: string }) {
 /** `openingDate`: the day the books start in Deskzo, for invoices, bills and credit notes (yyyy-mm-dd). */
 type DocumentFile = { type: string; filename: string; base64: string; openingDate?: string | null };
 
-export async function previewDocumentImport(input: DocumentFile): Promise<ActionResult<ImportPlan>> {
+export async function previewDocumentImport(...args: Parameters<typeof previewDocumentImportNow>): ReturnType<typeof previewDocumentImportNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => previewDocumentImportNow(...args));
+}
+
+async function previewDocumentImportNow(input: DocumentFile): Promise<ActionResult<ImportPlan>> {
   const gated = await gate(input.type);
   if ("error" in gated) return { ok: false, error: gated.error };
   const refusal = fileRefusal(input);
@@ -60,7 +66,12 @@ export async function previewDocumentImport(input: DocumentFile): Promise<Action
   }
 }
 
-export async function commitDocumentImport(input: DocumentFile): Promise<ActionResult<Applied>> {
+export async function commitDocumentImport(...args: Parameters<typeof commitDocumentImportNow>): ReturnType<typeof commitDocumentImportNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => commitDocumentImportNow(...args));
+}
+
+async function commitDocumentImportNow(input: DocumentFile): Promise<ActionResult<Applied>> {
   const gated = await gate(input.type);
   if ("error" in gated) return { ok: false, error: gated.error };
   const refusal = fileRefusal(input);

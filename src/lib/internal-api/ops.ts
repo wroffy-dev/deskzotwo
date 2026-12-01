@@ -21,6 +21,7 @@ import * as act_console_billing from "@/actions/platform/console-billing";
 import * as act_console_commissions from "@/actions/platform/console-commissions";
 import * as act_console_directory from "@/actions/platform/console-directory";
 import * as act_console_domains from "@/actions/platform/console-domains";
+import * as act_console_fair_use from "@/actions/platform/console-fair-use";
 import * as act_console_help from "@/actions/platform/console-help";
 import * as act_console_linked from "@/actions/platform/console-linked";
 import * as act_console_mail from "@/actions/platform/console-mail";
@@ -180,6 +181,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-commissions", act_console_commissions),
   ...actionsOf("console-directory", act_console_directory),
   ...actionsOf("console-domains", act_console_domains),
+  ...actionsOf("console-fair-use", act_console_fair_use),
   ...actionsOf("console-help", act_console_help),
   ...actionsOf("console-linked", act_console_linked),
   ...actionsOf("console-mail", act_console_mail),

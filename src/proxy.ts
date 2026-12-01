@@ -29,6 +29,7 @@ import { billingHeldPage, noWorkspacePage, unavailableWorkspacePage } from "@/li
 import { holdFor } from "@/lib/tenancy/hold";
 import { clockOfTenant } from "@/lib/time/workspace";
 import { accessLogEnabled, logAccess } from "@/lib/logs/access-log";
+import { admitRequest } from "@/lib/platform/fair-use";
 
 /**
  * Served from the proxy while a restore is running, so it depends on nothing.
@@ -158,6 +159,45 @@ function redirectLocation(target: string, origin: string, search: string): URL |
   } catch {
     return null;
   }
+}
+
+/**
+ * A workspace over its requests a minute (src/lib/platform/fair-use.ts): 429 with Retry-After. A person opening a page
+ * gets a short page that tries again by itself; an API call, a server action or a page's data a plain answer its
+ * caller can read.
+ */
+function busyResponse(req: NextRequest, pathname: string, api: boolean, name: string, retryAfterS: number): NextResponse {
+  const headers = { "retry-after": String(retryAfterS), "cache-control": "no-store" };
+  if (api) {
+    return NextResponse.json({ error: "Too many requests from this workspace — try again in a moment.", retryAfter: retryAfterS }, { status: 429, headers });
+  }
+  const opening = req.method === "GET" && !req.headers.has("rsc") && !req.headers.has("next-action") && (req.headers.get("accept") ?? "").includes("text/html");
+  if (!opening) {
+    return harden(new NextResponse("Too many requests from this workspace — try again in a moment.", { status: 429, headers: { ...headers, "content-type": "text/plain; charset=utf-8" } }) as NextResponse, pathname);
+  }
+  const safeName = name.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const wait = Math.min(60, Math.max(2, retryAfterS));
+  const page = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="${wait}">
+<title>Busy — ${safeName}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center;
+         font:16px/1.6 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;
+         background:#f6f7f9; color:#15181d; }
+  @media (prefers-color-scheme: dark) { body { background:#15181d; color:#e8eaed; } }
+  main { max-width:32rem; padding:2rem; text-align:center; }
+  h1 { font-size:1.25rem; margin:0 0 .75rem; }
+  p { margin:0 0 .5rem; opacity:.8; }
+</style></head>
+<body><main>
+  <h1>${safeName} is very busy right now</h1>
+  <p>Too many requests came from this workspace in the last minute. This page will try again in ${wait} seconds.</p>
+</main></body></html>`;
+  return harden(new NextResponse(page, { status: 429, headers: { ...headers, "content-type": "text/html; charset=utf-8" } }) as NextResponse, pathname);
 }
 
 /** Applied to everything that leaves here, including redirects. */
@@ -389,6 +429,14 @@ const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
       pathname,
     );
   }
+  /**
+   * Its share of the server (src/lib/platform/fair-use.ts — owner, 1 Dec 2026: "ek company ka load doosri par na pade"):
+   * every request on a workspace's address, its API's too, counts against its requests a minute. Over that, a 429 with
+   * when to try again — a page that tries again by itself for a person, a plain answer for anything else — and the
+   * other workspaces never notice. Never throws: limits that can't be read are the last ones, or the default.
+   */
+  const admitted = await admitRequest(tenant.id);
+  if (!admitted.ok) return busyResponse(req, pathname, api, tenant.name, admitted.retryAfterS);
   /**
    * API routes are only asked *which workspace*. Everything below — the session, the crawler block,
    * maintenance, the access gate — is for pages: the cron jobs, webhooks, the lead API and the

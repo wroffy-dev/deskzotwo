@@ -16,6 +16,7 @@ import { workspaceClock } from "@/lib/time/workspace";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
 import type { ActionResult } from "@/actions/company";
+import { heavyAction } from "@/lib/platform/fair-use";
 
 /**
  * Two steps, and they cannot be collapsed into one.
@@ -171,7 +172,12 @@ async function rowsOf(
   return { rows, upload: keepUpload(userId, input.area, input.filename, rows) };
 }
 
-export async function previewImport(input: {
+export async function previewImport(...args: Parameters<typeof previewImportNow>): ReturnType<typeof previewImportNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => previewImportNow(...args));
+}
+
+async function previewImportNow(input: {
   area: string;
   filename: string;
   base64: string;
@@ -201,7 +207,12 @@ export async function previewImport(input: {
   }
 }
 
-export async function commitImport(input: {
+export async function commitImport(...args: Parameters<typeof commitImportNow>): ReturnType<typeof commitImportNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => commitImportNow(...args));
+}
+
+async function commitImportNow(input: {
   area: string;
   filename: string;
   base64: string;

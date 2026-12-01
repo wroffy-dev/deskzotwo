@@ -10,6 +10,7 @@ import { IMPLEMENTED_IMPORTS } from "@/lib/portability/import";
 import { areaRows, accountBundle, toWorkbookBuffer, toCsv } from "@/lib/portability/export";
 import { workspaceClock } from "@/lib/time/workspace";
 import type { ActionResult } from "@/actions/company";
+import { heavyAction } from "@/lib/platform/fair-use";
 
 /**
  * Taking data out.
@@ -60,7 +61,12 @@ export async function exportableAreas() {
   return allowed;
 }
 
-export async function exportArea(areaKey: string, format: "csv" | "xlsx" = "xlsx"): Promise<ActionResult<ExportPayload>> {
+export async function exportArea(...args: Parameters<typeof exportAreaNow>): ReturnType<typeof exportAreaNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => exportAreaNow(...args));
+}
+
+async function exportAreaNow(areaKey: string, format: "csv" | "xlsx" = "xlsx"): Promise<ActionResult<ExportPayload>> {
   const user = await requireUser();
   const area = getArea(areaKey);
   if (!area) return { ok: false, error: "Unknown area." };
@@ -130,7 +136,12 @@ export async function exportArea(areaKey: string, format: "csv" | "xlsx" = "xlsx
  * which relationship, which is the opposite of what somebody asking for "everything about this
  * customer" wants.
  */
-export async function exportAccount(companyId: string): Promise<ActionResult<ExportPayload>> {
+export async function exportAccount(...args: Parameters<typeof exportAccountNow>): ReturnType<typeof exportAccountNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => exportAccountNow(...args));
+}
+
+async function exportAccountNow(companyId: string): Promise<ActionResult<ExportPayload>> {
   const user = await requireUser();
 
   if (!(await can(user.id, "data.exportCrm"))) {

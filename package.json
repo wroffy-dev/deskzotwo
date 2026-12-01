@@ -56,6 +56,7 @@
     "check:sales-crm": "tsx scripts/check-sales-crm.ts",
     "check:storage-move": "tsx scripts/check-storage-move.ts",
     "check:workspace-load": "tsx scripts/check-workspace-load.ts",
+    "check:fair-use": "tsx scripts/check-fair-use.ts",
     "check:ai-teammates": "tsx scripts/check-ai-teammates.ts",
     "check:teammate-work": "tsx scripts/check-teammate-work.ts",
     "check:crm-migration": "tsx scripts/check-crm-migration.ts",

@@ -3,6 +3,7 @@ import { MILLI } from "@/lib/ai/catalogue";
 import { monthOf } from "@/lib/ai/credits";
 import { parseEntitlements } from "@/lib/entitlements";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
+import { fairUseOf, type FairUseLimits, type FairUseRow } from "@/lib/platform/fair-use";
 import { provisionerUrl } from "@/lib/platform/provisioner";
 import { directClient } from "@/lib/tenancy/direct-client";
 import { activeTenants } from "@/lib/tenancy/registry";
@@ -72,6 +73,8 @@ export type WorkspaceLoadRow = {
   aiCreditsUsed: number | null;
   aiCreditsAllowed: number | null;
   history: LoadPoint[];
+  /** Its requests and heavy work against its limits (src/lib/platform/fair-use.ts); null when they couldn't be read. */
+  fairUse: FairUseRow | null;
   /** Why its database couldn't be read. */
   error: string | null;
 };
@@ -86,6 +89,8 @@ export type WorkspaceLoad = {
   totals: { busyPct: number | null; xactsPerSec: number | null; connections: number; activeQueries: number | null; dbBytes: number | null };
   /** The database servers' connection limits and use, for headroom. */
   servers: { label: string; connections: number; maxConnections: number | null; version: string | null; error: string | null }[];
+  /** The platform's limits on each workspace (src/lib/platform/fair-use.ts); null when they couldn't be read. */
+  limits: FairUseLimits | null;
 };
 
 // ─── Pure: rates between two readings ────────────────────────────────────────────────────────────
@@ -339,7 +344,7 @@ async function read(): Promise<WorkspaceLoad> {
   const rows: WorkspaceLoadRow[] = draft.map((d, i) => {
     const points = d.rates ? withPoint(s.history.get(d.id) ?? [], { at, busyPct: d.rates.busyPct, xactsPerSec: d.rates.xactsPerSec }) : (s.history.get(d.id) ?? []).filter((p) => p.at > at - HISTORY_MS);
     history.set(d.id, points);
-    return { ...d, sharePct: shares[i], history: points };
+    return { ...d, sharePct: shares[i], history: points, fairUse: null };
   });
   // Heaviest first: by share, then by connections, then by name.
   rows.sort((a, b) => (b.sharePct ?? -1) - (a.sharePct ?? -1) || b.connections - a.connections || a.name.localeCompare(b.name));
@@ -360,7 +365,18 @@ async function read(): Promise<WorkspaceLoad> {
       dbBytes: sum(rows.map((r) => r.dbBytes)),
     },
     servers: readings.map((r) => ({ label: r.label, connections: r.connections, maxConnections: r.maxConnections, version: r.version, error: r.error })),
+    limits: null,
   };
+}
+
+/** The database reading with each workspace's requests and heavy work as they are now — in this process's memory, so read every time. */
+async function withFairUse(load: WorkspaceLoad): Promise<WorkspaceLoad> {
+  try {
+    const fair = await fairUseOf(load.rows.map((r) => r.id));
+    return { ...load, limits: fair.limits, rows: load.rows.map((r) => ({ ...r, fairUse: fair.rows[r.id] ?? null })) };
+  } catch {
+    return load;
+  }
 }
 
 /**
@@ -369,11 +385,11 @@ async function read(): Promise<WorkspaceLoad> {
  */
 export async function workspaceLoad(): Promise<WorkspaceLoad> {
   const s = state();
-  if (s.result && Date.now() - s.result.at.getTime() < SAMPLE_MS) return s.result;
+  if (s.result && Date.now() - s.result.at.getTime() < SAMPLE_MS) return withFairUse(s.result);
   s.reading ??= read()
     .then((result) => (s.result = result))
     .finally(() => {
       s.reading = null;
     });
-  return s.reading;
+  return withFairUse(await s.reading);
 }

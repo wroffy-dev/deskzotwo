@@ -102,6 +102,8 @@ export const PLAIN_KEYS = [
   "alerts.emails",
   // The workspace Deskzo's own sales team works in — enquiries, sign-ups and their billing go there (src/lib/platform/sales-crm.ts).
   "sales.crm.workspace",
+  // Each workspace's requests a minute, the platform's and any workspace's own, as JSON (src/lib/platform/fair-use.ts).
+  "limits.fairUse",
 ] as const;
 export type PlainKey = (typeof PLAIN_KEYS)[number];
 

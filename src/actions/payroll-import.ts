@@ -11,6 +11,7 @@ import { applyWith, parseFile, planWith, type ImportPlan } from "@/lib/portabili
 import { payrollImporter } from "@/lib/portability/importers/payroll";
 import { csvRow } from "@/lib/csv";
 import type { ActionResult } from "@/actions/company";
+import { heavyAction } from "@/lib/platform/fair-use";
 
 /**
  * Bringing pay across from another HRMS (roadmap 1.13; owner, 18 Oct 2026) — the preview, the import
@@ -42,7 +43,12 @@ function fileRefusal(input: { filename: string; base64: string }) {
   return null;
 }
 
-export async function previewPayrollImport(input: { filename: string; base64: string }): Promise<ActionResult<ImportPlan>> {
+export async function previewPayrollImport(...args: Parameters<typeof previewPayrollImportNow>): ReturnType<typeof previewPayrollImportNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => previewPayrollImportNow(...args));
+}
+
+async function previewPayrollImportNow(input: { filename: string; base64: string }): Promise<ActionResult<ImportPlan>> {
   const { user, error, viewing } = await gate();
   if (error) {
     if (!viewing) await logActivity({ kind: "PERMISSION_DENIED", severity: "WARNING", summary: `${user.name} tried to import pay without payroll rights` });
@@ -59,7 +65,12 @@ export async function previewPayrollImport(input: { filename: string; base64: st
   }
 }
 
-export async function commitPayrollImport(input: { filename: string; base64: string }): Promise<ActionResult<Applied>> {
+export async function commitPayrollImport(...args: Parameters<typeof commitPayrollImportNow>): ReturnType<typeof commitPayrollImportNow> {
+  // Heavy work, in the workspace's turn (src/lib/platform/fair-use.ts): one workspace's files never queue in front of another's.
+  return heavyAction(() => commitPayrollImportNow(...args));
+}
+
+async function commitPayrollImportNow(input: { filename: string; base64: string }): Promise<ActionResult<Applied>> {
   const { user, error } = await gate();
   if (error) return { ok: false, error };
   const refusal = fileRefusal(input);

@@ -27,6 +27,7 @@ import { logActivity } from "@/lib/activity";
 import { getSecurityPolicy } from "@/lib/security/store";
 import { exportDecision } from "@/lib/security/policy";
 import type { ActionResult } from "@/actions/company";
+import { heavyAction } from "@/lib/platform/fair-use";
 
 /**
  * Settings › Import & export › Switch to Deskzo (owner, 24 Oct 2026; src/lib/migration): bringing the rest of
@@ -64,6 +65,11 @@ async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
     if (err instanceof MigrationRefused) return { ok: false, error: err.message };
     throw err;
   }
+}
+
+/** A migration's part, or its archive as a file: heavy work, in the workspace's turn (src/lib/platform/fair-use.ts) — one workspace's never queues in front of another's. */
+function heavyRun<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
+  return heavyAction(() => run(work));
 }
 
 async function open() {
@@ -117,14 +123,14 @@ export async function uploadMigrationFile(step: string, input: FileInput) {
 }
 
 export async function checkMigrationPart(fileId: string, offset: number) {
-  return run(async () => {
+  return heavyRun(async () => {
     const user = await gate();
     return checkPart(await open(), String(fileId), Math.max(0, Math.floor(Number(offset) || 0)), user.id);
   });
 }
 
 export async function importMigrationPart(fileId: string) {
-  return run(async () => {
+  return heavyRun(async () => {
     const user = await gate();
     const progress = await importPart(await open(), String(fileId), user.id);
     if (progress.done >= progress.units) refresh();
@@ -419,7 +425,7 @@ export async function migrationArchive() {
  * archive names that Deskzo doesn't have, to bring in; "unmatched" — those documents; "all" — every document kept.
  */
 export async function exportMigrationArchive(which: "companies" | "unmatched" | "all") {
-  return run(async () => {
+  return heavyRun(async () => {
     const user = await gate();
     // Security audit round two, 13 Nov 2026 (low): the earlier years are every invoice and bill the old system held, and
     // this file skipped what every finance download has (src/actions/data-export.ts, src/lib/receivables/aging-export.ts):
