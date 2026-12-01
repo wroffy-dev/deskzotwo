@@ -439,6 +439,15 @@ Not covered: several *containers*. Their memory isn't shared — sign-in counter
 
 Checked by `npm run check:cluster` (a real three-process cluster, with a probe in place of `next start`).
 
+### 7.1.1 The admin console on the CRM's VM
+
+With the admin console (deskzotwo-admin) on this same VM, each checkout's `.env` says
+`COMPOSE_FILE=docker-compose.yml:docker-compose.samevm.yml`. Here that adds `Caddyfile.samevm` (the admin console's domain, `ADMIN_DOMAIN` in this `.env`, served by this Caddy) and the `deskzo-link` network, on which the admin app reaches the internal API as `http://crm-internal:3000` and this Caddy reaches it as `admin-app:4000`. The admin checkout's own `deploy/docker-compose.samevm.yml` turns its Caddy off. Either `deploy.sh` makes `deskzo-link` when it is missing.
+
+A change to the site's routes goes in both `Caddyfile` and `Caddyfile.samevm`.
+
+Docker's own networks must not share addresses with the cloud's private network: a server there at an address inside one of them can't be reached from here (`ip route get <address>` names a `br-…` device instead of `eth0`). Keep `default-address-pools` in `/etc/docker/daemon.json` outside the VNets' ranges — `192.168.0.0/16` in /24s where the VNets are 10.x and 172.16.x.
+
 ### 7.2 A container for every workspace
 
 Off by default; switched on per server in the admin console (Servers › the server › Workspace containers), which needs its agent at 1.3 or later. Once a minute the agent:

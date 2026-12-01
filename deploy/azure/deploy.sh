@@ -13,6 +13,14 @@ if [ "${1:-}" != "--no-pull" ]; then
   git -C ../.. pull --ff-only
 fi
 
+# The CRM and the admin app on one VM (docker-compose.samevm.yml) share the deskzo-link network, which neither
+# project owns: made here when missing — after Docker's networks are moved, say. Read whole before grep: grep -q
+# stopping early would break the pipe, and pipefail would read that as "not there".
+COMPOSE_CONFIG="$(docker compose config 2>/dev/null || true)"
+if grep -q "deskzo-link" <<<"$COMPOSE_CONFIG"; then
+  docker network inspect deskzo-link >/dev/null 2>&1 || { echo "── Making the deskzo-link network"; docker network create deskzo-link >/dev/null; }
+fi
+
 echo "── Building the image"
 docker compose build app
 

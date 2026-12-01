@@ -1,0 +1,23 @@
+# The CRM and the admin app on one VM: the admin app reaches the CRM's internal API as
+# http://crm-internal:3000 on the private deskzo-link network, and this Caddy serves both domains.
+#
+# Turned on in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.samevm.yml
+#   ADMIN_DOMAIN=<the admin console's domain>
+# The admin app's checkout has its own docker-compose.samevm.yml, the other half. deploy.sh makes the
+# deskzo-link network when it is missing.
+services:
+  app:
+    networks:
+      default: {}
+      deskzo-link:
+        aliases: [crm-internal]
+  caddy:
+    networks: [default, deskzo-link]
+    environment:
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?Set ADMIN_DOMAIN in .env to the admin console's domain (docker-compose.samevm.yml)}
+    volumes:
+      - ./Caddyfile.samevm:/etc/caddy/Caddyfile:ro
+networks:
+  deskzo-link:
+    external: true

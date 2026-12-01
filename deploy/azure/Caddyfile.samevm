@@ -1,0 +1,60 @@
+# HTTPS for Deskzo One, with the admin console (deskzotwo-admin) on this same VM — docker-compose.samevm.yml.
+# Caddy gets each certificate from Let's Encrypt the first time a name is asked for, after asking the app whether
+# the name is one of ours (src/lib/tenancy/certificates.ts): the site, www., admin., cms., partners., every
+# workspace, and workspaces' own verified domains. A name the app doesn't serve gets no certificate, so nobody can
+# spend the weekly limit.
+
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://app:3000/api/platform/tls-ask
+	}
+}
+
+# Plain HTTP: biometric terminals only. eSSL / ZKTeco firmware mostly speaks plain HTTP, can't follow a
+# redirect, and set up with the server's IP number has no name to ask a certificate for — so /iclock is
+# answered here on port 80 as it is. Everything else is sent to HTTPS, as Caddy would on its own.
+# The iclock protocol has no authentication either way (src/app/api/biometric/iclock/[[...path]]/route.ts).
+http:// {
+	@iclock path /iclock /iclock/*
+	handle @iclock {
+		reverse_proxy app:3000
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+# Every other name.
+https:// {
+	tls {
+		on_demand
+	}
+
+	# The certificate question and the agent's list of addresses are for inside the server, never for the internet.
+	@inside path /api/platform/tls-ask /api/platform/workspace-hosts
+	handle @inside {
+		respond 404
+	}
+
+	encode zstd gzip
+
+	# A workspace's own container, when it has one (src/lib/platform/workspace-hosts.ts): routes written by the
+	# server's agent into ./workspaces, one file, reloaded when it changes. Each sends that workspace's addresses to
+	# its container, and to the main app while the container is down, starting or being replaced. None at all until
+	# containers are switched on in the admin console (Servers › Workspace containers).
+	import workspaces/*.caddy
+
+	# Everything else: the site, signing up, every workspace without a container of its own.
+	# Caddy sets X-Forwarded-For, -Host and -Proto itself; the app believes them (TRUST_PROXY=1).
+	handle {
+		reverse_proxy app:3000
+	}
+}
+
+# The SaaS admin console (deskzotwo-admin), on its own domain, on this same VM: ADMIN_DOMAIN in .env.
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy admin-app:4000
+}
