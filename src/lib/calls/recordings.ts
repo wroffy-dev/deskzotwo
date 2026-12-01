@@ -5,7 +5,7 @@ import { callAccess, throughAccount } from "@/lib/authz/access";
 import { can } from "@/lib/authz/resolve";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { openStore, type OffsiteStore } from "@/lib/offsite/store";
-import { storageBox, workspaceBox } from "@/lib/storage/box";
+import { storageBoxFor, workspaceBox } from "@/lib/storage/box";
 import { assertRoomFor, noteStored, StorageFull } from "@/lib/storage/allowance";
 import { currentTenant } from "@/lib/tenancy/resolve";
 
@@ -96,7 +96,7 @@ export async function rawRecordingStoreFor(tenantId: string): Promise<OffsiteSto
   if (azure) return openStore({ provider: "azure", containerUrl: azure, prefix }, process.env.RECORDINGS_AZURE_SAS?.trim() || null);
   const dir = process.env.RECORDINGS_DIR?.trim();
   if (dir) return openStore({ provider: "filesystem", path: dir, prefix }, null);
-  const box = (await storageBox());
+  const box = await storageBoxFor(tenantId);
   return box ? workspaceBox(box, tenantId, "recordings") : null;
 }
 

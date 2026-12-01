@@ -37,7 +37,7 @@ import { refreshEntitlements } from "@/lib/platform/entitlements";
 import { platformKeyFingerprint, sealForTenant } from "@/lib/platform/kek";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase, dropWorkspaceDatabase, withoutRoleLimits, type WorkspaceDatabase } from "@/lib/platform/provisioner";
-import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, storageBox } from "@/lib/storage/box";
+import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, storageBox, storageBoxFor } from "@/lib/storage/box";
 import { forgetRememberedFiles } from "@/lib/storage/files";
 import { supportDir, validId } from "@/lib/support/storage";
 import { directClient } from "@/lib/tenancy/direct-client";
@@ -311,7 +311,8 @@ async function writeWorkspaceFile(
   disk: string[] | null,
 ): Promise<boolean> {
   if (entry.what === "box" || entry.what === "support-box") {
-    const box = await storageBox();
+    // A workspace's files go where it keeps them now (a store of its own, or the box); support files to the box.
+    const box = entry.what === "box" ? await storageBoxFor(tenantId) : await storageBox();
     if (!box) throw new RestoreRefused("The storage box is not set up on this server — set up the storage box first.");
     await putEntry(box, entry.key, name, content, expected, work);
     written?.push({ store: box, key: entry.key });
@@ -565,7 +566,15 @@ export async function precheck(kind: RestoreKind, source: RestoreSource, passphr
       );
     }
     const recordingsElsewhere = !!(process.env.RECORDINGS_AZURE_CONTAINER_URL?.trim() || process.env.RECORDINGS_DIR?.trim());
-    const boxNeeded = entries.some((e) => /^workspaces\/[^/]+\/(box|support\/box)\//.test(e.name)) || (!recordingsElsewhere && entries.some((e) => /\/recordings-store\//.test(e.name)));
+    // Which workspaces' files need a box here: one with a store of its own needs none (src/lib/storage/box.ts).
+    const needing = new Set(
+      entries
+        .filter((e) => /^workspaces\/[^/]+\/(box|support\/box)\//.test(e.name) || (!recordingsElsewhere && /\/recordings-store\//.test(e.name)))
+        .map((e) => ({ id: e.name.split("/")[1], support: /\/support\/box\//.test(e.name) }))
+        .map((x) => (x.support ? "" : x.id)),
+    );
+    let boxNeeded = needing.has("");
+    for (const id of needing) if (id && !boxNeeded) boxNeeded = !(await storageBoxFor(id).catch(() => null));
     if (boxNeeded && !box) {
       throw new RestoreRefused(
         "This backup holds files for the storage box, and this server has no storage box set up — set up the storage box first (Settings › Backups & logs › Storage box), then restore. Nothing has been changed.",

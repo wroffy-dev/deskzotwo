@@ -9,7 +9,7 @@ import { releaseDomainEdges } from "@/lib/platform/domains";
 import { dropWorkspaceDatabase } from "@/lib/platform/provisioner";
 import { forgetRegistry, tenantById } from "@/lib/tenancy/registry";
 import { runAsTenant } from "@/lib/tenancy/resolve";
-import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, removeBoxFolder, serverBox, storageBox } from "@/lib/storage/box";
+import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, removeBoxFolder, serverBox, storageBoxFor } from "@/lib/storage/box";
 import { rawRecordingStoreFor } from "@/lib/calls/recordings";
 
 /**
@@ -115,18 +115,16 @@ export async function deprovisionTenant(tenantId: string, actor: string, options
 export async function removeWorkspaceFiles(tenantId: string): Promise<{ box: number; support: number; recordings: number }> {
   const id = tenantId.replace(/[^A-Za-z0-9._-]/g, "-");
   const out = { box: 0, support: 0, recordings: 0 };
-  const box = (await storageBox());
-  if (box) {
-    // Its folder wherever it is kept — the server's box, or a store of its own (phase 3) — and, when it is kept
-    // elsewhere, what a move left behind in the server's box too.
-    out.box = await removeBoxFolder(box, `workspaces/${id}`);
-    const server = await serverBox();
-    if (server && server !== box) out.box += await removeBoxFolder(server, `workspaces/${id}`);
-    out.support = await removeBoxFolder(box, `support/${id}`);
-    // Where it was kept, and its sealed secret, go with it.
-    await controlDb().platformSetting.deleteMany({ where: { key: `${WORKSPACE_STORE_KEY}${tenantId}` } });
-    forgetStorageBoxSettings();
-  }
+  // Its folder wherever it is kept — a store of its own (on a server with a box or without), or the server's box —
+  // and what a move left behind in the server's box; its support files, which are the server box's.
+  const box = await storageBoxFor(tenantId);
+  const server = await serverBox();
+  if (box) out.box = await removeBoxFolder(box, `workspaces/${id}`);
+  if (server && server !== box) out.box += await removeBoxFolder(server, `workspaces/${id}`);
+  if (server) out.support = await removeBoxFolder(server, `support/${id}`);
+  // Where it was kept, and its sealed secret, go with it.
+  await controlDb().platformSetting.deleteMany({ where: { key: `${WORKSPACE_STORE_KEY}${tenantId}` } });
+  forgetStorageBoxSettings();
   // A recordings store of its own: the workspace's folder in it (without one, the recordings were in workspaces/<id>/).
   if (process.env.RECORDINGS_AZURE_CONTAINER_URL?.trim() || process.env.RECORDINGS_DIR?.trim()) {
     const store = (await rawRecordingStoreFor(tenantId));

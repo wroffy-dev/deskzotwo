@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { openBuffer, sealBuffer } from "@/lib/backup/at-rest";
 import { currentTenant } from "@/lib/tenancy/resolve";
-import { storageBox, workspaceBox } from "@/lib/storage/box";
+import { storageBoxFor, workspaceBox } from "@/lib/storage/box";
 import { assertRoomFor, noteStored } from "@/lib/storage/allowance";
 
 /**
@@ -93,9 +93,10 @@ export const toDataUrl = (bytes: Buffer, contentType: string) => `data:${content
 // ─── Writing ─────────────────────────────────────────────────────────────────────────────────────
 
 async function filesBox() {
-  const box = (await storageBox());
-  if (!box) return null;
   const tenant = await currentTenant();
+  // Its own store when it has one, else the server's box (src/lib/storage/box.ts); neither: the database, as before.
+  const box = await storageBoxFor(tenant.id);
+  if (!box) return null;
   return { tenantId: tenant.id, store: workspaceBox(box, tenant.id, "files") };
 }
 
@@ -179,7 +180,7 @@ async function fetchRef(ref: StoredRef): Promise<Buffer> {
   const tenant = await currentTenant();
   const hit = recall(tenant.id, ref.key);
   if (hit) return hit;
-  const box = (await storageBox());
+  const box = await storageBoxFor(tenant.id);
   // A reference with no box to read it from: the box's settings were taken off the server after files went in.
   if (!box) throw new StoredFileMissing(ref.key);
   const sealed = await workspaceBox(box, tenant.id, "files").get(ref.key);

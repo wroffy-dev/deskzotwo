@@ -1,7 +1,7 @@
 import { consoleClock } from "@/lib/platform/console-clock";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { usageDay } from "@/lib/copilot/settings";
-import { storageBox, workspaceBox } from "@/lib/storage/box";
+import { storageBoxFor, workspaceBox } from "@/lib/storage/box";
 import { fileColumnCounts, referencedKeys } from "@/lib/storage/maintenance";
 import { FILE_COLUMNS } from "@/lib/storage/registry";
 import { limitBytesOf } from "@/lib/storage/allowance";
@@ -59,7 +59,7 @@ export async function measureWorkspaceStorage(): Promise<StorageMeasure> {
   const add = (kind: string, bytes: number) => {
     if (bytes > 0) breakdown[kind] = (breakdown[kind] ?? 0) + bytes;
   };
-  const box = (await storageBox());
+  const box = await storageBoxFor(tenant.id);
   if (box) {
     // Only files a row points at: a deleted document's file waits weeks for the sweep (backups may still need it), and
     // the space it took is the customer's again at once.

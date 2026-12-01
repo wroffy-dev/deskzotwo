@@ -14,7 +14,7 @@ import { rawRecordingStoreFor } from "@/lib/calls/recordings";
 import type { OffsiteStore } from "@/lib/offsite/store";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { platformKeyFingerprint } from "@/lib/platform/kek";
-import { storageBox, storageBoxState } from "@/lib/storage/box";
+import { storageBox, storageBoxFor, storageBoxState } from "@/lib/storage/box";
 import { supportDir, validId } from "@/lib/support/storage";
 import { directClient } from "@/lib/tenancy/direct-client";
 import { tenantsForBackup } from "@/lib/tenancy/registry";
@@ -235,10 +235,11 @@ async function workspaceEntries(ctx: Context, tenant: Tenant): Promise<void> {
     await addEntry(ctx, `${base}/control.json`, Readable.from([JSON.stringify(stub)]), "application/json");
   }
 
-  if (ctx.box) {
-    await addStoreObjects(ctx, ctx.box, `workspaces/${boxId(tenant.id)}/`, `${base}/box`, "boxFiles");
-    await addStoreObjects(ctx, ctx.box, `support/${tenant.id}/`, `${base}/support/box`, "supportFiles");
-  }
+  // Its files where they are kept — a store of its own, even on a server with no box, or the box — and its support
+  // files, which are always the server box's.
+  const files = await storageBoxFor(tenant.id);
+  if (files) await addStoreObjects(ctx, files, `workspaces/${boxId(tenant.id)}/`, `${base}/box`, "boxFiles");
+  if (ctx.box) await addStoreObjects(ctx, ctx.box, `support/${tenant.id}/`, `${base}/support/box`, "supportFiles");
 
   // Support attachments from before the box, or on a server without one. Never staging/: uploads not yet sent.
   if (validId(tenant.id)) {
@@ -263,7 +264,9 @@ async function countEntries(kind: BundleKind, tenants: Tenant[], withControl: bo
   const below = async (store: OffsiteStore, prefix: string) => (await store.list(prefix)).objects.filter((o) => o.key.startsWith(prefix) && o.key.length > prefix.length).length;
   for (const t of tenants) {
     n += (t.dbUrl ? 1 : 0) + 1;
-    if (box) n += (await below(box, `workspaces/${boxId(t.id)}/`)) + (await below(box, `support/${t.id}/`));
+    const files = await storageBoxFor(t.id);
+    if (files) n += await below(files, `workspaces/${boxId(t.id)}/`);
+    if (box) n += await below(box, `support/${t.id}/`);
     if (validId(t.id)) n += (await filesUnder(path.join(supportDir(), t.id), new Set(["staging"]))).length;
     if (process.env.RECORDINGS_AZURE_CONTAINER_URL?.trim() || process.env.RECORDINGS_DIR?.trim()) {
       const store = await rawRecordingStoreFor(t.id);

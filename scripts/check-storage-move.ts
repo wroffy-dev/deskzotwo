@@ -138,6 +138,29 @@ async function main() {
     await routed.remove("workspaces/w2/files/b");
     ok("a routed delete is in its own store", (await own.get("workspaces/w2/files/b")) === null);
 
+    console.log("A workspace's own store on a server with no box");
+    const noBox: OffsiteStore = {
+      label: "no storage box",
+      fingerprint: "none",
+      put: () => Promise.reject(new Error("This server has no storage box.")),
+      putFile: () => Promise.reject(new Error("This server has no storage box.")),
+      get: () => Promise.reject(new Error("This server has no storage box.")),
+      getToFile: () => Promise.reject(new Error("This server has no storage box.")),
+      list: () => Promise.reject(new Error("This server has no storage box.")),
+      remove: () => Promise.reject(new Error("This server has no storage box.")),
+    };
+    const solo = folderStore(path.join(root, "solo"));
+    const alone = routedStore(noBox, new Map([["w5", solo]]));
+    const w5 = boxFolder(alone, "workspaces/w5/files");
+    await w5.put("photos/2026-12/p1", Buffer.from("photo"));
+    ok("its files go to its own store", (await solo.get("workspaces/w5/files/photos/2026-12/p1"))?.toString() === "photo");
+    ok("and list from it", (await w5.list("")).objects.map((o) => o.key).join() === "photos/2026-12/p1");
+    const outside = await alone.put("support/w5/r/a", Buffer.from("x")).then(
+      () => false,
+      () => true,
+    );
+    ok("anything outside its folder is refused, not kept somewhere else", outside);
+
     console.log("Moving one workspace's folder (copyPasses)");
     const target = folderStore(path.join(root, "target"));
     const saves: number[] = [];

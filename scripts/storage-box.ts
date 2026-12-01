@@ -17,7 +17,7 @@
  */
 import "dotenv/config";
 import { checkStore } from "../src/lib/offsite/store";
-import { storageBox, storageBoxState } from "../src/lib/storage/box";
+import { storageBox, storageBoxFor, storageBoxState } from "../src/lib/storage/box";
 import { fileColumnCounts, moveColumn, sweepStoredFiles } from "../src/lib/storage/maintenance";
 import { FILE_COLUMNS } from "../src/lib/storage/registry";
 import { gb, recordWorkspaceStorage } from "../src/lib/storage/quota";
@@ -64,7 +64,7 @@ async function workspaces(): Promise<Tenant[]> {
   return [one];
 }
 
-function requireBox() {
+async function requireBox() {
   const state = (await storageBoxState());
   if (state.error) throw new Error(`The storage box is set up wrongly: ${state.error}`);
   const box = (await storageBox());
@@ -75,7 +75,7 @@ function requireBox() {
 async function main() {
   const command = args[0];
   if (command === "check") {
-    const box = requireBox();
+    const box = await requireBox();
     console.log(`Storage box: ${box.label}`);
     let ok = true;
     for (const step of await checkStore(box)) {
@@ -98,7 +98,10 @@ async function main() {
   }
   if (command === "move") {
     const apply = flag("apply");
-    if (apply) requireBox();
+    // Each workspace's files go to its own store when it has one, else the box (src/lib/storage/box.ts): a server
+    // with no box can still move the workspaces that have one of their own.
+    const state = await storageBoxState();
+    if (apply && state.error) throw new Error(`The storage box is set up wrongly: ${state.error}`);
     const only = option("only");
     const limit = option("limit") ? Number(option("limit")) : undefined;
     const columns = FILE_COLUMNS.filter((c) => !only || c.model === only);
@@ -106,6 +109,10 @@ async function main() {
     let failed = 0;
     await each(await workspaces(), async (tenant) => {
       console.log(`\n${tenant.slug}${apply ? "" : " (counting only — add --apply to move)"}`);
+      if (apply && !(await storageBoxFor(tenant.id))) {
+        console.log("  no box and no store of its own here: its files stay in its database");
+        return;
+      }
       for (const c of columns) {
         const r = await runAsTenant(tenant, () => moveColumn(c, { dryRun: !apply, limit }));
         failed += r.failed;
@@ -118,7 +125,7 @@ async function main() {
     return;
   }
   if (command === "sweep") {
-    requireBox();
+    // A workspace with no box of any kind is skipped (sweepStoredFiles returns null).
     await each(await workspaces(), async (tenant) => {
       const r = await runAsTenant(tenant, () => sweepStoredFiles());
       if (r) console.log(`${tenant.slug}: ${r.checked} files in the box, ${r.removed} removed, ${r.kept} unreferenced kept (younger than ${r.graceDays} days)`);

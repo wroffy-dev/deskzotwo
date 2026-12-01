@@ -42,7 +42,15 @@ export type BoxMode = "azure" | "s3" | "filesystem";
 
 export type BoxSource = "console" | "environment";
 
-let cached: { signature: string; store: OffsiteStore | null; server: OffsiteStore | null; mode: BoxMode | null; error: string | null; source: BoxSource | null } | null = null;
+let cached: {
+  signature: string;
+  store: OffsiteStore | null;
+  server: OffsiteStore | null;
+  routes: ReadonlyMap<string, OffsiteStore>;
+  mode: BoxMode | null;
+  error: string | null;
+  source: BoxSource | null;
+} | null = null;
 
 /**
  * A box saved in the console: an Azure container (its connection string, `storage.connection`, and `storage.container`)
@@ -283,7 +291,7 @@ function brokenStore(label: string, why: string): OffsiteStore {
  * Where one workspace's files are now, given the server's box: its own store, or during a move of them both stores
  * together, as the box's own move has them. Null: the server's box, with nothing to route.
  */
-function workspaceRoute(ws: WorkspaceStore, server: OffsiteStore): OffsiteStore | null {
+function workspaceRoute(ws: WorkspaceStore, server: OffsiteStore | null): OffsiteStore | null {
   const label = `workspace ${ws.tenantId}`;
   if (ws.error) return brokenStore(label, `This workspace's own files store can't be opened: ${ws.error}`);
   try {
@@ -291,23 +299,33 @@ function workspaceRoute(ws: WorkspaceStore, server: OffsiteStore): OffsiteStore 
     if (!ws.move || !MOVE_ACTIVE.includes(ws.move.status) || !ws.next) return own;
     const from = own ?? server;
     const to = ws.next === "server" ? server : openSavedBox(ws.next);
+    // A move to or from the server's box, on a server that has none now: say so rather than lose files.
+    if (!from || !to) return brokenStore(label, "This workspace's files are being moved to or from the server's box, and the server has no box now.");
     return movingBack(ws.move) ? movingStore(from, to) : movingStore(to, from);
   } catch (err) {
     return brokenStore(label, `This workspace's own files store can't be opened: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
-/** The box as it is now, with the workspaces kept in stores of their own routed to them (`routedStore`). */
-function open(saved: ConsoleBox): Opened & { server: OffsiteStore | null } {
+const routeId = (tenantId: string) => tenantId.replace(/[^A-Za-z0-9._-]/g, "-");
+
+/**
+ * The box as it is now, with the workspaces kept in stores of their own routed to them (`routedStore`). A workspace
+ * may have one on a server with no box: it is in `routes` for `storageBoxFor`, while the box itself stays null.
+ */
+function open(saved: ConsoleBox): Opened & { server: OffsiteStore | null; routes: ReadonlyMap<string, OffsiteStore> } {
   const server = openServer(saved);
-  if (!server.store) return { ...server, server: null };
   const routes = new Map<string, OffsiteStore>();
   for (const ws of saved.workspaces) {
     const route = workspaceRoute(ws, server.store);
-    if (route) routes.set(ws.tenantId.replace(/[^A-Za-z0-9._-]/g, "-"), route);
+    if (route) routes.set(routeId(ws.tenantId), route);
   }
-  return { ...server, store: routedStore(server.store, routes), server: server.store };
+  if (!server.store) return { ...server, server: null, routes };
+  return { ...server, store: routedStore(server.store, routes), server: server.store, routes };
 }
+
+/** Where nothing outside a workspace's own folder can go: the server has no box. */
+const NO_BOX = brokenStore("no storage box", "This server has no storage box.");
 
 /** The server's box as it is now: during a move, the old and the new store together (`movingStore`). */
 function openServer(saved: ConsoleBox): Opened {
@@ -381,6 +399,20 @@ export async function serverBox(): Promise<OffsiteStore | null> {
   const c = await current();
   if (c.error) throw new OffsiteError(`The storage box is set up wrongly: ${c.error}`);
   return c.server;
+}
+
+/**
+ * Where one workspace's files go (its `workspaces/<id>/` folder): its own store when it has one — on a server with a
+ * box or without — else the server's box; null when neither, and its files stay in its database as before. What works
+ * on one workspace's files asks this, not `storageBox`; support files, backups and logs are the server's (`storageBox`).
+ * Keys outside the workspace's folder, on a server with no box, are refused.
+ */
+export async function storageBoxFor(tenantId: string): Promise<OffsiteStore | null> {
+  const c = await current();
+  const route = c.routes.get(routeId(tenantId));
+  if (route) return c.store ?? routedStore(NO_BOX, new Map([[routeId(tenantId), route]]));
+  if (c.error) throw new OffsiteError(`The storage box is set up wrongly: ${c.error}`);
+  return c.store;
 }
 
 /** The workspaces kept in stores of their own, for the console: where, and any move — never a key. */

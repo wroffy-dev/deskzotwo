@@ -67,26 +67,29 @@ const folderIn = (store: OffsiteStore, tenantId: string) => boxFolder(store, fol
 
 /**
  * The workspace's files to be kept in `target` — a store of its own, or "server" for the server's box. When where they
- * are now holds none, `target` is theirs at once; otherwise a move starts. Refused while any move runs, without a
- * server box, or when `target` is where they are already or doesn't answer write, read, list and delete.
+ * are now holds none, `target` is theirs at once; otherwise a move starts. Refused while any move runs, when the
+ * server box is set up wrongly, when "server" is asked for on a server with no box, or when `target` is where they are already or doesn't answer write, read, list and delete.
  */
 export async function setWorkspaceStore(tenantId: string, target: WorkspaceTarget, by: string): Promise<{ label: string; moving: boolean }> {
   if (await anyMoveActive()) throw new OffsiteError("A move of files is already running on this server. Let it finish, or cancel it, first.");
   const { server, serverError, own, entry } = await workspaceMoveStores(tenantId);
-  if (!server) throw new OffsiteError(serverError ? `The server's files box can't be opened: ${serverError}` : "Set up the server's files box first.");
+  // A server box set up wrongly is refused; none at all is fine — the workspace's own store doesn't need one.
+  if (!server && serverError) throw new OffsiteError(`The server's files box can't be opened: ${serverError}`);
   if (entry?.error && target !== "server") throw new OffsiteError(`This workspace's own store can't be opened (${entry.error}). Move it back to the server's box first.`);
-  const from = own ?? server;
+  if (target === "server" && !server) throw new OffsiteError("This server has no files box to move them back to. Set one up first.");
   if (target === "server" && !own) throw new OffsiteError("This workspace's files are in the server's box already.");
-  const to = target === "server" ? server : openSavedBox(target);
-  if (to.fingerprint === from.fingerprint) throw new OffsiteError("Its files are kept there already.");
-  if (target !== "server" && to.fingerprint === server.fingerprint) throw new OffsiteError("That is the server's own box: choose “the server's box” instead.");
+  // Where its files are now: its own store, the server's box, or — with neither — its database (nothing to copy here;
+  // `npm run storage -- move --apply --workspace <slug>` takes them out of it into the new store afterwards).
+  const from = own ?? server;
+  const to = target === "server" ? server! : openSavedBox(target);
+  if (from && to.fingerprint === from.fingerprint) throw new OffsiteError("Its files are kept there already.");
+  if (target !== "server" && server && to.fingerprint === server.fingerprint) throw new OffsiteError("That is the server's own box: choose “the server's box” instead.");
   if (target !== "server") {
     const failed = (await checkStore(to)).find((s) => !s.ok);
     if (failed) throw new OffsiteError(`The store didn't answer ${failed.step}: ${failed.detail}`);
   }
 
-  const holds = (await folderIn(from, tenantId).list("")).objects.length > 0;
-  if (!holds) {
+  if (!from || (await folderIn(from, tenantId).list("")).objects.length === 0) {
     // Nothing to copy: the new place is the workspace's now. Its last move, if any, stays on record.
     await save({ tenantId, active: target === "server" ? null : target, next: null, move: entry?.move ?? null }, by);
     return { label: to.label, moving: false };
@@ -157,10 +160,10 @@ export async function runWorkspaceMove(): Promise<string | null> {
       await save(record(state), by);
       return `${tenantId}: ${error}`;
     };
-    if (!server) return fail(`The server's files box can't be opened: ${serverError ?? "it is no longer set"}`);
-    if (!next) return fail("The store it is moving to is no longer saved.");
+    if (!next) return fail(entry.next === "server" ? `The server's files box can't be opened: ${serverError ?? "it is no longer set"}` : "The store it is moving to is no longer saved.");
     if (entry.error) return fail(entry.error);
     const old = own ?? server;
+    if (!old) return fail(`The store it is moving from can't be opened: ${serverError ?? "the server's box is no longer set"}`);
     const [from, to] = back ? [next, old] : [old, next];
 
     try {
