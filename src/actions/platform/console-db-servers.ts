@@ -2,7 +2,7 @@
 
 import type { ConsoleResult } from "@/actions/platform/console";
 import { MANAGERS, consoleAudit, consoleRefusal } from "@/lib/platform/console-guard";
-import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, type DbServerRow } from "@/lib/platform/db-servers";
+import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, setDbServerPlacement, type DbServerRow } from "@/lib/platform/db-servers";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 
 /**
@@ -44,6 +44,15 @@ export async function consoleAddDbServer(input: { adminServerId?: unknown; name?
 
 export async function consoleCheckDbServer(id: string): Promise<ConsoleResult<DbServerRow>> {
   return run(() => checkDbServer(String(id ?? "")));
+}
+
+/** The countries whose new workspaces are made on this server ("*": every country no server names). Audited. */
+export async function consoleSetDbServerPlacement(id: string, countries: string[]): Promise<ConsoleResult<{ placeCountries: string[]; movedFrom: string[] }>> {
+  return run(async (staff) => {
+    const set = await setDbServerPlacement(String(id ?? ""), countries);
+    await consoleAudit(staff, "dbServer.placement", { id: String(id ?? ""), name: set.name, countries: set.placeCountries, takenFrom: set.movedFrom });
+    return { placeCountries: set.placeCountries, movedFrom: set.movedFrom };
+  });
 }
 
 export async function consoleRemoveDbServer(id: string): Promise<ConsoleResult<null>> {

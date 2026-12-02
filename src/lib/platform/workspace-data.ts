@@ -16,6 +16,7 @@ import { getModuleDefinition } from "@/lib/modules";
 import { consoleClock } from "@/lib/platform/console-clock";
 import { JOB_SAFE_SELECT, TENANT_SAFE_SELECT, clampInt, staffNameMap, toActivityItems, type SafeTenant } from "@/lib/platform/console-guard";
 import { controlDb } from "@/lib/platform/control-db";
+import { dbServerNames } from "@/lib/platform/db-servers";
 import { DomainRefused } from "@/lib/platform/domain-rules";
 import { workspaceDomains, type WorkspaceDomains } from "@/lib/platform/domains";
 import { LIVE_STATUSES } from "@/lib/platform/entitlements";
@@ -70,7 +71,7 @@ const automationOverrideOf = (t: { automationWorkflowOverride: number | null; au
   connectors: t.automationConnectorOverride,
 });
 const SUPPORT_TENANT = { ownerEmail: true } as const satisfies Partial<typeof TENANT_SAFE_SELECT>;
-const OPS_TENANT = { dbName: true, dbRole: true, region: true, schemaVersion: true } as const satisfies Partial<typeof TENANT_SAFE_SELECT>;
+const OPS_TENANT = { dbName: true, dbRole: true, dbServerId: true, region: true, schemaVersion: true } as const satisfies Partial<typeof TENANT_SAFE_SELECT>;
 /** The provisioning job's columns the Operations tab shows — no owner details, no password hash. */
 const OPS_JOB = {
   id: true,
@@ -765,7 +766,17 @@ export type OpsPanel = {
   terminals: { serial: string; createdAt: Date; lastSeenAt: Date | null; state: TerminalState }[];
   /** Its addresses with their state, records and last check (src/lib/platform/domains.ts), and whether owners may add them now. */
   domains: WorkspaceDomains & { offered: boolean };
-  database: { dbName: string | null; dbRole: string | null; region: string; schemaVersion: string | null; latest: string | null; behindBy: number | null };
+  database: {
+    dbName: string | null;
+    dbRole: string | null;
+    /** Which of our database servers it is on (src/lib/platform/db-servers.ts); null: the CRM's own. */
+    dbServerId: string | null;
+    dbServerName: string | null;
+    region: string;
+    schemaVersion: string | null;
+    latest: string | null;
+    behindBy: number | null;
+  };
 };
 
 /** A terminal by when it last reached the server: in the last day, the last week, longer ago, or never. */
@@ -812,7 +823,12 @@ export async function workspaceOps(tenantId: string, now = new Date()): Promise<
     migrations: runs.map((r) => ({ ...r, output: redactSecrets(r.output) })),
     terminals: routes.map((t) => ({ ...t, state: terminalState(t.lastSeenAt, now) })),
     domains: { ...domains, offered },
-    database: { ...tenant, latest: migrations.at(-1) ?? null, behindBy: behindBy(tenant.schemaVersion, migrations) },
+    database: {
+      ...tenant,
+      dbServerName: tenant.dbServerId ? ((await dbServerNames()).get(tenant.dbServerId) ?? "A database server the CRM no longer knows") : null,
+      latest: migrations.at(-1) ?? null,
+      behindBy: behindBy(tenant.schemaVersion, migrations),
+    },
   };
 }
 

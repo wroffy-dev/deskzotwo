@@ -379,12 +379,12 @@ export async function consoleProbeWorkspaceDb(
 ): Promise<ConsoleResult<{ exists: boolean; limits: { settings: string[]; connections: number } | null; expected: { settings: string[]; connections: number } }>> {
   return asStaff(MANAGERS, async () => {
     const id = idOf(tenantId, GONE);
-    const tenant = await controlDb().tenant.findUnique({ where: { id }, select: { dbName: true, dbRole: true } });
+    const tenant = await controlDb().tenant.findUnique({ where: { id }, select: { dbName: true, dbRole: true, dbServerId: true } });
     if (!tenant) throw new ConsoleRefused(GONE);
     if (!tenant.dbName || !tenant.dbRole) throw new ConsoleRefused("It has no database yet.");
     try {
-      const exists = await workspaceDatabaseExists(tenant.dbName);
-      const limits = await roleLimits(tenant.dbRole);
+      const exists = await workspaceDatabaseExists(tenant.dbName, tenant.dbServerId);
+      const limits = await roleLimits(tenant.dbRole, tenant.dbServerId);
       return { exists, limits, expected: expectedLimits() };
     } catch (err) {
       throw serverRefusal("The database server could not be asked", err);
@@ -396,13 +396,13 @@ export async function consoleProbeWorkspaceDb(
 export async function consoleReapplyRoleLimits(tenantId: string): Promise<ConsoleResult<null>> {
   return asStaff(MANAGERS, async (staff) => {
     const id = idOf(tenantId, GONE);
-    const tenant = await controlDb().tenant.findUnique({ where: { id }, select: { status: true, dbRole: true } });
+    const tenant = await controlDb().tenant.findUnique({ where: { id }, select: { status: true, dbRole: true, dbServerId: true } });
     if (!tenant) throw new ConsoleRefused(GONE);
     if (tenant.status === "DEPROVISIONED") throw new ConsoleRefused("This workspace is closed — its database is gone.");
     if (!tenant.dbRole) throw new ConsoleRefused("It has no database yet.");
     if (!WORKSPACE_ROLE.test(tenant.dbRole)) throw new ConsoleRefused("Its database role was not made by the platform, so its limits are set by hand.");
     try {
-      await applyRoleLimits(tenant.dbRole);
+      await applyRoleLimits(tenant.dbRole, tenant.dbServerId);
     } catch (err) {
       throw serverRefusal("The limits could not be applied", err);
     }

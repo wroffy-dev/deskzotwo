@@ -78,6 +78,7 @@ export function OpsTab({ ops, tenant, caps }: { ops: OpsPanel; tenant: { id: str
               items={[
                 { term: "Database", value: db.dbName ? <span className="font-mono text-xs break-all">{db.dbName}</span> : <span className="text-muted">The installation&apos;s own</span> },
                 { term: "Role", value: db.dbRole ? <span className="font-mono text-xs break-all">{db.dbRole}</span> : <span className="text-muted">—</span> },
+                { term: "Database server", value: db.dbServerName ?? <span className="text-muted">The CRM&apos;s own</span> },
                 { term: "Region", value: db.region },
                 {
                   term: "Schema",

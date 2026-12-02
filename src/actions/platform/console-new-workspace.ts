@@ -21,7 +21,7 @@ export async function consoleCreateWorkspace(input: NewWorkspaceInput): Promise<
   }
   try {
     const created = await createWorkspaceFromConsole(input ?? ({} as NewWorkspaceInput));
-    await consoleAudit(staff, "tenant.create", { slug: created.slug, plan: input?.planKey ?? null, owner: created.ownerEmail, from: "console" }, created.tenantId);
+    await consoleAudit(staff, "tenant.create", { slug: created.slug, plan: input?.planKey ?? null, owner: created.ownerEmail, dbServer: input?.dbServer || "by country", from: "console" }, created.tenantId);
     revalidateConsole();
     return { ok: true, data: created };
   } catch (err) {

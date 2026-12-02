@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { directClient } from "@/lib/tenancy/direct-client";
+import { dbServerAddress, dbServerOfAddress } from "@/lib/platform/db-servers";
 
 /**
  * Making and removing a workspace's database on the Postgres server.
@@ -22,7 +23,14 @@ import { directClient } from "@/lib/tenancy/direct-client";
  *
  * Names are generated here, never taken from input: `w_` and twelve hex characters, for both the
  * database and its role.
+ *
+ * Which server (owner, 2 Dec 2026): the CRM's own, or one of our database servers (src/lib/platform/db-servers.ts),
+ * each with a provisioner of its own. Every function takes where to act (`DbAt`): a database server's id, null for the
+ * CRM's own, or a workspace's address — whose host names its server. Left out: the CRM's own, as before.
  */
+
+/** Where to act: a database server's id, null (the CRM's own), or a database address on the server meant. */
+export type DbAt = string | null | { url: string } | { host: string; port?: number | string | null };
 
 export type WorkspaceDatabase = { dbName: string; dbRole: string; url: string };
 
@@ -48,13 +56,13 @@ async function applyLimits(admin: PrismaClient, role: string): Promise<void> {
 }
 
 /** For workspaces made before the limits existed, and after changing them: `platform:tenant -- limits`. */
-export async function applyRoleLimits(role: string): Promise<void> {
-  await withProvisioner((admin) => applyLimits(admin, role));
+export async function applyRoleLimits(role: string, at: DbAt = null): Promise<void> {
+  await withProvisioner(at, (admin) => applyLimits(admin, role));
 }
 
 /** A role's limits as the server has them — for checks and the console. */
-export async function roleLimits(role: string): Promise<{ settings: string[]; connections: number } | null> {
-  return withProvisioner(async (admin) => {
+export async function roleLimits(role: string, at: DbAt = null): Promise<{ settings: string[]; connections: number } | null> {
+  return withProvisioner(at, async (admin) => {
     const rows = await admin.$queryRaw<{ rolconfig: string[] | null; rolconnlimit: number }[]>`select rolconfig, rolconnlimit from pg_roles where rolname = ${role}`;
     return rows[0] ? { settings: rows[0].rolconfig ?? [], connections: rows[0].rolconnlimit } : null;
   });
@@ -65,9 +73,9 @@ export async function roleLimits(role: string): Promise<{ settings: string[]; co
  * may rightly run for minutes on a large workspace. The connection limit stays.
  * Anything but a workspace role (the installation's own database) runs as it is.
  */
-export async function withoutRoleLimits<T>(role: string | null, work: () => Promise<T>): Promise<T> {
+export async function withoutRoleLimits<T>(role: string | null, work: () => Promise<T>, at: DbAt = null): Promise<T> {
   if (!role || !NAME.test(role)) return work();
-  await withProvisioner(async (admin) => {
+  await withProvisioner(at, async (admin) => {
     for (const setting of ["statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout"]) {
       await admin.$executeRawUnsafe(`ALTER ROLE "${role}" SET ${setting} = 0`);
     }
@@ -75,7 +83,7 @@ export async function withoutRoleLimits<T>(role: string | null, work: () => Prom
   try {
     return await work();
   } finally {
-    await applyRoleLimits(role).catch((err) => console.error(`[provisioner] could not put the limits back on ${role}`, err));
+    await applyRoleLimits(role, at).catch((err) => console.error(`[provisioner] could not put the limits back on ${role}`, err));
   }
 }
 
@@ -91,8 +99,21 @@ export function provisionerUrl(): string {
   return u.toString();
 }
 
-async function withProvisioner<T>(work: (admin: PrismaClient) => Promise<T>): Promise<T> {
-  const admin = directClient(provisionerUrl());
+/** The provisioner's address on the server `at` names. */
+export async function provisionerUrlAt(at: DbAt): Promise<string> {
+  let server: string | null;
+  if (at === null || typeof at === "string") server = at;
+  else if ("url" in at) server = await dbServerOfAddress(at.url);
+  else server = await dbServerOfAddress(`postgresql://x@${at.host}:${at.port || 5432}/x`);
+  return server ? dbServerAddress(server) : provisionerUrl();
+}
+
+async function withProvisioner<T>(at: DbAt, work: (admin: PrismaClient) => Promise<T>): Promise<T> {
+  return withAdmin(await provisionerUrlAt(at), work);
+}
+
+async function withAdmin<T>(provisioner: string, work: (admin: PrismaClient) => Promise<T>): Promise<T> {
+  const admin = directClient(provisioner);
   try {
     return await work(admin);
   } finally {
@@ -101,8 +122,8 @@ async function withProvisioner<T>(work: (admin: PrismaClient) => Promise<T>): Pr
 }
 
 /** The address a workspace's app connections use: the server's, with the workspace's own role. */
-function workspaceUrl(dbName: string, dbRole: string, password: string): string {
-  const u = new URL(provisionerUrl());
+function workspaceUrl(provisioner: string, dbName: string, dbRole: string, password: string): string {
+  const u = new URL(provisioner);
   u.username = dbRole;
   u.password = password;
   u.pathname = `/${dbName}`;
@@ -110,11 +131,13 @@ function workspaceUrl(dbName: string, dbRole: string, password: string): string 
   return u.toString();
 }
 
-export async function createWorkspaceDatabase(): Promise<WorkspaceDatabase> {
+/** A new workspace database and its role, on the server `at` names (the CRM's own when left out). */
+export async function createWorkspaceDatabase(at: DbAt = null): Promise<WorkspaceDatabase> {
   const name = `w_${randomBytes(6).toString("hex")}`;
   // URL-safe and quote-free, so it goes into both the SQL literal and the address untouched.
   const password = randomBytes(24).toString("base64url");
-  await withProvisioner(async (admin) => {
+  const provisioner = await provisionerUrlAt(at);
+  await withAdmin(provisioner, async (admin) => {
     await admin.$executeRawUnsafe(`CREATE ROLE "${name}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyLimits(admin, name);
     try {
@@ -128,7 +151,7 @@ export async function createWorkspaceDatabase(): Promise<WorkspaceDatabase> {
       throw err;
     }
   });
-  return { dbName: name, dbRole: name, url: workspaceUrl(name, name, password) };
+  return { dbName: name, dbRole: name, url: workspaceUrl(provisioner, name, name, password) };
 }
 
 /** A database or role name the recovery below may make: a plain identifier, never one of the server's own. */
@@ -143,12 +166,13 @@ export class RecoveryRefused extends Error {}
  * that address keeps working: the role is made when missing (its password set again when not), the
  * database when missing. One that exists and has tables is refused unless `replace`, which drops it first.
  */
-export async function ensureWorkspaceDatabase(dbName: string, dbRole: string, password: string, options: { replace?: boolean } = {}): Promise<{ made: boolean }> {
+export async function ensureWorkspaceDatabase(dbName: string, dbRole: string, password: string, options: { replace?: boolean; at?: DbAt } = {}): Promise<{ made: boolean }> {
   for (const name of [dbName, dbRole]) {
     if (!RECOVERABLE.test(name) || SERVER_OWN.has(name)) throw new RecoveryRefused(`Refusing "${name}": not a workspace database or role name.`);
   }
   const quoted = password.replace(/'/g, "''");
-  return withProvisioner(async (admin) => {
+  const provisioner = await provisionerUrlAt(options.at ?? null);
+  return withAdmin(provisioner, async (admin) => {
     const role = await admin.$queryRaw<unknown[]>`select 1 from pg_roles where rolname = ${dbRole}`;
     if (role.length === 0) await admin.$executeRawUnsafe(`CREATE ROLE "${dbRole}" LOGIN PASSWORD '${quoted}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     else await admin.$executeRawUnsafe(`ALTER ROLE "${dbRole}" LOGIN PASSWORD '${quoted}'`);
@@ -157,7 +181,7 @@ export async function ensureWorkspaceDatabase(dbName: string, dbRole: string, pa
 
     const exists = (await admin.$queryRaw<unknown[]>`select 1 from pg_database where datname = ${dbName}`).length > 0;
     if (exists) {
-      const inside = directClient(adminUrlFor(dbName), { max: 1 });
+      const inside = directClient(adminUrlFor(provisioner, dbName), { max: 1 });
       const tables = await inside
         .$queryRaw<{ n: number }[]>`select count(*)::int as n from information_schema.tables where table_schema = 'public'`
         .finally(() => inside.$disconnect());
@@ -172,22 +196,22 @@ export async function ensureWorkspaceDatabase(dbName: string, dbRole: string, pa
 }
 
 /** The provisioner's own address, on another database of the same server. */
-function adminUrlFor(dbName: string): string {
-  const u = new URL(provisionerUrl());
+function adminUrlFor(provisioner: string, dbName: string): string {
+  const u = new URL(provisioner);
   u.pathname = `/${dbName}`;
   return u.toString();
 }
 
 /** Drops a workspace's database and its role. Refuses any name it did not make. */
-export async function dropWorkspaceDatabase(dbName: string, dbRole: string): Promise<void> {
+export async function dropWorkspaceDatabase(dbName: string, dbRole: string, at: DbAt = null): Promise<void> {
   if (!NAME.test(dbName) || !NAME.test(dbRole)) throw new Error(`Refusing to drop "${dbName}" / "${dbRole}": not a workspace database this platform made.`);
-  await withProvisioner(async (admin) => {
+  await withProvisioner(at, async (admin) => {
     await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
     await admin.$executeRawUnsafe(`DROP ROLE IF EXISTS "${dbRole}"`);
   });
 }
 
 /** Whether a workspace database exists on the server — for checks and the console. */
-export async function workspaceDatabaseExists(dbName: string): Promise<boolean> {
-  return withProvisioner(async (admin) => (await admin.$queryRaw<unknown[]>`select 1 from pg_database where datname = ${dbName}`).length > 0);
+export async function workspaceDatabaseExists(dbName: string, at: DbAt = null): Promise<boolean> {
+  return withProvisioner(at, async (admin) => (await admin.$queryRaw<unknown[]>`select 1 from pg_database where datname = ${dbName}`).length > 0);
 }

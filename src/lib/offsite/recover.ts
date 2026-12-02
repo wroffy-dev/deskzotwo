@@ -48,11 +48,11 @@ export async function recoverWorkspace(
   try {
     const bytes = await fetchBackup(store, tenant.id, backup, work, plain);
     say(`  fetched ${bytes} bytes, checked`);
-    const { made } = await ensureWorkspaceDatabase(connection.database, connection.user, connection.password, { replace: options.replace });
+    const { made } = await ensureWorkspaceDatabase(connection.database, connection.user, connection.password, { replace: options.replace, at: { url: tenant.dbUrl } });
     say(`  database ${connection.database} ${made ? "made" : "there, empty"}`);
     const staged = await stageForTool(tool, plain);
     try {
-      await withoutRoleLimits(connection.user, () => runRestore(tool, staged.pathForTool, connection));
+      await withoutRoleLimits(connection.user, () => runRestore(tool, staged.pathForTool, connection), { url: tenant.dbUrl });
     } finally {
       await staged.cleanup();
     }

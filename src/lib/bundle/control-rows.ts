@@ -116,8 +116,9 @@ export const UNCARRIED: Record<string, string> = {
 
 /** Columns that never leave the server, by model. */
 export const TENANT_OMIT: Record<string, string[]> = {
-  // Sealed for this server's database, under its key, naming its database server. The restore provisions its own.
-  Tenant: ["dbUrlCipher"],
+  // Sealed for this server's database, under its key, naming its database server, and which of our database servers
+  // that is. The restore provisions its own, on the CRM's own server.
+  Tenant: ["dbUrlCipher", "dbServerId"],
 };
 
 // ─── The schema ──────────────────────────────────────────────────────────────────────────────────

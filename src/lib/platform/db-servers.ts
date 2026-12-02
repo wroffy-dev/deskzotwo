@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { controlDb } from "@/lib/platform/control-db";
+import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { openForPlatform, sealForPlatform } from "@/lib/platform/kek";
 import { siteOrigin } from "@/lib/platform/site-content";
 import { directClient } from "@/lib/tenancy/direct-client";
+import { WORLD_COUNTRIES } from "@/lib/geo/world-countries";
 
 /**
  * Database servers of ours for workspaces' databases, besides the CRM's own (owner, 1 Dec 2026: "naya server add
@@ -21,7 +22,11 @@ import { directClient } from "@/lib/tenancy/direct-client";
  *      network between the servers (VNet peering), its firewall — and the agent tries again each minute until the
  *      token is used or runs out. The admin console never sees the password: it goes from the agent straight here.
  *
- * Nothing places a workspace here yet: that is the next step (choosing a server when a workspace is made).
+ * Where workspaces go (owner, 2 Dec 2026): a workspace's database is made on the server chosen when it is made —
+ * by staff in the console's New workspace, or by its country (`placeCountries`: the countries whose new workspaces go
+ * to a server, "*" for every country no server names). Neither, or a server that isn't READY: the CRM's own. The
+ * choice is kept on the workspace (`tenants.dbServerId`) and every later step — its migrations, limits, restores,
+ * closing it — acts on that server (src/lib/platform/provisioner.ts `DbAt`). Each server keeps a warm pool of its own.
  */
 
 export type DbServerState = "PENDING" | "READY" | "UNREACHABLE";
@@ -39,7 +44,12 @@ export type DbServerRow = {
   enrolledAt: Date | null;
   /** While a token is out: when it stops working. */
   enrollExpiresAt: Date | null;
+  /** Countries whose new workspaces are made here; "*": every country no server names. */
+  placeCountries: string[];
   createdAt: Date;
+  /** Open workspaces whose database is here, and empty databases waiting here for new ones. */
+  workspaces: number;
+  warmWaiting: number;
 };
 
 export class DbServerRefused extends Error {}
@@ -82,12 +92,127 @@ const SELECT = {
   checkedAt: true,
   enrolledAt: true,
   enrollExpiresAt: true,
+  placeCountries: true,
   createdAt: true,
 } as const;
 
+type Selected = Omit<DbServerRow, "workspaces" | "warmWaiting" | "status"> & { status: string };
+
+async function withCounts(rows: Selected[]): Promise<DbServerRow[]> {
+  const ids = rows.map((r) => r.id);
+  const [tenants, warm] = await Promise.all([
+    controlDb().tenant.groupBy({ by: ["dbServerId"], where: { dbServerId: { in: ids }, status: { not: "DEPROVISIONED" } }, _count: { _all: true } }),
+    controlDb().warmDatabase.groupBy({ by: ["dbServerId"], where: { dbServerId: { in: ids }, claimedAt: null }, _count: { _all: true } }),
+  ]);
+  const count = (list: { dbServerId: string | null; _count: { _all: number } }[], id: string) => list.find((t) => t.dbServerId === id)?._count._all ?? 0;
+  return rows.map((r) => ({ ...r, status: r.status as DbServerState, workspaces: count(tenants, r.id), warmWaiting: count(warm, r.id) }));
+}
+
 export async function listDbServers(): Promise<DbServerRow[]> {
-  const rows = await controlDb().dbServer.findMany({ orderBy: { createdAt: "asc" }, select: SELECT });
-  return rows.map((r) => ({ ...r, status: r.status as DbServerState }));
+  return withCounts(await controlDb().dbServer.findMany({ orderBy: { createdAt: "asc" }, select: SELECT }));
+}
+
+// ─── Finding a server from an address ────────────────────────────────────────────────────────────
+
+const CACHE_MS = 60_000;
+let addresses: { at: number; byPlace: Map<string, string> } | null = null;
+
+/** Forgets what `dbServerOfAddress` read: after a server is enrolled or removed. */
+export function forgetDbServerAddresses(): void {
+  addresses = null;
+}
+
+/**
+ * The database server a database address is on — by its host and port — or null: the CRM's own (or one we don't
+ * know, which is acted on as before). For work that has only a workspace's address, such as its migrations.
+ */
+export async function dbServerOfAddress(url: string): Promise<string | null> {
+  let place: string;
+  try {
+    const u = new URL(url);
+    place = `${u.hostname}:${u.port || "5432"}`;
+  } catch {
+    return null;
+  }
+  // No control plane (an installation from before workspaces, a check suite): there are no database servers.
+  if (!controlConfigured()) return null;
+  if (!addresses || Date.now() - addresses.at > CACHE_MS) {
+    const rows = await controlDb().dbServer.findMany({ where: { host: { not: null }, provisionerCipher: { not: null } }, select: { id: true, host: true, port: true } });
+    addresses = { at: Date.now(), byPlace: new Map(rows.map((r) => [`${r.host}:${r.port ?? 5432}`, r.id])) };
+  }
+  return addresses.byPlace.get(place) ?? null;
+}
+
+/** A database server's provisioner address, whatever its state: for acting on workspaces already there. */
+export async function dbServerAddress(id: string): Promise<string> {
+  const row = await controlDb().dbServer.findUnique({ where: { id }, select: { provisionerCipher: true } });
+  if (!row) throw new DbServerRefused("Its database server is gone from the CRM: add it again from the admin console, with the same server.");
+  if (!row.provisionerCipher) throw new DbServerRefused("Its database server hasn't been enrolled by its agent yet.");
+  return openForPlatform("db-server", row.provisionerCipher);
+}
+
+// ─── Where new workspaces go ─────────────────────────────────────────────────────────────────────
+
+const COUNTRY_CODES = new Set(WORLD_COUNTRIES.map((c) => c.code));
+
+/**
+ * The countries whose new workspaces are made on this server, and "*" for every country no other server names. A
+ * country goes to one server only: naming it here takes it from another.
+ */
+export async function setDbServerPlacement(id: string, countries: unknown): Promise<{ name: string; placeCountries: string[]; movedFrom: string[] }> {
+  const wanted = [...new Set((Array.isArray(countries) ? countries : []).map((c) => String(c ?? "").trim().toUpperCase()).filter(Boolean))];
+  for (const c of wanted) if (c !== "*" && !COUNTRY_CODES.has(c)) throw new DbServerRefused(`"${c}" isn't a country code.`);
+  if (wanted.length > 60) throw new DbServerRefused("At most 60 countries on one server.");
+  wanted.sort((a, b) => (a === "*" ? 1 : b === "*" ? -1 : a.localeCompare(b)));
+  const db = controlDb();
+  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true } });
+  if (!row) throw new DbServerRefused("That database server is gone.");
+  const movedFrom: string[] = [];
+  await db.$transaction(async (tx) => {
+    if (wanted.length) {
+      const others = await tx.dbServer.findMany({ where: { id: { not: row.id }, placeCountries: { hasSome: wanted } }, select: { id: true, name: true, placeCountries: true } });
+      for (const o of others) {
+        movedFrom.push(o.name);
+        await tx.dbServer.update({ where: { id: o.id }, data: { placeCountries: o.placeCountries.filter((c) => !wanted.includes(c)) } });
+      }
+    }
+    await tx.dbServer.update({ where: { id: row.id }, data: { placeCountries: wanted } });
+  });
+  return { name: row.name, placeCountries: wanted, movedFrom };
+}
+
+/**
+ * Where a new workspace from this country goes: the READY server that names the country, else the READY one with "*",
+ * else null — the CRM's own. A server that isn't READY takes nobody new.
+ */
+export async function dbServerForCountry(country: string): Promise<string | null> {
+  const code = String(country ?? "").trim().toUpperCase();
+  const rows = await controlDb().dbServer.findMany({ where: { status: "READY", provisionerCipher: { not: null }, placeCountries: { hasSome: [code, "*"] } }, select: { id: true, placeCountries: true } });
+  return (rows.find((r) => r.placeCountries.includes(code)) ?? rows.find((r) => r.placeCountries.includes("*")))?.id ?? null;
+}
+
+/** A server staff chose for a new workspace: it has to be READY. */
+export async function readyDbServer(id: string): Promise<{ id: string; name: string }> {
+  const row = await controlDb().dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, provisionerCipher: true } });
+  if (!row) throw new DbServerRefused("That database server is gone.");
+  if (row.status !== "READY" || !row.provisionerCipher) throw new DbServerRefused(`${row.name} isn't ready for workspaces: check it on its server's page in the admin console.`);
+  return { id: row.id, name: row.name };
+}
+
+/** The READY servers that take new workspaces by country: each keeps a warm pool. */
+export async function placingDbServers(): Promise<string[]> {
+  const rows = await controlDb().dbServer.findMany({ where: { status: "READY", provisionerCipher: { not: null } }, select: { id: true, placeCountries: true } });
+  return rows.filter((r) => r.placeCountries.length > 0).map((r) => r.id);
+}
+
+/** For the console's New workspace: the servers a workspace may be made on now. */
+export async function dbServerChoices(): Promise<{ id: string; name: string; placeCountries: string[] }[]> {
+  return controlDb().dbServer.findMany({ where: { status: "READY", provisionerCipher: { not: null } }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, placeCountries: true } });
+}
+
+/** Database servers' names by id, for the console's workspace pages. */
+export async function dbServerNames(): Promise<Map<string, string>> {
+  return new Map((await controlDb().dbServer.findMany({ select: { id: true, name: true } })).map((r) => [r.id, r.name]));
 }
 
 /**
@@ -106,6 +231,7 @@ export async function addDbServer(input: { adminServerId: string; name: string }
     update: { name, enrollTokenHash: sha256(token), enrollExpiresAt: expiresAt },
     select: { id: true },
   });
+  forgetDbServerAddresses();
   return { id: row.id, token, url: enrollUrl(), expiresAt };
 }
 
@@ -185,11 +311,13 @@ export async function enrollDbServer(input: EnrollInput): Promise<{ status: DbSe
       ...(status === "READY" ? { enrollTokenHash: null, enrollExpiresAt: null } : {}),
     },
   });
+  forgetDbServerAddresses();
   return { status, error };
 }
 
 /** Connects again and records how it went. */
 export async function checkDbServer(id: string): Promise<DbServerRow> {
+  forgetDbServerAddresses();
   const db = controlDb();
   const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, provisionerCipher: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
@@ -208,14 +336,29 @@ export async function checkDbServer(id: string): Promise<DbServerRow> {
     data: { status, lastError: error, checkedAt: new Date(), ...(version ? { serverVersion: version } : {}), ...(status === "READY" ? { enrollTokenHash: null, enrollExpiresAt: null } : {}) },
     select: SELECT,
   });
-  return { ...updated, status: updated.status as DbServerState };
+  return (await withCounts([updated]))[0]!;
 }
 
-/** Forgets a database server here. Its Postgres and whatever is in it stay on that server, untouched. */
+/**
+ * Forgets a database server here — never while a workspace's database is on it. Its waiting warm databases are
+ * dropped there when it can be reached, and forgotten either way. Its Postgres stays on that server, untouched.
+ */
 export async function removeDbServer(id: string): Promise<{ name: string }> {
-  const row = await controlDb().dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true } });
+  const db = controlDb();
+  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
-  await controlDb().dbServer.delete({ where: { id: row.id } });
+  const holding = await db.tenant.count({ where: { dbServerId: row.id, status: { not: "DEPROVISIONED" } } });
+  if (holding) {
+    throw new DbServerRefused(`${holding} workspace${holding === 1 ? "'s database is" : "s' databases are"} on ${row.name}: it can't be switched off while ${holding === 1 ? "it is" : "they are"} there.`);
+  }
+  const warm = await db.warmDatabase.findMany({ where: { dbServerId: row.id, claimedAt: null }, select: { id: true, dbName: true, dbRole: true } });
+  if (warm.length) {
+    const { dropWorkspaceDatabase } = await import("@/lib/platform/provisioner");
+    for (const w of warm) await dropWorkspaceDatabase(w.dbName, w.dbRole, row.id).catch(() => {});
+    await db.warmDatabase.deleteMany({ where: { id: { in: warm.map((w) => w.id) } } });
+  }
+  await db.dbServer.delete({ where: { id: row.id } });
+  forgetDbServerAddresses();
   return { name: row.name };
 }
 

@@ -88,6 +88,7 @@ export const TENANT_SAFE_SELECT = {
   region: true,
   dbName: true,
   dbRole: true,
+  dbServerId: true,
   keyBundleVersion: true,
   schemaVersion: true,
   country: true,
@@ -148,6 +149,7 @@ export const WARM_SAFE_SELECT = {
   createdAt: true,
   claimedAt: true,
   claimedByTenantId: true,
+  dbServerId: true,
 } as const satisfies Prisma.WarmDatabaseSelect;
 export type SafeWarmDatabase = Prisma.WarmDatabaseGetPayload<{ select: typeof WARM_SAFE_SELECT }>;
 

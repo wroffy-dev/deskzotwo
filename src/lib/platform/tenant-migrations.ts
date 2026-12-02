@@ -110,30 +110,36 @@ export async function migrateEverything(options: { only?: string | string[] | nu
   const outcome = await withPlatformLease("migrate", 2 * 60 * 60_000, async () => {
     // 1–2. The platform's own databases and the warm pool — unless workspaces were named.
     if (!only) {
-      const platform: { target: string; run: () => Promise<string> }[] = [
+      const platform: { target: string; optional?: boolean; run: () => Promise<string> }[] = [
         { target: "control", run: () => migrateDeploy(process.env.CONTROL_DATABASE_URL!, "control") },
         ...(process.env.REFERENCE_DATABASE_URL ? [{ target: "reference", run: () => migrateDeploy(process.env.REFERENCE_DATABASE_URL!, "reference") }] : []),
       ];
-      for (const warm of await controlDb().warmDatabase.findMany({ where: { claimedAt: null } })) {
-        platform.push({
+      // Read once the control plane is up to date: the rows may have a column this release adds.
+      const warmTargets = async () =>
+        (await controlDb().warmDatabase.findMany({ where: { claimedAt: null } })).map((warm) => ({
           target: `warm:${warm.dbName}`,
+          // One waiting on another database server: that server being down must not stop a release. It stays behind,
+          // so no workspace takes it, and the worker's next round of the pool brings it up to date.
+          optional: warm.dbServerId !== null,
           run: async () => {
             const output = await migrateDeploy(openForPlatform("warm-db-url", warm.dbUrlCipher));
             await controlDb().warmDatabase.update({ where: { id: warm.id }, data: { schemaVersion: latestMigrationName() } });
             return output;
           },
-        });
-      }
-      for (const p of platform) {
+        }));
+      for (let i = 0; i < platform.length; i++) {
+        const p = platform[i]!;
         log(`  ${p.target}…`);
         try {
           await recorded(runId, p.target, null, null, p.run);
           summary.platform.push({ target: p.target, ok: true });
         } catch (err) {
           summary.platform.push({ target: p.target, ok: false, error: err instanceof Error ? err.message : String(err) });
+          if (p.optional) continue;
           summary.stoppedAt = p.target;
           return;
         }
+        if (i === platform.length - 1 && !p.target.startsWith("warm:")) platform.push(...(await warmTargets()));
       }
     }
 

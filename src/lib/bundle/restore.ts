@@ -805,7 +805,7 @@ async function restoreInPlace(runId: string, source: RestoreSource, passphrase: 
           state.changed = true;
           await clearSchema(db);
           await db.$disconnect().catch(() => {});
-          await withoutRoleLimits(role, () => restoreDumpFile(tool, staged, connection));
+          await withoutRoleLimits(role, () => restoreDumpFile(tool, staged, connection), connection);
           await rm(staged, { force: true });
           faultAt("workspace:after-restore");
           await clearOwnReferenceCopy(db);
@@ -945,7 +945,7 @@ async function rollBackInPlace(
     await openBackupFileTo(tenant.id, safety.file, opened);
     await clearSchema(db);
     await db.$disconnect().catch(() => {});
-    await withoutRoleLimits(role, () => restoreDumpFile(tool, opened, connection));
+    await withoutRoleLimits(role, () => restoreDumpFile(tool, opened, connection), connection);
     await rm(opened, { force: true });
     await log.say("rollback", "The database is back as it was, from the safety copy.");
   } catch (err) {
@@ -1078,6 +1078,8 @@ async function restoreAsNew(runId: string, source: RestoreSource, passphrase: st
           dbUrlCipher: sealForTenant(tenantId, "db-url", madeDb.url),
           dbName: madeDb.dbName,
           dbRole: madeDb.dbRole,
+          // Made on this CRM's own server.
+          dbServerId: null,
           schemaVersion: latestMigrationName(),
           suspendedFor: null,
           suspendedAt: null,
@@ -1376,6 +1378,7 @@ async function restoreFull(runId: string, source: RestoreSource, passphrase: str
             dbUrlCipher: null,
             dbName: null,
             dbRole: null,
+            dbServerId: null,
             status: "SUSPENDED",
             suspendedFor: "STAFF",
             suspendedAt: new Date(),
@@ -1400,7 +1403,7 @@ async function restoreFull(runId: string, source: RestoreSource, passphrase: str
           await restoreDumpFile(tool, staged, controlConnection);
           // At once: every workspace's sealed address names the old server's databases, which this server must never
           // reach. They are given this server's as each workspace is restored below.
-          await direct.$executeRawUnsafe(`UPDATE "tenants" SET "dbUrlCipher" = NULL, "dbName" = NULL, "dbRole" = NULL`);
+          await direct.$executeRawUnsafe(`UPDATE "tenants" SET "dbUrlCipher" = NULL, "dbName" = NULL, "dbRole" = NULL, "dbServerId" = NULL`);
         } finally {
           await direct.$disconnect().catch(() => {});
         }
@@ -1461,6 +1464,7 @@ async function restoreFull(runId: string, source: RestoreSource, passphrase: str
               dbUrlCipher: sealForTenant(ws.id, "db-url", made.url),
               dbName: made.dbName,
               dbRole: made.dbRole,
+              dbServerId: null,
               schemaVersion: latestMigrationName(),
             },
           });

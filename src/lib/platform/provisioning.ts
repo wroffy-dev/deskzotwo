@@ -11,6 +11,7 @@ import { queuePlatformMail } from "@/lib/platform/mail/queue";
 import { templateMail } from "@/lib/platform/mail/templates";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase } from "@/lib/platform/provisioner";
+import { DbServerRefused, dbServerForCountry, placingDbServers, readyDbServer } from "@/lib/platform/db-servers";
 import { newKeyBundle, sealKeyBundle } from "@/lib/tenancy/keys";
 import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { forgetRegistry, subdomainHost } from "@/lib/tenancy/registry";
@@ -37,7 +38,11 @@ import { moduleEntitled, parseEntitlements } from "@/lib/entitlements";
  *        · marks the workspace ACTIVE and emails the owner its address.
  *      Each step says where it is (`step`), which the progress page shows. A failure is retried a
  *      few times, a minute apart, then left FAILED for staff; every step is safe to run again.
- *   3. `fillWarmPool` keeps a couple of migrated databases waiting, so step 2 takes seconds.
+ *   3. `fillWarmPool` keeps a couple of migrated databases waiting, so step 2 takes seconds — on the CRM's own
+ *      server, and on each database server that takes new workspaces by country.
+ *
+ * Its database server is chosen in step 1 (src/lib/platform/db-servers.ts): staff's choice, else its country's
+ * server, else the CRM's own. Step 2 takes a warm database from that server's pool, or makes one there.
  */
 
 export const WARM_POOL_SIZE = Math.max(0, Number(process.env.PLATFORM_WARM_POOL ?? 2));
@@ -65,6 +70,11 @@ export type ProvisioningInput = {
   hold?: InviteHold | null;
   /** The industry template chosen at signup (src/lib/industry-templates), applied as the workspace is set up. */
   industryTemplate?: string | null;
+  /**
+   * The database server its database is made on: a server's id (it must be READY), null for the CRM's own, left out
+   * for its country's (src/lib/platform/db-servers.ts `dbServerForCountry`).
+   */
+  dbServerId?: string | null;
 };
 
 /** What `slugProblem` says of a name that is fine but belongs to a workspace already (or is held for another customer). */
@@ -97,6 +107,19 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
     if (err instanceof PlanRefused) throw new ProvisioningRefused(err.message);
     throw err;
   }
+  let dbServerId: string | null;
+  try {
+    dbServerId =
+      input.dbServerId === undefined
+        ? // A signup never fails over where to put it: the CRM's own when the rule can't be read.
+          await dbServerForCountry(country.code).catch((err) => (console.error("[provisioning] couldn't read where its country's workspaces go", err), null))
+        : input.dbServerId === null
+          ? null
+          : (await readyDbServer(input.dbServerId)).id;
+  } catch (err) {
+    if (err instanceof DbServerRefused) throw new ProvisioningRefused(err.message);
+    throw err;
+  }
 
   const tenantId = randomUUID();
   const control = controlDb();
@@ -113,6 +136,7 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
         // Its country's zone to start with (src/lib/time/zones.ts); the owner changes it under Settings → Profile.
         timezone: defaultZoneFor(country.code),
         ownerEmail: input.ownerEmail.trim().toLowerCase(),
+        dbServerId,
       },
     });
     const created = await tx.provisioningJob.create({
@@ -132,7 +156,7 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
     // Without a plan offered it has the core alone, until staff give it one from the console.
     // On a free trial of it; an internal plan is never a trial.
     if (plan) await startOnPlan(tx, tenantId, plan.id, plan.kind === "INTERNAL" ? null : trialEnds);
-    await tx.platformAuditLog.create({ data: { actorKind: "SYSTEM", actor: "signup", action: "tenant.provision.requested", tenantId, detail: { slug } } });
+    await tx.platformAuditLog.create({ data: { actorKind: "SYSTEM", actor: "signup", action: "tenant.provision.requested", tenantId, detail: { slug, dbServerId } } });
     // Its partner, with the workspace: both are made, or neither.
     if (input.attribution) await recordSignupAttribution(tx, tenantId, input.attribution, new Date());
     return created;
@@ -145,40 +169,56 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
 
 // ─── The warm pool ──────────────────────────────────────────────────────────────────────────────
 
-async function makeWarmDatabase(version: string | null): Promise<void> {
-  const made = await createWorkspaceDatabase();
+async function makeWarmDatabase(version: string | null, server: string | null): Promise<void> {
+  const made = await createWorkspaceDatabase(server);
   await migrateDeploy(made.url);
   await controlDb().warmDatabase.create({
-    data: { dbName: made.dbName, dbRole: made.dbRole, dbUrlCipher: sealForPlatform("warm-db-url", made.url), schemaVersion: version },
+    data: { dbName: made.dbName, dbRole: made.dbRole, dbUrlCipher: sealForPlatform("warm-db-url", made.url), schemaVersion: version, dbServerId: server },
   });
 }
 
-/** Tops the pool up to `size`, and brings a waiting database that is behind up to date. */
+/**
+ * Tops each pool up to `size` — the CRM's own server's, and each database server's that takes new workspaces by
+ * country — and brings a waiting database that is behind up to date. A database server that can't be reached is
+ * logged and left for the next round; the CRM's own pool is filled first either way.
+ */
 export async function fillWarmPool(size = WARM_POOL_SIZE): Promise<{ made: number; migrated: number }> {
   const control = controlDb();
   const version = latestMigrationName();
   let migrated = 0;
-  for (const stale of await control.warmDatabase.findMany({ where: { claimedAt: null, NOT: { schemaVersion: version } } })) {
-    await migrateDeploy(openForPlatform("warm-db-url", stale.dbUrlCipher));
-    await control.warmDatabase.update({ where: { id: stale.id }, data: { schemaVersion: version } });
-    migrated += 1;
-  }
-  const waiting = await control.warmDatabase.count({ where: { claimedAt: null } });
+  const behind = await control.warmDatabase.findMany({ where: { claimedAt: null, NOT: { schemaVersion: version } } });
   let made = 0;
-  for (let i = waiting; i < size; i++) {
-    await makeWarmDatabase(version);
-    made += 1;
+  const placing = await placingDbServers().catch(() => [] as string[]);
+  // Every server with one waiting that is behind, too: a server no longer taking countries keeps what it has current.
+  const places: (string | null)[] = [null, ...new Set([...placing, ...behind.flatMap((w) => (w.dbServerId ? [w.dbServerId] : []))])];
+  for (const place of places) {
+    try {
+      for (const stale of behind.filter((w) => w.dbServerId === place)) {
+        await migrateDeploy(openForPlatform("warm-db-url", stale.dbUrlCipher));
+        await control.warmDatabase.update({ where: { id: stale.id }, data: { schemaVersion: version } });
+        migrated += 1;
+      }
+      if (place !== null && !placing.includes(place)) continue;
+      const waiting = await control.warmDatabase.count({ where: { claimedAt: null, dbServerId: place } });
+      for (let i = waiting; i < size; i++) {
+        await makeWarmDatabase(version, place);
+        made += 1;
+      }
+    } catch (err) {
+      if (place === null) throw err;
+      console.error(`[provisioning] the warm pool on database server ${place} couldn't be filled`, err);
+    }
   }
   return { made, migrated };
 }
 
-/** Takes one waiting database that is current, or null. SKIP LOCKED: two workers never take the same. */
-async function claimWarmDatabase(tenantId: string): Promise<{ dbName: string; dbRole: string; url: string } | null> {
+/** Takes one waiting database on that server that is current, or null. SKIP LOCKED: two workers never take the same. */
+async function claimWarmDatabase(tenantId: string, server: string | null): Promise<{ dbName: string; dbRole: string; url: string } | null> {
   const version = latestMigrationName();
   const rows = await controlDb().$queryRaw<{ dbName: string; dbRole: string; dbUrlCipher: string }[]>`
     UPDATE "warm_databases" SET "claimedAt" = now(), "claimedByTenantId" = ${tenantId}
     WHERE id = (
-      SELECT id FROM "warm_databases" WHERE "claimedAt" IS NULL AND "schemaVersion" = ${version}
+      SELECT id FROM "warm_databases" WHERE "claimedAt" IS NULL AND "schemaVersion" = ${version} AND "dbServerId" IS NOT DISTINCT FROM ${server}
       ORDER BY "createdAt" FOR UPDATE SKIP LOCKED LIMIT 1
     )
     RETURNING "dbName", "dbRole", "dbUrlCipher"`;
@@ -218,10 +258,10 @@ async function runJob(claimed: ClaimedJob): Promise<void> {
     await migrateDeploy(url);
   } else {
     await step(job.id, "Preparing your database");
-    let db = await claimWarmDatabase(tenant.id);
+    let db = await claimWarmDatabase(tenant.id, tenant.dbServerId);
     if (!db) {
       await step(job.id, "Preparing your database — this one takes about a minute");
-      const made = await createWorkspaceDatabase();
+      const made = await createWorkspaceDatabase(tenant.dbServerId);
       await migrateDeploy(made.url);
       db = made;
     }

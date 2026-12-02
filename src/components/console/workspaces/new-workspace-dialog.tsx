@@ -12,10 +12,18 @@ import { Input, Label, Select } from "@/components/ui/input";
 /**
  * Workspaces › New workspace (src/lib/platform/new-workspace.ts): staff set a workspace up for a customer —
  * company, address, one plan, country, owner. Once queued, the owner's temporary password is shown here
- * once, with the address, to pass on; the owner chooses their own at the first sign-in.
+ * once, with the address, to pass on; the owner chooses their own at the first sign-in. With database servers of
+ * ours ready, staff may choose where its database goes; left alone, its country decides (src/lib/platform/db-servers.ts).
  */
 
-type Options = { plans: { key: string; name: string }[]; countries: { code: string; name: string }[]; suffix: string };
+type DbServerChoice = { id: string; name: string; placeCountries: string[] };
+type Options = { plans: { key: string; name: string }[]; countries: { code: string; name: string }[]; suffix: string; dbServers?: DbServerChoice[] };
+
+/** Where its country sends a new workspace: the server that names it, else the one taking the rest, else the CRM's own. */
+function serverForCountry(servers: DbServerChoice[], country: string): string {
+  const s = servers.find((d) => d.placeCountries.includes(country)) ?? servers.find((d) => d.placeCountries.includes("*"));
+  return s ? s.name : "the CRM's own server";
+}
 type Created = { url: string; ownerEmail: string; temporaryPassword: string; slug: string };
 
 /** "Bisleri Water Pvt Ltd" → "bisleriwater": letters and digits of the name, without the company-kind words. */
@@ -40,13 +48,14 @@ export function NewWorkspaceButton(options: Options) {
   );
 }
 
-function NewWorkspaceDialog({ plans, countries, suffix, onClose }: Options & { onClose: () => void }) {
+function NewWorkspaceDialog({ plans, countries, suffix, dbServers = [], onClose }: Options & { onClose: () => void }) {
   const action = useConsoleAction<Created>();
   const [company, setCompany] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [planKey, setPlanKey] = useState(plans[0]?.key ?? "");
   const [country, setCountry] = useState("IN");
+  const [dbServer, setDbServer] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [created, setCreated] = useState<Created | null>(null);
@@ -94,7 +103,7 @@ function NewWorkspaceDialog({ plans, countries, suffix, onClose }: Options & { o
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          action.run(() => consoleCreateWorkspace({ companyName: company, slug, planKey, ownerName, ownerEmail, country }), {
+          action.run(() => consoleCreateWorkspace({ companyName: company, slug, planKey, ownerName, ownerEmail, country, dbServer }), {
             success: "Workspace created — it is being set up.",
             onDone: (data) => data && setCreated(data),
           });
@@ -153,6 +162,20 @@ function NewWorkspaceDialog({ plans, countries, suffix, onClose }: Options & { o
             </Select>
           </div>
         </div>
+        {dbServers.length > 0 && (
+          <div>
+            <Label htmlFor="nw-db">Database server</Label>
+            <Select id="nw-db" value={dbServer} onChange={(e) => setDbServer(e.target.value)}>
+              <option value="">By its country: {serverForCountry(dbServers, country)}</option>
+              <option value="own">The CRM&apos;s own server</option>
+              {dbServers.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <Label htmlFor="nw-owner">Owner&apos;s name</Label>

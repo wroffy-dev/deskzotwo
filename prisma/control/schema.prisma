@@ -71,6 +71,9 @@ model Tenant {
   dbUrlCipher String?
   /// The database's own login role, for the operator and for dropping it.
   dbRole      String?
+  /// The database server it is on (db_servers.id, src/lib/platform/db-servers.ts); null: the CRM's own. Chosen
+  /// when it is made, by staff or the server's countries. A plain column, no relation: a bundle never carries it.
+  dbServerId  String?
 
   /// The workspace's keys (stored secrets, fingerprints, links, render passes, cookies, sessions),
   /// sealed under the platform key with the tenant id as associated data — see src/lib/tenancy/keys.ts.
@@ -184,6 +187,7 @@ model Tenant {
 
   @@index([tags], type: Gin)
   @@index([partnerId])
+  @@index([dbServerId])
   @@map("tenants")
 }
 
@@ -297,6 +301,9 @@ model DbServer {
   /// SHA-256 of the one-time enrollment token, until it is used; when it stops working.
   enrollTokenHash   String?        @unique
   enrollExpiresAt   DateTime?
+  /// Where new workspaces go (owner, 2 Dec 2026): ISO country codes whose new workspaces are made here, and "*" for
+  /// every country no server names. Empty: only when staff choose it.
+  placeCountries    String[]       @default([])
   createdBy         String?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
@@ -381,8 +388,11 @@ model WarmDatabase {
   createdAt         DateTime  @default(now())
   claimedAt         DateTime?
   claimedByTenantId String?
+  /// The database server it waits on; null: the CRM's own. Each server keeps a pool of its own.
+  dbServerId        String?
 
   @@index([claimedAt])
+  @@index([dbServerId, claimedAt])
   @@map("warm_databases")
 }
 

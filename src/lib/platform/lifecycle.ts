@@ -91,7 +91,7 @@ export async function deprovisionTenant(tenantId: string, actor: string, options
     backup = outcome.filename;
   }
 
-  if (row.dbName && row.dbRole) await dropWorkspaceDatabase(row.dbName, row.dbRole);
+  if (row.dbName && row.dbRole) await dropWorkspaceDatabase(row.dbName, row.dbRole, row.dbServerId);
   const hosts = (await control.tenantDomain.findMany({ where: { tenantId, kind: "CUSTOM" }, select: { host: true } })).map((d) => d.host);
   await control.$transaction(async (tx) => {
     await tx.tenantDomain.deleteMany({ where: { tenantId } });

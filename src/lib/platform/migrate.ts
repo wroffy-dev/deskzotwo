@@ -54,7 +54,8 @@ export function migrateDeploy(databaseUrl: string, schema: Schema = "workspace")
     const notes = await repairKnownFailures(databaseUrl);
     const said = notes.map((n) => (n.outcome === "repaired" ? `Repaired failed migration ${n.migration}\n` : `Left failed migration ${n.migration}: ${n.reason}\n`)).join("");
     return said + (await deploy(databaseUrl, schema));
-  });
+    // On the server its address names — the CRM's own or one of our database servers.
+  }, { url: databaseUrl });
 }
 
 function deploy(databaseUrl: string, schema: Schema): Promise<string> {

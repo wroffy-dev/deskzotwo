@@ -482,7 +482,20 @@ Workspaces' databases can live on a server of ours other than this one (src/lib/
 
 The console shows both sides: what the agent did on the server, and what this app found. **Check again** connects afresh. A token spent or run out: **Send a fresh one** on the same panel. **Switch off** forgets it here (`dbServer.remove`); its Postgres and everything in it stay on that server.
 
-Nothing places a workspace there yet: choosing a server when a workspace is made comes next.
+**Where new workspaces go** (admin console › Servers › the server › Database server › New workspaces made here). A workspace's database is made on:
+
+1. the server staff choose in Workspaces › New workspace, when they choose one (it has to be READY) or "The CRM's own server";
+2. else the READY server that names the workspace's country — every signup, and New workspace left "By its country";
+3. else the READY server with "every country no server names";
+4. else the CRM's own.
+
+A country goes to one server: naming it on a server takes it from another. A server that isn't READY takes nobody new — its countries go to the next in the list. Changing it moves nobody: workspaces already made stay where they are.
+
+The choice is kept on the workspace (`tenants.dbServerId`; Workspace › Operations shows it), and everything done later acts on that server: its migrations (found by the host in its address), its role's limits, closing it, restoring into it. Restoring a bundle as a new workspace, or a whole platform, makes the databases on the CRM's own server. Each server taking workspaces by country keeps a warm pool of its own (`PLATFORM_WARM_POOL` each); the platform worker fills it, so the CRM's own pool is filled first, and an unreachable server only delays its own.
+
+A server can't be switched off while a workspace is on it. Backups need nothing: each workspace's own address names where its database is, so `pg_dump` reads it over the private network; keep Postgres there at the CRM's `PG_MAJOR` (16) or older.
+
+Check: `npm run check:db-placement` (a local scratch Postgres superuser in `DATABASE_URL`, any `PLATFORM_MASTER_KEY`).
 
 When it stays UNREACHABLE:
 
