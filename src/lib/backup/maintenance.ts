@@ -184,10 +184,21 @@ export async function restoreInProgress(now = Date.now()): Promise<boolean> {
   return restoreInProgressFor(await currentTenant(), now);
 }
 
+/**
+ * The lock, in one step: a neighbouring file renamed over it. A move renews its lock while it works, and one written in
+ * place is empty for a moment, which reads as no lock: to a request then, and for good if its worker is killed then.
+ */
+async function writeLock(value: object): Promise<void> {
+  await ensureRestoreDir();
+  const target = await lockPath();
+  const temp = `${target}.${process.pid}.tmp`;
+  await writeFile(temp, JSON.stringify(value), "utf8");
+  await rename(temp, target);
+}
+
 /** `kind` "move": the workspace is held while its database is moved to another server (src/lib/platform/workspace-move.ts). */
 export async function takeLock(id: string, startedAt = new Date(), kind?: "move"): Promise<void> {
-  await ensureRestoreDir();
-  await writeFile(await lockPath(), JSON.stringify({ id, startedAt: startedAt.toISOString(), ...(kind ? { kind } : {}) }), "utf8");
+  await writeLock({ id, startedAt: startedAt.toISOString(), ...(kind ? { kind } : {}) });
 }
 
 /** The lock removed only if it is `id`'s: a move never lifts a restore's. */
@@ -220,8 +231,7 @@ export function heldByMove(tenant: Pick<Tenant, "id" | "isDefault">): boolean {
  * by `releaseLock`, which the next successful restore does — or by hand (docs/runbook.md §4.3).
  */
 export async function holdLock(id: string, reason: string): Promise<void> {
-  await ensureRestoreDir();
-  await writeFile(await lockPath(), JSON.stringify({ id, startedAt: new Date().toISOString(), held: true, reason }), "utf8");
+  await writeLock({ id, startedAt: new Date().toISOString(), held: true, reason });
 }
 
 export async function releaseLock(): Promise<void> {

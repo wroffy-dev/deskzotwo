@@ -192,7 +192,7 @@ export async function ensureWorkspaceDatabase(dbName: string, dbRole: string, pa
         .$queryRaw<{ n: number }[]>`select count(*)::int as n from information_schema.tables where table_schema = 'public'`
         .finally(() => inside.$disconnect());
       if (tables[0].n > 0 && !options.replace) throw new RecoveryRefused(`The database ${dbName} already exists and has ${tables[0].n} tables. Give --replace to drop it and put the copy back in its place.`);
-      if (tables[0].n > 0) await admin.$executeRawUnsafe(`DROP DATABASE "${dbName}" WITH (FORCE)`);
+      if (tables[0].n > 0) await dropDatabase(admin, dbName, dbRole);
       else return { made: false };
     }
     await admin.$executeRawUnsafe(`CREATE DATABASE "${dbName}" OWNER "${dbRole}"`);
@@ -208,11 +208,26 @@ function adminUrlFor(provisioner: string, dbName: string): string {
   return u.toString();
 }
 
+/**
+ * FORCE ends every session in it first, and refuses to start when one isn't the provisioner's to end: while autovacuum
+ * works there, for a provisioner that is no superuser. Then the workspace's own sessions are ended and it is dropped
+ * without: Postgres sends autovacuum away itself, and waits five seconds.
+ */
+async function dropDatabase(admin: PrismaClient, dbName: string, dbRole: string): Promise<void> {
+  try {
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+  } catch (err) {
+    if (!/permission denied to terminate process/.test(String(err))) throw err;
+    await admin.$queryRaw`select pg_terminate_backend(pid) from pg_stat_activity where datname = ${dbName} and usename = ${dbRole}`;
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${dbName}"`);
+  }
+}
+
 /** Drops a workspace's database and its role. Refuses any name it did not make. */
 export async function dropWorkspaceDatabase(dbName: string, dbRole: string, at: DbAt = null): Promise<void> {
   if (!NAME.test(dbName) || !NAME.test(dbRole)) throw new Error(`Refusing to drop "${dbName}" / "${dbRole}": not a workspace database this platform made.`);
   await withProvisioner(at, async (admin) => {
-    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    await dropDatabase(admin, dbName, dbRole);
     await admin.$executeRawUnsafe(`DROP ROLE IF EXISTS "${dbRole}"`);
   });
 }
