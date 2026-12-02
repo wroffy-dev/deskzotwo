@@ -32,6 +32,7 @@ import { compatibilityOf, headerSummary, sizeText } from "@/lib/console-shared/b
 import { db } from "@/lib/db";
 import { CONTROL_SEAL } from "@/lib/offsite/control";
 import type { OffsiteStore } from "@/lib/offsite/store";
+import { appElsewhere } from "@/lib/platform/app-servers";
 import { closeControlDb, controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { refreshEntitlements } from "@/lib/platform/entitlements";
 import { platformKeyFingerprint, sealForTenant } from "@/lib/platform/kek";
@@ -424,6 +425,8 @@ async function otherRestoreRunning(runId: string | null, tenantId: string | null
   // A move of a workspace to another server works from the rows and the database a restore would replace.
   const move = await controlDb().workspaceMove.findFirst({ where: { status: { in: ["WAITING", "RUNNING"] }, ...(tenantId ? { tenantId } : {}) }, select: { id: true } });
   if (move) return tenantId ? "It is being moved to another server: wait for that to finish, or cancel it." : "A workspace is being moved to another server: wait for that to finish, or cancel it.";
+  const elsewhere = await appElsewhere(tenantId);
+  if (elsewhere) return elsewhere;
   const running = await controlDb().restoreRun.findMany({
     where: { status: "RUNNING", ...(runId ? { NOT: { id: runId } } : {}) },
     select: {

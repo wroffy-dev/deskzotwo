@@ -138,7 +138,10 @@ async function main() {
     for (const sql of [
       `DROP TABLE "workspace_moves"`,
       `ALTER TABLE "tenants" DROP COLUMN "movingAt"`,
-      `DELETE FROM "_prisma_migrations" WHERE migration_name = '20261231020000_workspace_moves'`,
+      `DROP INDEX "tenants_appServerId_appPort_key"`,
+      `ALTER TABLE "tenants" DROP COLUMN "appServerId", DROP COLUMN "appPort"`,
+      `ALTER TABLE "db_servers" DROP COLUMN "appEnabled", DROP COLUMN "appSeenAt", DROP COLUMN "appStatus"`,
+      `DELETE FROM "_prisma_migrations" WHERE migration_name IN ('20261231020000_workspace_moves', '20261231030000_app_servers')`,
     ])
       await control.$executeRawUnsafe(sql);
     const upgraded = await runner.migrateEverything().then(
@@ -165,7 +168,7 @@ async function main() {
     const job = await provisioning.runNextJob();
     ok("set up", !!job?.ok, job);
     const id = started.tenantId;
-    const row = () => control.tenant.findUniqueOrThrow({ where: { id }, select: { status: true, dbName: true, dbRole: true, dbUrlCipher: true, dbServerId: true, movingAt: true, schemaVersion: true } });
+    const row = () => control.tenant.findUniqueOrThrow({ where: { id }, select: { status: true, dbName: true, dbRole: true, dbUrlCipher: true, dbServerId: true, appServerId: true, appPort: true, movingAt: true, schemaVersion: true } });
     const addressNow = async () => openForTenant(id, "db-url", (await row()).dbUrlCipher!);
     /** As a request does: the registry's workspace, through `db`. */
     const asIt = async <T>(work: () => Promise<T>) => {
@@ -267,8 +270,11 @@ async function main() {
     ok("cancelled", (await last()).status === "CANCELLED" && (await turn()) === null);
     await openWhere("open as before", null, oldest.dbName);
 
-    section("Moved to India DB");
-    await move.requestMove(id, india, "check");
+    section("Moved to India DB, its code asked to follow");
+    ok("not to a server that can't run code", /can't run workspaces' code/.test(await refusal(() => move.requestMove(id, india, "check", true))));
+    await control.dbServer.update({ where: { id: india }, data: { appEnabled: true, appSeenAt: new Date(), appStatus: { image: "0123456789ab", relay: true, error: null, workspaces: [] } } });
+    ok("the console offers it", (await move.moveView(id)).choices.find((c) => c.id === india)?.app === true);
+    await move.requestMove(id, india, "check", true);
     const before = await count();
     const stale = await registry.tenantById(id);
     let during = { status: "", hold: false, page: false, hosts: false, active: true, staleWrite: "", removeCopy: "" };
@@ -304,6 +310,10 @@ async function main() {
     await held.$disconnect().catch(() => {});
     const done = await last();
     ok("moved", done.status === "DONE", { said, error: done.error, step: done.step });
+    // No storage box here: its code can't follow, and that undoes nothing.
+    ok("its code couldn't follow: said, and the move stands", /code is still on the CRM's own server: /.test(done.error ?? "") && (await row()).appServerId === null, done.error);
+    // As if it had.
+    await control.tenant.update({ where: { id }, data: { appServerId: india, appPort: 3100 } });
     ok("held while it was: the notice, no jobs, its container kept", during.status === "MIGRATING/true" && during.hold && during.page && during.hosts && !during.active, during);
     ok("nothing could write to the old database", during.staleWrite === "refused", during.staleWrite);
     const now = await row();
@@ -388,7 +398,7 @@ async function main() {
     await fanout.releaseLease(id, "zz-nightly", true, null);
     const longUrl = `${await addressNow()}&options=${encodeURIComponent("-c statement_timeout=0")}`;
     const long = directClient(longUrl, { max: 1 });
-    const report = long.$queryRawUnsafe("select 1 as n from pg_sleep(8)").catch((e: unknown) => String(e));
+    const report = long.$queryRawUnsafe("select 1 as n from pg_sleep(40)").catch((e: unknown) => String(e));
     await pause(300);
     await failsAs("a long report still running: it isn't cut off", null, { status: "FAILED", error: /still working in its database/ });
     const ran = await report;
@@ -449,6 +459,7 @@ async function main() {
     await age();
     ok("put back once the server answers", (await move.recoverStaleMoves()) === 1 && (await last()).status === "FAILED");
     await openWhere("open where it was", india, at);
+    ok("its code is still there after every move that was put back", (await row()).appServerId === india && (await row()).appPort === 3100, await row());
 
     section("Held for billing while it is moved back; killed just after the switch");
     await control.tenant.update({ where: { id }, data: { status: "SUSPENDED", suspendedFor: "BILLING", suspendedAt: new Date() } });
@@ -456,6 +467,7 @@ async function main() {
     const code = await kill("switched");
     const switched = await row();
     ok("switched before it was killed", code === 9 && switched.dbServerId === null && switched.movingAt === null && (await last()).status === "DONE" && (await last()).cleanedAt === null, switched);
+    ok("its code isn't left where its database isn't", switched.appServerId === null && switched.appPort === null, switched);
     ok("still held for billing", switched.status === "SUSPENDED");
     ok("the notice is still up", maintenance.restoreInProgressFor({ id, isDefault: false }));
     move.resetSweepForChecks();

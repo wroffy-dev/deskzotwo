@@ -2,6 +2,7 @@
 
 import type { ConsoleResult } from "@/actions/platform/console";
 import { MANAGERS, consoleAudit, consoleRefusal } from "@/lib/platform/console-guard";
+import { appWorkUrl, listAppServers, setAppServer, type AppServerRow } from "@/lib/platform/app-servers";
 import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, setDbServerPlacement, type DbServerRow } from "@/lib/platform/db-servers";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 
@@ -52,6 +53,20 @@ export async function consoleSetDbServerPlacement(id: string, countries: string[
     const set = await setDbServerPlacement(String(id ?? ""), countries);
     await consoleAudit(staff, "dbServer.placement", { id: String(id ?? ""), name: set.name, countries: set.placeCountries, takenFrom: set.movedFrom });
     return { placeCountries: set.placeCountries, movedFrom: set.movedFrom };
+  });
+}
+
+/** The database servers as places workspaces' code may run too, by the database server's id. */
+export async function consoleAppServers(): Promise<ConsoleResult<AppServerRow[]>> {
+  return run(() => listAppServers());
+}
+
+/** Whether workspaces' code may run on this server, and where its agent asks for work. The admin console asks for a fresh code first. Audited. */
+export async function consoleSetAppServer(id: string, on: boolean): Promise<ConsoleResult<{ back: number; url: string }>> {
+  return run(async (staff) => {
+    const set = await setAppServer(String(id ?? ""), on === true);
+    await consoleAudit(staff, on === true ? "dbServer.app.on" : "dbServer.app.off", { id: String(id ?? ""), name: set.name, ...(set.back ? { back: set.back } : {}) });
+    return { back: set.back, url: appWorkUrl() };
   });
 }
 

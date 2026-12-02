@@ -517,7 +517,7 @@ Check: `npm run check:db-servers` (addresses and the enroll address); with `CHEC
 
 ### 7.4 Moving a workspace to another server
 
-Admin console › the workspace › **Operations › Move to another server** (owners and admins, with a fresh authenticator code): its database goes to another READY database server, or to the CRM's own, and back the same way. Its app and its files stay where they are. The platform worker does it (src/lib/platform/workspace-move.ts), one move at a time; it must be running, as a long-lived process (§1).
+Admin console › the workspace › **Operations › Move to another server** (owners and admins, with a fresh authenticator code): its database goes to another READY database server, or to the CRM's own, and back the same way. Its files stay where they are; its code runs on the CRM's own server, unless **Run its code there too** is ticked (§7.5). The platform worker does it (src/lib/platform/workspace-move.ts), one move at a time; it must be running, as a long-lived process (§1).
 
 What happens, with the step shown on the tab:
 
@@ -536,6 +536,33 @@ A release's migrations (`tenants:migrate`) stop a move under way, wait up to fiv
 With PgBouncer (`TENANCY_POOLER_URL`), workspaces on another server are reached directly; only the CRM's own server goes through it.
 
 Check: `npm run check:workspace-move` — two local scratch Postgres servers (`DATABASE_URL`, `MOVE_CHECK_SECOND_URL`, superusers), any `PLATFORM_MASTER_KEY`, `PG_DUMP_PATH` where the client tools aren't on the PATH.
+
+### 7.5 A workspace's code on another server
+
+A workspace whose database is on a database server (§7.3) can have its code there too: a container of its own, beside its database (src/lib/platform/app-servers.ts). Every address, certificate and DNS record stays on the CRM's server. Its Caddy sends the workspace's requests there over the private network while that container is healthy and on the same image as the CRM, and serves it from the main app otherwise: while that server is down, for a few minutes after each deploy, and while it starts. Files stay in the storage box.
+
+**Such a server holds the platform's keys** (the master key and the app's settings, in its containers) and reaches the control plane. Only a server you control.
+
+Before:
+
+- The storage box set up, not a folder on the CRM's server, and no `RECORDINGS_DIR`.
+- Both servers' agents 1.6.0 or later, and the CRM's server about 4 GB free disk (the image is kept there), the other about 5.
+- The private network both ways (VNet peering). In the network security groups: 5432 on the CRM's server from that server's private address, and 3100–3999 on that server from the CRM's server's private address, and from nowhere else. Requests between them are plain HTTP inside the private network.
+
+Then, in the admin console:
+
+1. Servers › that server › Database server › **Workspaces' code here › Switch on** (a fresh authenticator code). Within a few minutes it says **Ready**: the agent has the image and reaches the CRM's Postgres. If not, it says why.
+2. The workspace › Operations: **Run its code on …** when its database is there already, or **Move to another server** with **Run its code there too**. "Serving" beside it once requests go there.
+3. Back: **Bring its code back** there, or **Switch off** on the server, which brings every workspace's back. Moving its database away brings its code back first.
+
+How it works:
+
+- The other server's agent asks `POST /api/platform/app-servers/work` once a minute, signed with the password of its own Postgres login, which only that server's root and the CRM hold: the admin console can't ask. The answer is its workspaces, each with a port, and the settings; never the provisioner's, the ticks' or the internal API's.
+- The CRM server's agent keeps the app's image in `deploy/azure/workspaces/ship/`, served by Caddy under `/api/platform/app-image/` behind a token made from that same password, and runs `deskzo-relay` (deploy/db-relay.mjs): the CRM's Postgres on the private address, for those servers' addresses only. Both go when no server runs workspaces' code.
+- A server not heard from for three minutes serves nobody; its containers keep running.
+- Always on the CRM's server: backups, restores, importing and deleting data (`MAIN_ONLY_PATHS`), the worker and every scheduled job. A restore of a workspace (or of everything) is refused while its code is elsewhere: bring it back first.
+
+Check: `npm run check:app-servers` (a local scratch Postgres superuser in `DATABASE_URL`, any `PLATFORM_MASTER_KEY`).
 
 ## 8. Before the first paying customer
 

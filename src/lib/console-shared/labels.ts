@@ -501,6 +501,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "tenant.purge": "Workspace purged",
   "tenant.move.requested": "Move to another server asked for",
   "tenant.move.cancel": "Move to another server stopped",
+  "tenant.app.away": "Code runs beside its database",
+  "tenant.app.back": "Code back on the CRM's own server",
   "tenant.move.done": "Moved to another server",
   "tenant.move.failed": "Move to another server failed",
   "tenant.move.cancelled": "Move to another server cancelled",
@@ -713,7 +715,7 @@ export const ACTION_LABELS: Record<string, string> = {
  * and `categoryOf` always agree.
  */
 export const AUDIT_CATEGORIES: readonly { key: AuditCategoryKey; label: string; prefixes: readonly string[] }[] = [
-  { key: "lifecycle", label: "Workspace lifecycle", prefixes: ["tenant.suspend", "tenant.resume", "tenant.deprovision", "tenant.purge", "tenant.provision", "tenant.keys", "tenant.domain", "tenant.move"] },
+  { key: "lifecycle", label: "Workspace lifecycle", prefixes: ["tenant.suspend", "tenant.resume", "tenant.deprovision", "tenant.purge", "tenant.provision", "tenant.keys", "tenant.domain", "tenant.move", "tenant.app"] },
   {
     key: "billing",
     label: "Plans and billing",
@@ -932,6 +934,9 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
     case "staff.two-factor.enrolled":
     case "staff.password.set":
       return null;
+    case "tenant.app.away":
+    case "tenant.app.back":
+      return text(d.server) || null;
     case "tenant.move.requested":
     case "tenant.move.done":
     case "tenant.move.failed":

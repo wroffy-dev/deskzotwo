@@ -89,6 +89,8 @@ export const TENANT_SAFE_SELECT = {
   dbName: true,
   dbRole: true,
   dbServerId: true,
+  appServerId: true,
+  appPort: true,
   movingAt: true,
   keyBundleVersion: true,
   schemaVersion: true,

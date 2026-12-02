@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRight, ArrowRightLeft, Trash2 } from "lucide-react";
-import { consoleCancelWorkspaceMove, consoleMoveWorkspace, consoleRemoveOldWorkspaceCopy } from "@/actions/platform/console-workspace-move";
+import { consoleCancelWorkspaceMove, consoleMoveWorkspace, consoleRemoveOldWorkspaceCopy, consoleSetWorkspaceApp } from "@/actions/platform/console-workspace-move";
 import { ActionButton } from "@/components/console/kit/action-button";
 import { ConfirmBody } from "@/components/console/kit/confirm-dialog";
 import { ImpactList } from "@/components/console/kit/impact";
@@ -46,6 +46,7 @@ export function MovePanel({ tenant, view, manage }: { tenant: { id: string; name
         {manage && !open && !view.blocked && view.choices.length > 0 && <MoveButton tenant={tenant} view={view} />}
         {open && <AutoRefresh seconds={5} />}
       </div>
+      {!open && <AppLine tenant={tenant} view={view} manage={manage} />}
       {view.moves.length > 0 && (
         <ul className="divide-y divide-line rounded-lg border border-line">
           {view.moves.map((m) => (
@@ -54,6 +55,72 @@ export function MovePanel({ tenant, view, manage }: { tenant: { id: string; name
         </ul>
       )}
     </div>
+  );
+}
+
+/** Where its code runs (src/lib/platform/app-servers.ts): beside its database, or on the CRM's own server. */
+function AppLine({ tenant, view, manage }: { tenant: { id: string; name: string }; view: MoveView; manage: boolean }) {
+  const { app } = view;
+  if (view.here.id === null) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3 text-sm">
+      <div className="min-w-0 space-y-0.5">
+        <p className="flex flex-wrap items-center gap-1.5 text-text">
+          <span>Its code runs on {app.here ? app.here.name : "the CRM’s own server"}</span>
+          {app.here && <StatusPill tone={app.serving ? "success" : "warning"}>{app.serving ? "Serving" : "Not serving yet"}</StatusPill>}
+        </p>
+        {(app.note ?? app.blocked) && <p className="max-w-xl text-xs break-words text-muted">{app.note ?? app.blocked}</p>}
+      </div>
+      {manage && (app.here || app.can) && <AppButton tenant={tenant} view={view} />}
+    </div>
+  );
+}
+
+function AppButton({ tenant, view }: { tenant: { id: string; name: string }; view: MoveView }) {
+  const { pending, error, run, reset } = useConsoleAction<{ name: string }>();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const away = !view.app.here;
+  const label = away ? `Run its code on ${view.here.name}` : "Bring its code back";
+
+  function dismiss() {
+    if (pending) return;
+    setOpen(false);
+    reset();
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          reset();
+          setCode("");
+          setOpen(true);
+        }}
+      >
+        {label}
+      </Button>
+      <Dialog open={open} onClose={dismiss} title={label}>
+        <ConfirmBody
+          confirmLabel={away ? "Run it there" : "Bring it back"}
+          pending={pending}
+          error={error}
+          confirmDisabled={code.length !== 6}
+          onCancel={dismiss}
+          onConfirm={() => run(() => consoleSetWorkspaceApp(tenant.id, away, code), { success: away ? "Its container is being started there." : "Its code is back on the CRM’s own server.", onDone: () => setOpen(false) })}
+        >
+          <p>
+            {away
+              ? `A container of its own for ${tenant.name} is started on ${view.here.name}, beside its database. Nobody is cut off: the CRM’s server serves it until that one is ready, and whenever it isn’t.`
+              : `${tenant.name} is served by the CRM’s own server again, within a minute. Its database stays on ${view.here.name}.`}
+          </p>
+          <StepUpCodeField value={code} onChange={setCode} disabled={pending} optionalNote="A fresh code — each one works once." />
+        </ConfirmBody>
+      </Dialog>
+    </>
   );
 }
 
@@ -103,6 +170,7 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
   const { pending, error, run, reset } = useConsoleAction<{ id: string; toName: string }>();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState("");
+  const [withApp, setWithApp] = useState(true);
   const [code, setCode] = useState("");
   const chosen = view.choices.find((c) => c.id === target);
 
@@ -136,7 +204,7 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
           confirmDisabled={!chosen || code.length !== 6}
           onCancel={dismiss}
           onConfirm={() =>
-            run(() => consoleMoveWorkspace(tenant.id, target, code), {
+            run(() => consoleMoveWorkspace(tenant.id, target, code, withApp && chosen?.app === true), {
               success: (d) => `${tenant.name} is being moved to ${d.toName}.`,
               onDone: () => setOpen(false),
             })
@@ -153,13 +221,23 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
               ))}
             </Select>
           </div>
+          {chosen && chosen.id !== "own" && (
+            <label className="flex items-start gap-2 text-sm text-text">
+              <input type="checkbox" className="mt-0.5" checked={withApp && chosen.app} disabled={pending || !chosen.app} onChange={(e) => setWithApp(e.target.checked)} />
+              <span>
+                Run its code there too
+                {!chosen.app && <span className="block text-xs text-muted">{`${chosen.name} isn’t ready to run workspaces’ code: its page in the admin console, Database server.`}</span>}
+              </span>
+            </label>
+          )}
           <ImpactList
             items={[
               { label: "Its people", value: "See a moving notice for a few minutes, longer for a large one", tone: "warning" },
               { label: "Its data", value: "Copied, then every table checked on both servers" },
               { label: "If anything goes wrong", value: `It opens again on ${view.here.id === null ? "the CRM’s own server" : view.here.name}` },
               { label: "Old copy", value: "Locked, kept 7 days, then removed" },
-              { label: "Its files and app", value: "Stay where they are" },
+              { label: "Its code", value: withApp && chosen?.app ? `Runs on ${chosen.name} too` : "Runs on the CRM’s own server" },
+              { label: "Its files", value: "Stay where they are" },
             ]}
           />
           <StepUpCodeField value={code} onChange={setCode} disabled={pending} optionalNote="A fresh code — each one works once." />

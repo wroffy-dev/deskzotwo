@@ -7,6 +7,7 @@ import { can } from "@/lib/authz/resolve";
 import { logActivity } from "@/lib/activity";
 import { ArchiveFormatError, PassphraseError, extractArchive, verifyArchiveSignature } from "@/lib/backup/archive";
 import { archiveFingerprints, backupFingerprints, currentKeys, keysFromArchive, sealKeyBundle } from "@/lib/tenancy/keys";
+import { appElsewhere } from "@/lib/platform/app-servers";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import { CONFIRM_PHRASE } from "@/lib/backup/archive-format";
 import { confirmIdentity } from "@/lib/security/confirm-identity";
@@ -71,6 +72,9 @@ export async function POST(request: Request) {
   if (await restoreInProgress()) {
     return NextResponse.json({ error: "A restore is already running." }, { status: 409 });
   }
+  // Its containers on another server can't see the lock a restore holds the workspace with.
+  const elsewhere = await appElsewhere((await currentTenant()).id);
+  if (elsewhere) return NextResponse.json({ error: elsewhere }, { status: 409 });
 
   const body = (await request.json().catch(() => null)) as
     | { id?: string; passphrase?: string; confirm?: string; password?: string; code?: string }

@@ -1,0 +1,230 @@
+/**
+ * check:app-servers — workspaces' code on a database server of ours (src/lib/platform/app-servers.ts).
+ *
+ *   · who may ask what to run there: only that server, signed, its clock right; what it is told, and what never leaves;
+ *   · a workspace's code put there and brought back, its port, what is refused; off brings everything back;
+ *   · what the HTTPS proxy is told: there only while the server was heard from, whole, and its container healthy;
+ *   · a restore refused while its code is there; the relay lets in its own list and nobody else.
+ *
+ * On a scratch control plane in DATABASE_URL's local Postgres, dropped at the end.
+ *
+ *   DATABASE_URL=postgresql://postgres:…@127.0.0.1:5432/postgres PLATFORM_MASTER_KEY=… npx tsx scripts/check-app-servers.ts
+ */
+import "dotenv/config";
+import { execSync } from "node:child_process";
+import net from "node:net";
+import { directClient } from "../src/lib/tenancy/direct-client";
+
+process.env.DESKZO_TENANCY_FALLBACK = "legacy";
+process.env.REFERENCE_DATABASE_URL = "";
+for (const k of ["STORAGE_AZURE_CONNECTION_STRING", "STORAGE_AZURE_CONTAINER_URL", "STORAGE_AZURE_SAS", "STORAGE_DIR", "RECORDINGS_DIR"]) delete process.env[k];
+
+let failures = 0;
+const ok = (label: string, pass: boolean, detail: unknown = "") => {
+  console.log(`${pass ? "  ok  " : " FAIL "} ${label}${!pass && detail !== "" ? ` — ${typeof detail === "string" ? detail : JSON.stringify(detail)}` : ""}`);
+  if (!pass) failures += 1;
+};
+const section = (title: string) => console.log(`\n${title}`);
+const refusal = (work: () => Promise<unknown>) =>
+  work().then(
+    () => "",
+    (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  );
+const CONTROL = "dzchk_app_control";
+const PASSWORD = "Pr0visioner-Password_" + "x".repeat(20);
+
+async function main() {
+  const first = process.env.DATABASE_URL;
+  if (!first || !process.env.PLATFORM_MASTER_KEY) throw new Error("DATABASE_URL (a local Postgres superuser's) and PLATFORM_MASTER_KEY are needed.");
+  if (!["127.0.0.1", "localhost"].includes(new URL(first).hostname)) throw new Error("A local Postgres only: its scratch database is made and dropped.");
+  const at = (name: string) => {
+    const u = new URL(first);
+    u.pathname = `/${name}`;
+    u.search = "";
+    return u.toString();
+  };
+  const admin = directClient(at("postgres"), { max: 1 });
+  let close: (() => Promise<void>) | null = null;
+  try {
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${CONTROL}" WITH (FORCE)`);
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${CONTROL}"`);
+    execSync("npx prisma migrate deploy --config prisma.control.config.ts", { stdio: "pipe", env: { ...process.env, CONTROL_DATABASE_URL: at(CONTROL) }, timeout: 5 * 60_000 });
+    process.env.CONTROL_DATABASE_URL = at(CONTROL);
+    process.env.PLATFORM_PROVISIONER_URL = at("postgres");
+    const { controlDb, closeControlDb } = await import("../src/lib/platform/control-db");
+    close = closeControlDb;
+    const { sealForPlatform, sealForTenant } = await import("../src/lib/platform/kek");
+    const apps = await import("../src/lib/platform/app-servers");
+    const { workspaceHosts, appServersForAgent } = await import("../src/lib/platform/workspace-hosts");
+    const { forgetRegistry } = await import("../src/lib/tenancy/registry");
+    const { setPlatformDomainEntries } = await import("../src/lib/tenancy/domain-state");
+    const control = controlDb();
+    setPlatformDomainEntries([{ domain: "deskzo.example", primary: true, addedAt: new Date(0).toISOString(), addedBy: "check", checkedAt: null, working: true, checkNote: null }]);
+
+    const server = (name: string, host: string, password: string) =>
+      control.dbServer.create({
+        data: { name, host, port: 5432, status: "READY", enrolledAt: new Date(), provisionerCipher: sealForPlatform("db-server", `postgresql://p:${encodeURIComponent(password)}@${host}:5432/postgres`) },
+        select: { id: true },
+      });
+    const us = (await server("US DB", "10.2.0.4", PASSWORD)).id;
+    const uk = (await server("UK DB", "10.3.0.4", PASSWORD + "other")).id;
+    const tenant = async (slug: string, dbServerId: string | null, extra: object = {}) => {
+      const id = `chk-${slug}`;
+      const dbUrlCipher = sealForTenant(id, "db-url", `postgresql://w:w@10.2.0.4:5432/w_${slug}`);
+      await control.tenant.create({ data: { id, slug, name: slug, status: "ACTIVE", dbName: `w_${slug}`, dbRole: `w_${slug}`, dbUrlCipher, keyBundleCipher: "x", dbServerId, ...extra } });
+      return id;
+    };
+    const acme = await tenant("acme", us);
+    const beta = await tenant("beta", us);
+    const own = await tenant("own", null);
+    const held = await tenant("held", us, { status: "SUSPENDED" });
+    const root = await tenant("root", us, { isDefault: true });
+    const row = (id: string) => control.tenant.findUniqueOrThrow({ where: { id }, select: { appServerId: true, appPort: true } });
+    const ask = (over: { host?: string; at?: string; password?: string; body?: string; signed?: string; sign?: string } = {}, now = Date.now()) => {
+      const host = over.host ?? "10.2.0.4";
+      const when = over.at ?? String(Math.floor(now / 1000));
+      const body = over.body ?? JSON.stringify({ status: null });
+      return apps.appWork({ host, at: when, sign: over.sign ?? apps.signWork(over.password ?? PASSWORD, when, host, over.signed ?? body), body }, now);
+    };
+    const IMAGE = "0123456789ab";
+    const status = (over: object = {}) => ({ image: IMAGE, relay: true, error: null, workspaces: [], ...over });
+    const say = (s: object, now = Date.now()) => ask({ body: JSON.stringify({ status: s }) }, now);
+
+    section("Who may ask");
+    const before = Date.now();
+    ok("a server not switched on is told nothing", JSON.stringify(await ask()) === JSON.stringify({ enabled: false, workspaces: [], env: {}, databaseNames: [] }));
+    ok("nor remembered as heard from", (await control.dbServer.findUniqueOrThrow({ where: { id: us } })).appSeenAt === null);
+    ok("not without a storage box", /storage box/.test(await refusal(() => apps.setAppServer(us, true))));
+    process.env.STORAGE_DIR = process.cwd();
+    ok("nor with one on this server's disk", /can't be read from another server/.test(await refusal(() => apps.setAppServer(us, true))));
+    delete process.env.STORAGE_DIR;
+    process.env.STORAGE_AZURE_CONNECTION_STRING = `DefaultEndpointsProtocol=https;AccountName=check;AccountKey=${Buffer.alloc(32, 1).toString("base64")};EndpointSuffix=core.windows.net`;
+    process.env.RECORDINGS_DIR = "/data/rec";
+    ok("nor with recordings on this server's disk", /RECORDINGS_DIR/.test(await refusal(() => apps.setAppServer(us, true))));
+    delete process.env.RECORDINGS_DIR;
+    await control.dbServer.update({ where: { id: us }, data: { status: "UNREACHABLE" } });
+    ok("nor one that isn't READY", /isn't ready/.test(await refusal(() => apps.setAppServer(us, true))));
+    await control.dbServer.update({ where: { id: us }, data: { status: "READY" } });
+    await apps.setAppServer(us, true);
+    for (const [label, over] of [
+      ["a wrong password", { password: "wrong" }],
+      ["another server's password", { password: PASSWORD + "other" }],
+      ["another server's address", { host: "10.3.0.4" }],
+      ["a public address", { host: "4.213.32.104" }],
+      ["a body other than the one signed", { signed: "{}" }],
+      ["no signature", { sign: "" }],
+      ["a clock that isn't a number", { at: "soon" }],
+    ] as const)
+      ok(`${label} is refused`, /Not a server of ours/.test(await refusal(() => ask(over))));
+    ok("one signed ten minutes ago is refused", /clock/.test(await refusal(() => ask({ at: String(Math.floor(before / 1000) - 600) }))));
+    ok("one signed right, not JSON, is refused", /JSON/.test(await refusal(() => ask({ body: "hello" }))));
+
+    section("What it is told");
+    Object.assign(process.env, {
+      PLATFORM_PROVISIONER_URL: "postgresql://p:secret@postgres:5432/postgres",
+      DESKZO_INTERNAL_API_SECRET: "s1",
+      MARKETING_TICK_SECRET: "s2",
+      TLS_ASK_SECRET: "s3",
+      POSTGRES_PASSWORD: "s4",
+      TENANCY_POOLER_URL: "postgresql://p@pooler:6432/x",
+      DESKZO_WORKER: "in-app",
+      ZZ_KEPT: "yes",
+      ZZ_LINES: "a\nb",
+    });
+    const told = await say(status());
+    ok("the settings a container needs", told.enabled && told.env.ZZ_KEPT === "yes" && told.env.PLATFORM_MASTER_KEY === process.env.PLATFORM_MASTER_KEY && told.env.CONTROL_DATABASE_URL === at(CONTROL));
+    const never = ["PLATFORM_PROVISIONER_URL", "DESKZO_INTERNAL_API_SECRET", "MARKETING_TICK_SECRET", "TLS_ASK_SECRET", "POSTGRES_PASSWORD", "TENANCY_POOLER_URL", "DESKZO_WORKER", "PATH", "NODE_OPTIONS", "ZZ_LINES"];
+    ok("and never the provisioner's, the ticks', the internal API's", never.every((k) => !(k in told.env)), never.filter((k) => k in told.env));
+    ok("the names its containers find at the relay", apps.databaseNames({ DATABASE_URL: "postgresql://a@postgres:5432/x", CONTROL_DATABASE_URL: "postgresql://a@db.example.com:5432/x", REFERENCE_DATABASE_URL: "postgresql://a@localhost:5432/x" }).join() === "postgres");
+    ok("nothing to run yet", told.workspaces.length === 0);
+    process.env.PLATFORM_PROVISIONER_URL = at("postgres");
+
+    section("A workspace's code put there");
+    ok("not one whose database is elsewhere", /move it to another server first/.test(await refusal(() => apps.setWorkspaceApp(own, true))));
+    ok("not the first workspace", /stays on the CRM's server/.test(await refusal(() => apps.setWorkspaceApp(root, true))));
+    await say(status({ error: "The CRM's Postgres doesn't answer." }));
+    ok("not while its server has a problem", /doesn't answer/.test(await refusal(() => apps.setWorkspaceApp(acme, true))));
+    await say(status({ image: null }));
+    ok("not before its server has the image", /hasn't got the app's image/.test(await refusal(() => apps.setWorkspaceApp(acme, true))));
+    await say(status({ relay: false }));
+    ok("not before it reaches the CRM's Postgres", /can't reach the CRM's Postgres/.test(await refusal(() => apps.setWorkspaceApp(acme, true))));
+    await say(status());
+    ok("the console offers it", (await apps.readyAppServers()).has(us) && (await apps.workspaceAppView(acme)).can);
+    const both = await Promise.allSettled([apps.setWorkspaceApp(acme, true), apps.setWorkspaceApp(beta, true)]);
+    const [a, b] = [await row(acme), await row(beta)];
+    ok("two at once get a port each", both.every((r) => r.status === "fulfilled") && a.appServerId === us && b.appServerId === us && a.appPort !== b.appPort && [a.appPort, b.appPort].sort().join() === "3100,3101", { both, a, b });
+    ok("not twice", /runs there already/.test(await refusal(() => apps.setWorkspaceApp(acme, true))));
+    await control.tenant.update({ where: { id: held }, data: { appServerId: us, appPort: 3200 } });
+    const work = await say(status());
+    ok("the server is told those, and not one that is suspended", work.workspaces.map((w) => `${w.slug}:${w.port}`).sort().join() === [`acme:${a.appPort}`, `beta:${b.appPort}`].join(), work.workspaces);
+    ok("another server is told nothing of them", !(await ask({ host: "10.3.0.4", password: PASSWORD + "other" })).enabled);
+
+    section("What the HTTPS proxy is told");
+    const remote = async (now = Date.now()) => (await apps.appRoutes(now)).byTenant.get(acme);
+    ok("not ready before its container says it is up", (await remote())?.ready === false && (await remote())?.host === "10.2.0.4");
+    const up = (over: object = {}) => status({ workspaces: [{ id: acme, port: a.appPort, image: IMAGE, healthy: true, state: "running", ...over }] });
+    await say(up());
+    ok("ready, on its image", (await remote())?.ready === true && (await remote())?.image === IMAGE && (await apps.workspaceAppView(acme)).serving, await remote());
+    ok("the other one isn't", (await apps.appRoutes()).byTenant.get(beta)?.ready === false);
+    ok("not once unhealthy", (await say(up({ healthy: false })), (await remote())?.ready === false));
+    ok("not on another port than its own", (await say(up({ port: 3999 })), (await remote())?.ready === false));
+    ok("not while its server has a problem", (await say({ ...up(), error: "x" }), (await remote())?.ready === false));
+    await say(up());
+    ok("not once its server hasn't been heard from for three minutes", (await remote(Date.now() + 4 * 60_000))?.ready === false && (await remote())?.ready === true);
+    forgetRegistry();
+    const hosts = await workspaceHosts();
+    const agent = await appServersForAgent();
+    ok("the CRM server's agent gets it with its addresses", hosts.find((h) => h.id === acme)?.remote?.port === a.appPort && hosts.find((h) => h.id === own)?.remote === null && hosts.find((h) => h.id === acme)?.hosts.includes("acme.deskzo.example") === true, hosts);
+    ok("and the servers, each with its own token", agent.appServers.length === 1 && agent.appServers[0]!.host === "10.2.0.4" && agent.appServers[0]!.token === apps.imageTokenOf(PASSWORD) && agent.mainOnly.includes("/api/backups/*"), agent);
+    // As the agent makes them (src/agent/agent.py `app_mac`), checked there against the same two.
+    ok("signed the way the agent signs", apps.imageTokenOf("check") === "bkzGxl-d0LeF8MyacTKHB77_FncYUJfdaoHAksShUQ0" && apps.signWork("check", "1764600000", "10.2.0.4", '{"status": null}') === "KRpG04ncdK9h7JcuL2OMhp2yUeKK97QE3D50_ljnes8");
+
+    section("Restores, and back");
+    ok("a restore of it is refused", /code runs on another server/.test((await apps.appElsewhere(acme)) ?? ""));
+    ok("and one of everything", /code runs on another server/.test((await apps.appElsewhere(null)) ?? ""));
+    ok("not of one that is here", (await apps.appElsewhere(own)) === null);
+    await apps.setWorkspaceApp(acme, false);
+    ok("brought back", (await row(acme)).appServerId === null && (await remote()) === undefined && (await apps.appElsewhere(acme)) === null);
+    ok("not twice", /already/.test(await refusal(() => apps.setWorkspaceApp(acme, false))));
+    await apps.setWorkspaceApp(acme, true);
+    ok("its port is given again", (await row(acme)).appPort === a.appPort);
+    const off = await apps.setAppServer(us, false);
+    ok("switched off: everything is back", off.back === 3 && (await row(acme)).appServerId === null && (await row(beta)).appPort === null && (await apps.appRoutes()).servers.length === 0, off);
+    ok("and its agent is told to stop", !(await say(up())).enabled);
+    ok("nothing is ready there", !(await apps.readyAppServers()).has(us) && /isn't set to run/.test((await apps.workspaceAppView(acme)).blocked ?? ""));
+    ok("a database server nobody asked about is as it was", (await control.dbServer.findUniqueOrThrow({ where: { id: uk } })).appEnabled === false);
+
+    section("The relay");
+    const relayFile = "../deploy/db-relay.mjs";
+    const { relay } = (await import(relayFile)) as { relay(o: { allow: string[]; target: { host: string; port: number }; log?: (s: string) => void }): net.Server };
+    const echo = net.createServer((s) => s.pipe(s)).listen(0, "127.0.0.1");
+    await new Promise((r) => echo.once("listening", r));
+    const target = { host: "127.0.0.1", port: (echo.address() as net.AddressInfo).port };
+    const through = async (allow: string[]) => {
+      const r = relay({ allow, target, log: () => {} }).listen(0, "127.0.0.1");
+      await new Promise((x) => r.once("listening", x));
+      const said = await new Promise<string>((done) => {
+        const c = net.connect((r.address() as net.AddressInfo).port, "127.0.0.1", () => c.write("hello"));
+        c.on("data", (d) => (done(String(d)), c.destroy()));
+        c.on("close", () => done(""));
+        c.on("error", () => done(""));
+      });
+      r.close();
+      return said;
+    };
+    ok("passes an address on its list to Postgres", (await through(["127.0.0.1"])) === "hello");
+    ok("drops any other", (await through(["10.9.9.9"])) === "");
+    echo.close();
+  } finally {
+    if (close) await close().catch(() => {});
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${CONTROL}" WITH (FORCE)`).catch(() => {});
+    await admin.$disconnect();
+  }
+  console.log(failures ? `\n${failures} failed` : "\nAll passed");
+  process.exit(failures ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

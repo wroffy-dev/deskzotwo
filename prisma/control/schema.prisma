@@ -74,6 +74,10 @@ model Tenant {
   /// The database server it is on (db_servers.id, src/lib/platform/db-servers.ts); null: the CRM's own. Chosen
   /// when it is made, by staff or the server's countries. A plain column, no relation: a bundle never carries it.
   dbServerId  String?
+  /// The database server its code runs on too, beside its database (src/lib/platform/app-servers.ts), and its
+  /// container's port there; null: the CRM's own server. Never a server its database isn't on.
+  appServerId String?
+  appPort     Int?
 
   /// The workspace's keys (stored secrets, fingerprints, links, render passes, cookies, sessions),
   /// sealed under the platform key with the tenant id as associated data — see src/lib/tenancy/keys.ts.
@@ -192,6 +196,7 @@ model Tenant {
   @@index([tags], type: Gin)
   @@index([partnerId])
   @@index([dbServerId])
+  @@unique([appServerId, appPort])
   @@map("tenants")
 }
 
@@ -295,6 +300,8 @@ model WorkspaceMove {
   cancelRequestedAt DateTime?
   /// A staff member's id, or "release": a release's migrations stopped it.
   cancelledBy       String?
+  /// Its code is to run on the new server too.
+  withApp           Boolean   @default(false)
   oldDbName         String
   oldDbRole         String
   newDbName         String?
@@ -356,6 +363,11 @@ model DbServer {
   /// Where new workspaces go (owner, 2 Dec 2026): ISO country codes whose new workspaces are made here, and "*" for
   /// every country no server names. Empty: only when staff choose it.
   placeCountries    String[]       @default([])
+  /// Workspaces' code may run here too (src/lib/platform/app-servers.ts): switched on by staff, when its agent last
+  /// asked for work, and what it said then.
+  appEnabled        Boolean        @default(false)
+  appSeenAt         DateTime?
+  appStatus         Json?
   createdBy         String?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt

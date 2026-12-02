@@ -20,7 +20,13 @@ export function onlyWorkspaceId(): string | null {
   return id ? id : null;
 }
 
-export type WorkspaceHostsRow = { id: string; slug: string; hosts: string[] };
+export type WorkspaceHostsRow = {
+  id: string;
+  slug: string;
+  hosts: string[];
+  /** Its code is on another server (src/lib/platform/app-servers.ts): where, and whether it is up there, on which image. */
+  remote: { host: string; port: number; image: string | null; ready: boolean } | null;
+};
 
 const HOST = /^[a-z0-9.-]{1,253}$/;
 
@@ -28,6 +34,8 @@ const HOST = /^[a-z0-9.-]{1,253}$/;
 export async function workspaceHosts(): Promise<WorkspaceHostsRow[]> {
   const domains = platformDomains();
   const rows: WorkspaceHostsRow[] = [];
+  const { appRoutes } = await import("@/lib/platform/app-servers");
+  const { byTenant } = await appRoutes();
   const seen = new Set<string>();
   // One being moved to another server stays listed: its container is kept, showing the notice, until it is back.
   for (const t of [...(await activeTenants()), ...(await movingTenants())]) {
@@ -38,7 +46,13 @@ export async function workspaceHosts(): Promise<WorkspaceHostsRow[]> {
     for (const d of domains) hosts.add(`${t.slug}.${d}`);
     for (const h of t.hosts) hosts.add(h);
     const clean = [...hosts].map((h) => h.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")).filter((h) => HOST.test(h) && h.includes("."));
-    rows.push({ id: t.id, slug: t.slug, hosts: [...new Set(clean)] });
+    rows.push({ id: t.id, slug: t.slug, hosts: [...new Set(clean)], remote: byTenant.get(t.id) ?? null });
   }
   return rows;
+}
+
+/** The servers that run workspaces' code, for the agent: who may download the image and reach the relay; and what always stays here. */
+export async function appServersForAgent(): Promise<{ appServers: { host: string; token: string }[]; mainOnly: readonly string[] }> {
+  const { MAIN_ONLY_PATHS, appRoutes } = await import("@/lib/platform/app-servers");
+  return { appServers: (await appRoutes()).servers, mainOnly: MAIN_ONLY_PATHS };
 }

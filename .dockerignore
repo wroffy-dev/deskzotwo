@@ -16,6 +16,9 @@ platform-outbox
 geoip
 prisma/reference/geonames
 
+# Written on the server by its agent: routes with tokens in them, and the app's own image for other servers
+deploy/azure/workspaces
+
 # Version control, editors and local tooling
 .git
 .gitignore

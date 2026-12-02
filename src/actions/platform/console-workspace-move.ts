@@ -6,6 +6,7 @@ import { DbServerRefused } from "@/lib/platform/db-servers";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 import { confirmStaffCode } from "@/lib/platform/step-up";
+import { setWorkspaceApp } from "@/lib/platform/app-servers";
 import { dropOldCopyNow, requestCancel, requestMove } from "@/lib/platform/workspace-move";
 
 /**
@@ -43,15 +44,27 @@ const GONE = "That workspace no longer exists.";
 const MOVE_GONE = "That move no longer exists.";
 
 /** `target`: a database server's id, or "own" for the CRM's own server. */
-export async function consoleMoveWorkspace(tenantId: string, target: string, code?: string): Promise<ConsoleResult<{ id: string; toName: string }>> {
+export async function consoleMoveWorkspace(tenantId: string, target: string, code?: string, withApp?: boolean): Promise<ConsoleResult<{ id: string; toName: string }>> {
   return run(async (staff) => {
     const id = idOf(tenantId, GONE);
     const to = idOf(target, "Choose the server to move it to.");
     await confirmStaffCode(staff, code);
-    const move = await requestMove(id, to === "own" ? null : to, staff.id);
-    await consoleAudit(staff, "tenant.move.requested", { moveId: move.id, from: move.fromName, to: move.toName }, id);
+    const move = await requestMove(id, to === "own" ? null : to, staff.id, withApp === true);
+    await consoleAudit(staff, "tenant.move.requested", { moveId: move.id, from: move.fromName, to: move.toName, ...(withApp === true ? { withApp: true } : {}) }, id);
     revalidateConsole();
     return { id: move.id, toName: move.toName };
+  });
+}
+
+/** Its code beside its database (`on`), or back on the CRM's own server. */
+export async function consoleSetWorkspaceApp(tenantId: string, on: boolean, code?: string): Promise<ConsoleResult<{ name: string }>> {
+  return run(async (staff) => {
+    const id = idOf(tenantId, GONE);
+    await confirmStaffCode(staff, code);
+    const done = await setWorkspaceApp(id, on === true);
+    await consoleAudit(staff, on === true ? "tenant.app.away" : "tenant.app.back", { server: done.name }, id);
+    revalidateConsole();
+    return done;
   });
 }
 

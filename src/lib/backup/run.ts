@@ -136,6 +136,8 @@ export async function runBackup(options?: {
   keepUntil?: Date;
 }): Promise<BackupOutcome> {
   const kind: BackupKind = options?.kind ?? "FULL";
+  // A workspace's container on another server (src/lib/platform/app-servers.ts): its disk isn't where backups are kept.
+  if (process.env.DESKZO_APP_SERVER) return { ok: false, id: null, error: "Backups are taken on the CRM's own server. Try again from Settings › Backups." };
   // The workspace's own database, into the workspace's own folder, marked with its own keys.
   const [tenant, keys] = await Promise.all([currentTenant(), currentKeys()]);
   const connection = parseDatabaseUrl(tenant.dbUrl);

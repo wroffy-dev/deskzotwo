@@ -9,6 +9,7 @@ import { parseDatabaseUrl } from "@/lib/backup/policy";
 import { runRestore } from "@/lib/backup/restore-tool";
 import { dumpStream, resolveDumpTool } from "@/lib/backup/run";
 import { freeSpace } from "@/lib/bundle/jobs";
+import { readyAppServers, setWorkspaceApp, workspaceAppView, type WorkspaceAppView } from "@/lib/platform/app-servers";
 import { controlDb } from "@/lib/platform/control-db";
 import { dbServerChoices, dbServerNames, readyDbServer } from "@/lib/platform/db-servers";
 import { takeLease } from "@/lib/platform/fanout";
@@ -33,7 +34,8 @@ import { runAsTenant } from "@/lib/tenancy/resolve";
 /**
  * Moving a workspace's database to another server (owner, 2 Dec 2026): the CRM's own, or one of our database servers
  * (src/lib/platform/db-servers.ts), either way and back. Asked for in the console (Workspace › Operations); carried out
- * by the platform worker (scripts/platform-worker.ts), one at a time. Its app and its files stay where they are.
+ * by the platform worker (scripts/platform-worker.ts), one at a time. Its files stay where they are; its code runs on the
+ * CRM's own server, unless the move takes it along (src/lib/platform/app-servers.ts).
  *
  *   1. hold     The workspace is held: its restore lock is taken (the maintenance page, in every process at once) and
  *               `tenants.movingAt` is set (no scheduled job starts for it, and the registry serves it as held). Then a
@@ -105,7 +107,10 @@ export type MoveView = {
   /** Where it is now; null: the CRM's own. */
   here: { id: string | null; name: string };
   /** Where it can go: every READY server, and the CRM's own, but the one it is on. `id` is "own" for the CRM's own. */
-  choices: { id: string; name: string }[];
+  /** `app`: it can run its code too. */
+  choices: { id: string; name: string; app: boolean }[];
+  /** Where its code runs (src/lib/platform/app-servers.ts). */
+  app: WorkspaceAppView;
   /** Why it can't be moved now, if so. */
   blocked: string | null;
   /** The newest first. */
@@ -162,18 +167,21 @@ const BLOCK_SELECT = { id: true, slug: true, status: true, isDefault: true, dbNa
 /** What the Operations tab shows: where the workspace is, where it can go, and its moves. */
 export async function moveView(tenantId: string): Promise<MoveView> {
   const control = controlDb();
-  const [tenant, names, servers, moves] = await Promise.all([
+  const [tenant, names, servers, apps, app, moves] = await Promise.all([
     control.tenant.findUnique({ where: { id: tenantId }, select: BLOCK_SELECT }),
     dbServerNames(),
     dbServerChoices(),
+    readyAppServers(),
+    workspaceAppView(tenantId),
     control.workspaceMove.findMany({ where: { tenantId }, orderBy: { createdAt: "desc" }, take: 5, select: MOVE_SELECT }),
   ]);
   if (!tenant) throw new MoveRefused("That workspace no longer exists.");
   const here = tenant.dbServerId;
-  const choices = [...(here === null ? [] : [{ id: "own", name: OWN_NAME }]), ...servers.filter((s) => s.id !== here).map((s) => ({ id: s.id, name: s.name }))];
+  const choices = [...(here === null ? [] : [{ id: "own", name: OWN_NAME, app: false }]), ...servers.filter((s) => s.id !== here).map((s) => ({ id: s.id, name: s.name, app: apps.has(s.id) }))];
   return {
     here: { id: here, name: nameOf(names, here) },
     choices,
+    app,
     blocked: await blockedBy(tenant),
     moves: moves.map((m) => ({
       id: m.id,
@@ -193,8 +201,11 @@ export async function moveView(tenantId: string): Promise<MoveView> {
   };
 }
 
-/** Asks for a move. `target`: a database server's id, or null for the CRM's own. The worker starts it within seconds. */
-export async function requestMove(tenantId: string, target: string | null, by: string): Promise<{ id: string; fromName: string; toName: string }> {
+/**
+ * Asks for a move. `target`: a database server's id, or null for the CRM's own. `withApp`: its code is to run there too.
+ * The worker starts it within seconds.
+ */
+export async function requestMove(tenantId: string, target: string | null, by: string, withApp = false): Promise<{ id: string; fromName: string; toName: string }> {
   const control = controlDb();
   const tenant = await control.tenant.findUnique({ where: { id: tenantId }, select: BLOCK_SELECT });
   if (!tenant) throw new MoveRefused("That workspace no longer exists.");
@@ -202,6 +213,7 @@ export async function requestMove(tenantId: string, target: string | null, by: s
   if (blocked) throw new MoveRefused(blocked);
   if (tenant.dbServerId === target) throw new MoveRefused("It is on that server already.");
   if (target !== null) await readyDbServer(target);
+  if (withApp && (target === null || !(await readyAppServers()).has(target))) throw new MoveRefused("That server can't run workspaces' code now: look at its page in the admin console, or move the database alone.");
   if (await openMove(tenantId)) throw new MoveRefused("A move of this workspace is already waiting or under way.");
   await checkServers(tenant.dbServerId, target);
   const names = await dbServerNames();
@@ -209,7 +221,7 @@ export async function requestMove(tenantId: string, target: string | null, by: s
   const toName = nameOf(names, target);
   try {
     const row = await control.workspaceMove.create({
-      data: { tenantId, fromServerId: tenant.dbServerId, toServerId: target, fromName, toName, oldDbName: tenant.dbName!, oldDbRole: tenant.dbRole!, createdBy: by },
+      data: { tenantId, fromServerId: tenant.dbServerId, toServerId: target, fromName, toName, withApp, oldDbName: tenant.dbName!, oldDbRole: tenant.dbRole!, createdBy: by },
       select: { id: true },
     });
     return { id: row.id, fromName, toName };
@@ -482,7 +494,7 @@ async function runMove(claimed: Claimed): Promise<string> {
       // Its status is left as it is: one held for billing while it moved stays held.
       const switched = await tx.tenant.updateMany({
         where: { id: tenant.id, dbName: tenant.dbName, dbServerId: move.fromServerId, movingAt: { not: null }, status: { not: "DEPROVISIONED" } },
-        data: { dbName: made.dbName, dbRole: made.dbRole, dbUrlCipher: sealForTenant(tenant.id, "db-url", made.url), dbServerId: move.toServerId, schemaVersion: latest ?? schemaBefore, movingAt: null },
+        data: { dbName: made.dbName, dbRole: made.dbRole, dbUrlCipher: sealForTenant(tenant.id, "db-url", made.url), dbServerId: move.toServerId, appServerId: null, appPort: null, schemaVersion: latest ?? schemaBefore, movingAt: null },
       });
       if (!switched.count) throw new CalledOff("Its record changed while it was being moved.");
       await tx.platformAuditLog.create({
@@ -495,6 +507,13 @@ async function runMove(claimed: Claimed): Promise<string> {
     // Every process has forgotten the old address before anybody is let in.
     await wait(MOVE_TIMING.graceMs);
     await cleanUp({ id: move.id, tenantId: tenant.id, status: "DONE", oldDbRole: tenant.dbRole!, fromServerId: move.fromServerId });
+    // Its code after it: never a reason to undo the move. The main app serves it until its container there is up.
+    if (move.withApp) {
+      await setWorkspaceApp(tenant.id, true).catch(async (err) => {
+        console.error(`[move] ${label}: its code stayed on the CRM's own server`, err);
+        await control.workspaceMove.updateMany({ where: { id: move.id }, data: { error: `Its data moved; its code is still on the CRM's own server: ${describe(err)}`.slice(0, 1000) } });
+      });
+    }
     return `${label}: moved, ${counted.tables} tables, ${counted.rows} rows`;
   } catch (err) {
     await held.stop();
