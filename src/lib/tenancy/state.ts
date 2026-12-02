@@ -15,8 +15,12 @@ export type Tenant = {
   slug: string;
   name: string;
   status: "PROVISIONING" | "ACTIVE" | "SUSPENDED" | "MIGRATING" | "DEPROVISIONED";
+  /** Held (as MIGRATING) because its database is being moved to another server (src/lib/platform/workspace-move.ts). */
+  moving?: boolean;
   /** The database. Never shown, never logged. */
   dbUrl: string;
+  /** The database server it is on (db_servers.id). Null or absent: the CRM's own. */
+  dbServerId?: string | null;
   /** The address links in emails and documents are built on, e.g. "acme.example.com". */
   primaryHost: string;
   /**

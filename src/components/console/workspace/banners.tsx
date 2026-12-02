@@ -10,6 +10,7 @@ import { gatewayLabel, schemaLabel } from "@/lib/console-shared/labels";
 import type { Caps } from "@/lib/console-shared/roles";
 import { consoleClock } from "@/lib/platform/console-clock";
 import type { WorkspaceHeader } from "@/lib/platform/workspace-data";
+import type { MoveRow } from "@/lib/platform/workspace-move";
 import type { Clock } from "@/lib/time/zone";
 import { TabLink } from "./header-actions";
 
@@ -39,7 +40,7 @@ function inDays(at: Date, asOf: Date, clock: Clock): string {
 
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() ?? text;
 
-export async function WorkspaceBanners({ header, caps, setup = null }: { header: WorkspaceHeader; caps: Caps; setup?: SetupJob | null }) {
+export async function WorkspaceBanners({ header, caps, setup = null, move = null }: { header: WorkspaceHeader; caps: Caps; setup?: SetupJob | null; move?: MoveRow | null }) {
   const clock = await consoleClock();
   const { tenant, standing, asOf } = header;
   const slug = encodeURIComponent(tenant.slug);
@@ -107,6 +108,15 @@ export async function WorkspaceBanners({ header, caps, setup = null }: { header:
           Its standing: <StandingPill kind={standing.kind} at={header.standingAt} asOf={asOf} />
         </span>{" "}
         It opens again by itself once it pays — at the next platform tick, or when billing rules are applied.
+      </Banner>,
+    );
+  }
+
+  if (move && (move.status === "WAITING" || move.status === "RUNNING")) {
+    add(
+      "moving",
+      <Banner tone="info" title={move.status === "WAITING" ? `Waiting to be moved to ${move.toName}` : `Being moved to ${move.toName}`} icon={<LoaderCircle className="h-4 w-4 animate-spin" />} action={toTab("operations", "See the move")}>
+        {move.status === "WAITING" ? "It is open until the move starts." : `${move.cancelRequested ? "Stopping, and putting it back" : move.step}. Its people see a notice until it is done.`}
       </Banner>,
     );
   }

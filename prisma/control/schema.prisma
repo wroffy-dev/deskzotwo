@@ -185,6 +185,10 @@ model Tenant {
   aiCreditPacks  AiCreditPack[]
   aiUsage        AiUsage[]
 
+  /// Set while its database is being moved to another server (src/lib/platform/workspace-move.ts): it is held until
+  /// that ends. Never set otherwise.
+  movingAt DateTime?
+
   @@index([tags], type: Gin)
   @@index([partnerId])
   @@index([dbServerId])
@@ -268,6 +272,54 @@ model PlatformAuditLog {
   @@index([action, at])
   @@index([actor, at])
   @@map("platform_audit_log")
+}
+
+/// A workspace's database moved to another server (src/lib/platform/workspace-move.ts): asked for in the console,
+/// carried out by the platform worker. Names and ids as they were, with no relation, so the history stays readable.
+model WorkspaceMove {
+  id                String    @id @default(cuid())
+  tenantId          String
+  /// Database servers (db_servers.id); null: the CRM's own.
+  fromServerId      String?
+  toServerId        String?
+  fromName          String
+  toName            String
+  /// WAITING, RUNNING, DONE, FAILED or CANCELLED (a CHECK in the migration); one WAITING or RUNNING per workspace, and
+  /// one RUNNING at a time (partial unique indexes).
+  status            String    @default("WAITING")
+  /// What it is doing, in a line.
+  step              String    @default("Waiting to start")
+  /// The worker that has it, while RUNNING, and when that was last heard from.
+  token             String?
+  heartbeatAt       DateTime?
+  cancelRequestedAt DateTime?
+  /// A staff member's id, or "release": a release's migrations stopped it.
+  cancelledBy       String?
+  oldDbName         String
+  oldDbRole         String
+  newDbName         String?
+  newDbRole         String?
+  sizeBytes         BigInt?
+  /// What was compared on both servers.
+  tables            Int?
+  rows              BigInt?
+  error             String?
+  createdBy         String
+  createdAt         DateTime  @default(now())
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  /// The hold lifted and what it left behind cleared, after it ended.
+  cleanedAt         DateTime?
+  /// The database to drop: the old copy of one that was DONE, the half-made one of one that wasn't — and when.
+  dropDbName        String?
+  dropDbRole        String?
+  dropServerId      String?
+  dropAfter         DateTime?
+  droppedAt         DateTime?
+
+  @@index([tenantId, createdAt])
+  @@index([status])
+  @@map("workspace_moves")
 }
 
 enum DbServerStatus {

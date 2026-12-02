@@ -131,9 +131,15 @@ function workspaceUrl(provisioner: string, dbName: string, dbRole: string, passw
   return u.toString();
 }
 
-/** A new workspace database and its role, on the server `at` names (the CRM's own when left out). */
-export async function createWorkspaceDatabase(at: DbAt = null): Promise<WorkspaceDatabase> {
-  const name = `w_${randomBytes(6).toString("hex")}`;
+/** A name for a workspace database and its role that no other has. */
+export function newWorkspaceDatabaseName(): string {
+  return `w_${randomBytes(6).toString("hex")}`;
+}
+
+/** A new workspace database and its role, on the server `at` names (the CRM's own when left out). `name`: one written down beforehand. */
+export async function createWorkspaceDatabase(at: DbAt = null, options: { name?: string } = {}): Promise<WorkspaceDatabase> {
+  const name = options.name ?? newWorkspaceDatabaseName();
+  if (!NAME.test(name)) throw new Error(`Refusing to make "${name}": not a workspace database name.`);
   // URL-safe and quote-free, so it goes into both the SQL literal and the address untouched.
   const password = randomBytes(24).toString("base64url");
   const provisioner = await provisionerUrlAt(at);
@@ -214,4 +220,69 @@ export async function dropWorkspaceDatabase(dbName: string, dbRole: string, at: 
 /** Whether a workspace database exists on the server — for checks and the console. */
 export async function workspaceDatabaseExists(dbName: string, at: DbAt = null): Promise<boolean> {
   return withProvisioner(at, async (admin) => (await admin.$queryRaw<unknown[]>`select 1 from pg_database where datname = ${dbName}`).length > 0);
+}
+
+// ─── A move to another server (src/lib/platform/workspace-move.ts) ───────────────────────────────
+
+/** The major version of the Postgres there: 16, 18. */
+export async function serverMajorVersion(at: DbAt = null): Promise<number> {
+  return withProvisioner(at, async (admin) => {
+    const rows = await admin.$queryRawUnsafe<{ n: number }[]>("select (current_setting('server_version_num')::int / 10000)::int as n");
+    return Number(rows[0]!.n);
+  });
+}
+
+/** How many of a workspace's sessions are in the middle of something: a query, or an open transaction. */
+export async function sessionsAtWork(dbName: string, dbRole: string, at: DbAt = null): Promise<number> {
+  return withProvisioner(at, async (admin) => {
+    // Seeing what a role's sessions do, and ending them, needs its privileges; making the role granted them.
+    await admin.$executeRawUnsafe(`GRANT "${dbRole}" TO CURRENT_USER`).catch(() => {});
+    const rows = await admin.$queryRaw<{ n: number }[]>`
+      select count(*)::int as n from pg_stat_activity where datname = ${dbName} and usename = ${dbRole} and state is distinct from 'idle'`;
+    return rows[0]!.n;
+  });
+}
+
+/**
+ * Nothing can write to a workspace's database any more, in a session open now or a new one: its role's password is
+ * changed, its sessions ended — and none left is checked — and what connects with the new password reads only.
+ */
+export async function fenceWorkspaceDatabase(dbName: string, dbRole: string, password: string, at: DbAt = null): Promise<void> {
+  if (!NAME.test(dbName) || !NAME.test(dbRole)) throw new Error(`Refusing to lock "${dbName}" / "${dbRole}": not a workspace database this platform made.`);
+  if (!/^[A-Za-z0-9_-]{20,128}$/.test(password)) throw new Error("Not a password the platform makes.");
+  await withProvisioner(at, async (admin) => {
+    await admin.$executeRawUnsafe(`GRANT "${dbRole}" TO CURRENT_USER`).catch(() => {});
+    await admin.$executeRawUnsafe(`ALTER ROLE "${dbRole}" LOGIN PASSWORD '${password}'`);
+    await admin.$executeRawUnsafe(`ALTER ROLE "${dbRole}" SET default_transaction_read_only = on`);
+    for (let i = 0; i < 40; i++) {
+      await admin.$queryRaw`select pg_terminate_backend(pid) from pg_stat_activity where usename = ${dbRole}`;
+      const left = await admin.$queryRaw<{ n: number }[]>`select count(*)::int as n from pg_stat_activity where usename = ${dbRole}`;
+      if (left[0]!.n === 0) return;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error("Sessions in its database could not be ended.");
+  });
+}
+
+/** The above undone: its password as its address has it, writing again, its limits. Safe to run when it wasn't fenced. */
+export async function unfenceWorkspaceDatabase(dbRole: string, password: string, at: DbAt = null): Promise<void> {
+  if (!NAME.test(dbRole)) throw new Error(`Refusing to change "${dbRole}": not a workspace role this platform made.`);
+  const quoted = password.replace(/'/g, "''");
+  await withProvisioner(at, async (admin) => {
+    await admin.$executeRawUnsafe(`GRANT "${dbRole}" TO CURRENT_USER`).catch(() => {});
+    await admin.$executeRawUnsafe(`ALTER ROLE "${dbRole}" LOGIN PASSWORD '${quoted}'`);
+    await admin.$executeRawUnsafe(`ALTER ROLE "${dbRole}" RESET default_transaction_read_only`);
+    await applyLimits(admin, dbRole);
+    // A session that connected while it was locked reads only: it goes, so the next one writes.
+    await admin.$queryRaw`select pg_terminate_backend(pid) from pg_stat_activity where usename = ${dbRole}`;
+  });
+}
+
+/** An old copy's role can't sign in at all. */
+export async function retireWorkspaceRole(dbRole: string, at: DbAt = null): Promise<void> {
+  if (!NAME.test(dbRole)) throw new Error(`Refusing to change "${dbRole}": not a workspace role this platform made.`);
+  await withProvisioner(at, async (admin) => {
+    await admin.$executeRawUnsafe(`ALTER ROLE "${dbRole}" NOLOGIN`);
+    await admin.$queryRaw`select pg_terminate_backend(pid) from pg_stat_activity where usename = ${dbRole}`;
+  });
 }

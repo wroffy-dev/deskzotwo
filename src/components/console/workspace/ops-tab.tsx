@@ -15,6 +15,7 @@ import type { Caps } from "@/lib/console-shared/roles";
 import type { TenantStatusKey } from "@/lib/console-shared/types";
 import type { OpsPanel } from "@/lib/platform/workspace-data";
 import { DomainsPanel } from "./domains-panel";
+import { MovePanel } from "./move-panel";
 import { OutputPaneButton, ProbeDatabase, ReapplyLimitsButton } from "./ops-actions";
 
 /**
@@ -56,7 +57,7 @@ function SeeAll({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-export function OpsTab({ ops, tenant, caps }: { ops: OpsPanel; tenant: { id: string; slug: string; status?: TenantStatusKey }; caps: Caps }) {
+export function OpsTab({ ops, tenant, caps }: { ops: OpsPanel; tenant: { id: string; slug: string; name: string; status?: TenantStatusKey }; caps: Caps }) {
   const closed = tenant.status === "DEPROVISIONED";
   const manage = caps.manage && !closed;
   const slugParam = encodeURIComponent(tenant.slug);
@@ -96,6 +97,11 @@ export function OpsTab({ ops, tenant, caps }: { ops: OpsPanel; tenant: { id: str
             {manage && hasDatabase && (
               <div className="border-t border-line pt-4">
                 <ProbeDatabase tenantId={tenant.id} />
+              </div>
+            )}
+            {!closed && (hasDatabase || ops.move.moves.length > 0) && (
+              <div className="border-t border-line pt-4">
+                <MovePanel tenant={tenant} view={ops.move} manage={manage} />
               </div>
             )}
           </div>

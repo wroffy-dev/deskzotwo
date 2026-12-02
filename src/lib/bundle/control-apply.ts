@@ -63,6 +63,7 @@ export const TENANT_SERVER_COLUMNS = new Set([
   "dbUrlCipher",
   "dbRole",
   "dbServerId",
+  "movingAt",
   "keyBundleCipher",
   "keyBundleVersion",
   "schemaVersion",

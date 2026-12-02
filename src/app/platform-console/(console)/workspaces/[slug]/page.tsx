@@ -160,7 +160,7 @@ export default async function ConsoleWorkspacePage({ params, searchParams }: Pag
       />
 
       <div className="space-y-6">
-        <WorkspaceBanners header={header} caps={caps} setup={ops.jobs[0] ?? null} />
+        <WorkspaceBanners header={header} caps={caps} setup={ops.jobs[0] ?? null} move={ops.move.moves[0] ?? null} />
         <SummaryStrip header={header} plan={plan} usage={usage} support={support} />
 
         <div>
@@ -202,7 +202,7 @@ export default async function ConsoleWorkspacePage({ params, searchParams }: Pag
               </div>
             </TabPanel>
             <TabPanel idPrefix={TABS_ID} tabKey="operations" active={tab === "operations"}>
-              <OpsTab ops={ops} tenant={{ id, slug: tenant.slug, status: tenant.status }} caps={caps} />
+              <OpsTab ops={ops} tenant={{ id, slug: tenant.slug, name: tenant.name, status: tenant.status }} caps={caps} />
             </TabPanel>
             <TabPanel idPrefix={TABS_ID} tabKey="activity" active={tab === "activity"}>
               <ActivityTab tenantId={id} slug={tenant.slug} initial={timeline} todayKey={timeline.todayKey} />

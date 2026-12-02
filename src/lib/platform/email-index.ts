@@ -153,6 +153,12 @@ export async function reconcileEmailIndex(): Promise<EmailIndexRun> {
       result.failed.push(`${slug}: its database could not be opened (${codeOf(err)})`);
     }
   }
+  // Being moved to another server: back in minutes, so its rows stay — and the run is not complete without it.
+  const moving = await control.tenant.findMany({ where: { movingAt: { not: null } }, select: { id: true } });
+  for (const { id } of moving) {
+    unopened.add(id);
+    listed.delete(id);
+  }
   // As `signInable`: one without a database is not one anybody can sign in to.
   const tenants = [...listed.values()].filter((tenant) => !!tenant.dbUrl);
 
@@ -173,7 +179,7 @@ export async function reconcileEmailIndex(): Promise<EmailIndexRun> {
     },
     { concurrency: 4 },
   );
-  let complete = result.failed.length === 0;
+  let complete = result.failed.length === 0 && moving.length === 0;
   for (const outcome of outcomes) {
     // Skipped: another reconcile is on that workspace right now — not a failure, but not this run's success either.
     if ("skipped" in outcome) {

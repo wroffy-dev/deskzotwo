@@ -25,6 +25,7 @@ import { liveGatewaySubscription, moduleCatalogue } from "@/lib/platform/plans";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { behindBy, workspaceMigrationNames } from "@/lib/platform/schema-info";
 import { customDomainsOffered, gatewayModes } from "@/lib/platform/settings";
+import { moveView, type MoveView } from "@/lib/platform/workspace-move";
 import { activeSupportGrant, type ActiveGrant } from "@/lib/platform/support";
 import { protocolFor } from "@/lib/tenancy/host";
 import { subdomainHost } from "@/lib/tenancy/registry";
@@ -777,6 +778,8 @@ export type OpsPanel = {
     latest: string | null;
     behindBy: number | null;
   };
+  /** Moving its database to another server (src/lib/platform/workspace-move.ts). */
+  move: MoveView;
 };
 
 /** A terminal by when it last reached the server: in the last day, the last week, longer ago, or never. */
@@ -829,6 +832,7 @@ export async function workspaceOps(tenantId: string, now = new Date()): Promise<
       latest: migrations.at(-1) ?? null,
       behindBy: behindBy(tenant.schemaVersion, migrations),
     },
+    move: await moveView(tenantId),
   };
 }
 

@@ -184,9 +184,33 @@ export async function restoreInProgress(now = Date.now()): Promise<boolean> {
   return restoreInProgressFor(await currentTenant(), now);
 }
 
-export async function takeLock(id: string, startedAt = new Date()): Promise<void> {
+/** `kind` "move": the workspace is held while its database is moved to another server (src/lib/platform/workspace-move.ts). */
+export async function takeLock(id: string, startedAt = new Date(), kind?: "move"): Promise<void> {
   await ensureRestoreDir();
-  await writeFile(await lockPath(), JSON.stringify({ id, startedAt: startedAt.toISOString() }), "utf8");
+  await writeFile(await lockPath(), JSON.stringify({ id, startedAt: startedAt.toISOString(), ...(kind ? { kind } : {}) }), "utf8");
+}
+
+/** The lock removed only if it is `id`'s: a move never lifts a restore's. */
+export async function releaseLockOf(id: string): Promise<void> {
+  const file = await lockPath();
+  const raw = await readFile(file, "utf8").catch(() => null);
+  if (raw === null) return;
+  let holder: unknown = null;
+  try {
+    holder = (JSON.parse(raw) as { id?: unknown } | null)?.id;
+  } catch {
+    return;
+  }
+  if (holder === id) await rm(file, { force: true });
+}
+
+/** Whether what holds a workspace is a move, for the words on the page it is held at. */
+export function heldByMove(tenant: Pick<Tenant, "id" | "isDefault">): boolean {
+  try {
+    return (JSON.parse(readFileSync(path.join(restoreDirFor(tenant), LOCK_FILE), "utf8")) as { kind?: unknown } | null)?.kind === "move";
+  } catch {
+    return false;
+  }
 }
 
 /**

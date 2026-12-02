@@ -1,5 +1,5 @@
 import { platformDomains } from "@/lib/tenancy/domain-state";
-import { activeTenants } from "@/lib/tenancy/registry";
+import { activeTenants, movingTenants } from "@/lib/tenancy/registry";
 
 /**
  * A container of its own for every workspace (owner, 1 Dec 2026: "code bhi alg chahiye … docker ho code ho" — every
@@ -29,8 +29,9 @@ export async function workspaceHosts(): Promise<WorkspaceHostsRow[]> {
   const domains = platformDomains();
   const rows: WorkspaceHostsRow[] = [];
   const seen = new Set<string>();
-  for (const t of await activeTenants()) {
-    if (t.status !== "ACTIVE" || seen.has(t.id)) continue;
+  // One being moved to another server stays listed: its container is kept, showing the notice, until it is back.
+  for (const t of [...(await activeTenants()), ...(await movingTenants())]) {
+    if ((t.status !== "ACTIVE" && !t.moving) || seen.has(t.id)) continue;
     seen.add(t.id);
     const hosts = new Set<string>();
     // Its subdomain on each of the platform's domains, then its own domains and any older address kept alive.

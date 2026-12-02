@@ -83,8 +83,10 @@ async function main() {
   process.env.TENANCY_CONNECTION_LIMIT = "";
   process.env.TENANCY_POOLER_URL = "postgresql://pooler.internal:6432";
   const pooled = new URL(appUrl(base));
+  const elsewhere = new URL(appUrl(base, "another-server"));
   process.env.TENANCY_POOLER_URL = "";
   ok("with TENANCY_POOLER_URL: PgBouncer's host and port", pooled.hostname === "pooler.internal" && pooled.port === "6432", pooled.host);
+  ok("…not a workspace on another database server: it is reached directly", elsewhere.host === "127.0.0.1:5432", elsewhere.host);
   ok("…as the workspace's own role, password and database — its limits still apply", pooled.username === "w_0123456789ab" && pooled.password === "s3cret" && pooled.pathname === "/w_0123456789ab");
   ok("…with no flag for it: node-postgres's unnamed statements suit transaction pooling as they are", !pooled.searchParams.has("pgbouncer"));
 

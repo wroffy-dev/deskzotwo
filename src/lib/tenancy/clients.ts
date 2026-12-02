@@ -43,19 +43,21 @@ const BACKSTOP_MS = 2 * 60_000;
  * password and database, so PgBouncer keeps a pool per workspace and the role's limits still apply.
  * node-postgres sends unnamed statements, which PgBouncer's transaction mode takes as they are.
  * Migrations, backups and provisioning keep the direct address (tenant.dbUrl): they need a session.
+ * PgBouncer stands before the CRM's own server: a workspace on one of our database
+ * servers (src/lib/platform/db-servers.ts) is reached directly.
  *
  * The pool: TENANCY_CONNECTION_LIMIT connections (2), each closed after TENANCY_IDLE_CONNECTION_S
  * unused (30) — unless the address already says (connection_limit, max_idle_connection_lifetime).
  * The defaults, 35 pools of 2, keep the worst case, 70, within a stock Postgres's 100 with room for
  * everything else.
  */
-export function appUrl(url: string): string {
+export function appUrl(url: string, dbServerId: string | null = null): string {
   const limit = process.env.TENANCY_CONNECTION_LIMIT?.trim() || "2";
   const idle = process.env.TENANCY_IDLE_CONNECTION_S?.trim() || "30";
   try {
     const u = new URL(url);
     const pooler = process.env.TENANCY_POOLER_URL?.trim();
-    if (pooler) {
+    if (pooler && dbServerId === null) {
       const p = new URL(pooler);
       u.hostname = p.hostname;
       u.port = p.port;
@@ -126,7 +128,7 @@ function entryFor(tenant: Tenant): PoolEntry {
     retire(entry);
   }
 
-  const { pool, schema } = poolSettings(appUrl(tenant.dbUrl), { max: 2 });
+  const { pool, schema } = poolSettings(appUrl(tenant.dbUrl, tenant.dbServerId ?? null), { max: 2 });
   if (schema !== "public") throw new Error(`Workspace "${tenant.slug}" is not in the public schema — every workspace database is, and the shared client assumes it.`);
   const entry: PoolEntry = {
     adapter: new PrismaPg(pool, {

@@ -27,6 +27,9 @@
  * under a lease, what is new, still open or cleared goes out by email; each turn also marks the worker alive, which the
  * console and the uptime check on /api/platform/health read.
  *
+ * And moves of workspaces' databases between servers (src/lib/platform/workspace-move.ts — owner, 2 Dec 2026), one at a
+ * time, beside the rest. Not with --once: that process would end in the middle of one.
+ *
  * And the platform's mail queue (src/lib/platform/mail/queue.ts — owner, 30 Oct 2026): every turn, what is due —
  * first tries the background missed, and the retries — most urgent first.
  */
@@ -40,6 +43,7 @@ import { runDueChores } from "../src/lib/offsite/chores";
 import { notifyAlerts } from "../src/lib/platform/alert-notify";
 import { markWorkerAlive } from "../src/lib/platform/worker-heartbeat";
 import { drainMailQueue } from "../src/lib/platform/mail/queue";
+import { runMoves } from "../src/lib/platform/workspace-move";
 import { runStorageMove } from "../src/lib/storage/move";
 import { runWorkspaceMove } from "../src/lib/storage/workspace-stores";
 
@@ -137,6 +141,28 @@ function boxMoveTurn(): void {
     });
 }
 
+let workspaceMove: Promise<void> | null = null;
+let workspaceMoveFailure = { message: "", at: 0 };
+
+/** A workspace's database being moved to another server (src/lib/platform/workspace-move.ts): minutes, so beside the loop. */
+function workspaceMoveTurn(): void {
+  if (workspaceMove) return;
+  workspaceMove = runMoves()
+    .then((said) => {
+      if (said) console.log(`[worker] move: ${said}`);
+    })
+    .catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message !== workspaceMoveFailure.message || Date.now() - workspaceMoveFailure.at > 3_600_000) {
+        console.error("[worker] moving workspaces could not run", err);
+        workspaceMoveFailure = { message, at: Date.now() };
+      }
+    })
+    .finally(() => {
+      workspaceMove = null;
+    });
+}
+
 let alertFailure = { message: "", at: 0 };
 
 /** The alerts' email turn: under a lease, so two workers never send the same news. A failure is said once an hour. */
@@ -189,6 +215,7 @@ async function main() {
       lastOffsite = Date.now();
     }
     boxMoveTurn();
+    workspaceMoveTurn();
     if (Date.now() - lastAlerts > ALERTS_EVERY_MS) {
       await alertTurn();
       lastAlerts = Date.now();

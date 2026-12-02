@@ -3,6 +3,7 @@ import { controlDb } from "@/lib/platform/control-db";
 import { forEachTenant, withPlatformLease } from "@/lib/platform/fanout";
 import { openForPlatform } from "@/lib/platform/kek";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
+import { stopMovesForRelease } from "@/lib/platform/workspace-move";
 import { activeTenants, forgetRegistry, tenantById } from "@/lib/tenancy/registry";
 import type { Tenant } from "@/lib/tenancy/state";
 
@@ -91,7 +92,7 @@ function namedSlugs(only: string | string[] | null | undefined): ReadonlySet<str
   return new Set((Array.isArray(only) ? only : [only]).map((s) => String(s).trim()).filter(Boolean));
 }
 
-export async function migrateEverything(options: { only?: string | string[] | null; concurrency?: number; log?: (line: string) => void } = {}): Promise<MigrationSummary> {
+export async function migrateEverything(options: { only?: string | string[] | null; concurrency?: number; stopMovesMs?: number; log?: (line: string) => void } = {}): Promise<MigrationSummary> {
   const log = options.log ?? (() => {});
   const only = namedSlugs(options.only);
   const runId = randomUUID();
@@ -141,6 +142,15 @@ export async function migrateEverything(options: { only?: string | string[] | nu
         }
         if (i === platform.length - 1 && !p.target.startsWith("warm:")) platform.push(...(await warmTargets()));
       }
+    }
+
+    // A workspace being moved to another server: the move is stopped first, so no workspace is left out — after the
+    // control plane's own migrations, which make the table this reads. None starts while this run has its lease.
+    const moving = await stopMovesForRelease(options.stopMovesMs ?? 5 * 60_000, log);
+    if (moving.length) {
+      const slugs = (await controlDb().tenant.findMany({ where: { id: { in: moving } }, select: { slug: true } })).map((t) => t.slug);
+      for (const slug of slugs) if (!only || only.has(slug)) summary.workspaces.push({ slug, ok: "skipped", error: "Being moved to another server: migrated when that ends." });
+      log(`  still being moved, so left out: ${slugs.join(", ")}`);
     }
 
     // 3–4. The canary, then everyone else.

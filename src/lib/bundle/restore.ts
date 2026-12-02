@@ -421,6 +421,9 @@ async function canReplaceSchema(url: string): Promise<boolean> {
 /** Whether another restore is going on, by RestoreRun rows whose worker is still heard from. */
 async function otherRestoreRunning(runId: string | null, tenantId: string | null): Promise<string | null> {
   const fresh = new Date(Date.now() - RESTORE_STALE_AFTER_MS);
+  // A move of a workspace to another server works from the rows and the database a restore would replace.
+  const move = await controlDb().workspaceMove.findFirst({ where: { status: { in: ["WAITING", "RUNNING"] }, ...(tenantId ? { tenantId } : {}) }, select: { id: true } });
+  if (move) return tenantId ? "It is being moved to another server: wait for that to finish, or cancel it." : "A workspace is being moved to another server: wait for that to finish, or cancel it.";
   const running = await controlDb().restoreRun.findMany({
     where: { status: "RUNNING", ...(runId ? { NOT: { id: runId } } : {}) },
     select: {

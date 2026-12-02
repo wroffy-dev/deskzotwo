@@ -43,6 +43,7 @@ import * as act_console_support from "@/actions/platform/console-support";
 import * as act_console_time_zone from "@/actions/platform/console-time-zone";
 import * as act_console_website from "@/actions/platform/console-website";
 import * as act_console_workspace from "@/actions/platform/console-workspace";
+import * as act_console_workspace_move from "@/actions/platform/console-workspace-move";
 
 // What the console's pages read.
 import * as lib_ai_training_models from "@/lib/ai-training/models";
@@ -204,6 +205,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-time-zone", act_console_time_zone),
   ...actionsOf("console-website", act_console_website),
   ...actionsOf("console-workspace", act_console_workspace),
+  ...actionsOf("console-workspace-move", act_console_workspace_move),
 
   // The admin app's own staff mail, sent through the CRM's mail.
   ["admin.sendStaffMail", { kind: "action", fn: sendStaffMail as AnyFn }],

@@ -6,7 +6,7 @@ import { classifyUserAgent, isMachineEndpoint, shouldBlockBot, ROBOTS_HEADER } f
 import { permissionsPolicyFor } from "@/lib/security/headers";
 import { getSecurityPolicy } from "@/lib/security/store";
 import { recordBotHit } from "@/lib/security/bot-log";
-import { restoreInProgressFor } from "@/lib/backup/maintenance";
+import { heldByMove, restoreInProgressFor } from "@/lib/backup/maintenance";
 import { RESTORING_EVERYTHING_PAGE, activeFullRestore, publicRestoreStatus, restoreStatusPage, validRunId } from "@/lib/bundle/restore-status";
 import { currentMaintenance, maintenanceAppName, maintenancePage, maintenanceVerdict, mayBypassMaintenance } from "@/lib/maintenance";
 import { evaluateAccess } from "@/lib/access/gate";
@@ -25,7 +25,7 @@ import { refreshPlatformDomains } from "@/lib/tenancy/platform-domains";
 import { INTERNAL_API_PATH, internalApiHost, internalApiReachable } from "@/lib/internal-api/gate";
 import { runAsTenant } from "@/lib/tenancy/resolve";
 import type { Tenant } from "@/lib/tenancy/state";
-import { billingHeldPage, noWorkspacePage, unavailableWorkspacePage } from "@/lib/tenancy/pages";
+import { billingHeldPage, movingWorkspacePage, noWorkspacePage, unavailableWorkspacePage } from "@/lib/tenancy/pages";
 import { holdFor } from "@/lib/tenancy/hold";
 import { clockOfTenant } from "@/lib/time/workspace";
 import { accessLogEnabled, logAccess } from "@/lib/logs/access-log";
@@ -439,7 +439,7 @@ const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
   if (hold !== "open") {
     if (api) return NextResponse.json({ error: "This workspace is unavailable." }, { status: 503, headers: { "cache-control": "no-store", "retry-after": "60" } });
     return harden(
-      new NextResponse(hold === "billing-notice" ? billingHeldPage(tenant.name) : unavailableWorkspacePage(tenant.name), {
+      new NextResponse(hold === "billing-notice" ? billingHeldPage(tenant.name) : tenant.moving ? movingWorkspacePage() : unavailableWorkspacePage(tenant.name), {
         status: 503,
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "60" },
       }) as NextResponse,
@@ -579,7 +579,7 @@ async function handle(req: NextRequest & { auth: unknown }, pathname: string, te
    */
   if (restoreInProgressFor(tenant)) {
     return harden(
-      new NextResponse(MAINTENANCE_PAGE, {
+      new NextResponse(heldByMove(tenant) ? movingWorkspacePage() : MAINTENANCE_PAGE, {
         status: 503,
         headers: { "content-type": "text/html; charset=utf-8", "retry-after": "30" },
       }) as NextResponse,

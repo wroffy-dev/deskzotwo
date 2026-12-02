@@ -58,6 +58,7 @@
     "check:workspace-load": "tsx scripts/check-workspace-load.ts",
     "check:db-servers": "tsx scripts/check-db-servers.ts",
     "check:db-placement": "tsx scripts/check-db-placement.ts",
+    "check:workspace-move": "tsx scripts/check-workspace-move.ts",
     "check:fair-use": "tsx scripts/check-fair-use.ts",
     "check:ai-teammates": "tsx scripts/check-ai-teammates.ts",
     "check:teammate-work": "tsx scripts/check-teammate-work.ts",

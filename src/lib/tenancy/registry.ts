@@ -87,12 +87,14 @@ type ControlRow = {
   status: Tenant["status"];
   isDefault: boolean;
   dbUrlCipher: string | null;
+  dbServerId: string | null;
   keyBundleCipher: string;
   country: string;
   timezone: string;
   defaultTaxRate: { toString(): string } | null;
   entitlements: unknown;
   suspendedFor: "STAFF" | "BILLING" | null;
+  movingAt: Date | null;
   domains: { host: string; isPrimary: boolean; failingSince: Date | null }[];
 };
 
@@ -103,12 +105,14 @@ const SELECT = {
   status: true,
   isDefault: true,
   dbUrlCipher: true,
+  dbServerId: true,
   keyBundleCipher: true,
   country: true,
   timezone: true,
   defaultTaxRate: true,
   entitlements: true,
   suspendedFor: true,
+  movingAt: true,
   // Only addresses that are served: a PENDING one has not been proved, a BROKEN one stopped checking out.
   domains: { where: { status: "ACTIVE" as const }, select: { host: true, isPrimary: true, failingSince: true }, orderBy: { createdAt: "asc" as const } },
 };
@@ -116,13 +120,18 @@ const SELECT = {
 function fromControl(row: ControlRow): Tenant {
   const own = subdomainHost(row.slug);
   const primary = row.domains.find((d) => d.isPrimary)?.host ?? own;
+  // Being moved to another server (src/lib/platform/workspace-move.ts): held like a migration, whatever it was — a
+  // billing hold's owner included, so nobody is sent to the database it is leaving.
+  const moving = !!row.movingAt && (row.status === "ACTIVE" || row.status === "SUSPENDED");
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
-    status: row.status,
+    status: moving ? "MIGRATING" : row.status,
+    ...(moving ? { moving: true } : {}),
     // None while it is being set up or after it is closed; the proxy serves only an active one.
     dbUrl: row.dbUrlCipher ? openForTenant(row.id, "db-url", row.dbUrlCipher) : "",
+    dbServerId: row.dbServerId,
     primaryHost: primary,
     browseHost: browseHostOf(row.domains),
     hosts: [own, ...row.domains.map((d) => d.host)],
@@ -134,7 +143,7 @@ function fromControl(row: ControlRow): Tenant {
     defaultTaxRate: row.defaultTaxRate == null ? null : Number(row.defaultTaxRate.toString()),
     // Malformed or never worked out: the core only.
     entitlements: parseEntitlements(row.entitlements),
-    holdReason: row.status === "SUSPENDED" ? (row.suspendedFor ?? "STAFF") : null,
+    holdReason: row.status === "SUSPENDED" && !moving ? (row.suspendedFor ?? "STAFF") : null,
   };
 }
 
@@ -268,18 +277,25 @@ export async function legacyTenant(): Promise<Tenant | null> {
   return environmentDefault();
 }
 
-/** Every workspace that can be served now — for cron fan-out and the migration runner. */
+/** Every workspace that can be served now — for cron fan-out and the migration runner. Not one being moved to another server. */
 export async function activeTenants(): Promise<Tenant[]> {
   // The platform's domains, as staff last set them (src/lib/tenancy/domain-state.ts).
   await refreshPlatformDomains();
   const tenants = [...environmentExtras()];
   if (controlConfigured()) {
-    const rows = await controlDb().tenant.findMany({ where: { status: "ACTIVE" }, select: SELECT, orderBy: { createdAt: "asc" } });
+    const rows = await controlDb().tenant.findMany({ where: { status: "ACTIVE", movingAt: null }, select: SELECT, orderBy: { createdAt: "asc" } });
     tenants.push(...rows.map(fromControl));
   }
   const env = await environmentDefaultIfUnadopted();
   if (env) tenants.push(env);
   return tenants;
+}
+
+/** The open workspaces being moved to another server now, which `activeTenants` leaves out: they are back in minutes. */
+export async function movingTenants(): Promise<Tenant[]> {
+  if (!controlConfigured()) return [];
+  const rows = await controlDb().tenant.findMany({ where: { status: "ACTIVE", movingAt: { not: null } }, select: SELECT, orderBy: { createdAt: "asc" } });
+  return rows.map(fromControl);
 }
 
 /**

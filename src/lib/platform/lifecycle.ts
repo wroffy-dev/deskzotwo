@@ -76,6 +76,8 @@ export async function deprovisionTenant(tenantId: string, actor: string, options
   const row = await control.tenant.findUniqueOrThrow({ where: { id: tenantId } });
   if (row.isDefault) throw new LifecycleRefused("The first workspace is the installation's own and is not closed this way.");
   if (row.status === "DEPROVISIONED") throw new LifecycleRefused(`Workspace ${row.slug} is already closed.`);
+  const move = await control.workspaceMove.findFirst({ where: { tenantId, status: { in: ["WAITING", "RUNNING"] } }, select: { id: true } });
+  if (move) throw new LifecycleRefused(`Workspace ${row.slug} is being moved to another server: wait for that to finish, or cancel it, then close it.`);
 
   // Held first, so nobody is working in it while it is backed up and dropped.
   if (row.status !== "SUSPENDED") await control.tenant.update({ where: { id: tenantId }, data: { status: "SUSPENDED", suspendedAt: new Date(), suspendedFor: "STAFF" } });
@@ -97,6 +99,8 @@ export async function deprovisionTenant(tenantId: string, actor: string, options
     await tx.tenantDomain.deleteMany({ where: { tenantId } });
     await tx.biometricDeviceRoute.deleteMany({ where: { tenantId } });
     await tx.tenant.update({ where: { id: tenantId }, data: { status: "DEPROVISIONED", deprovisionedAt: new Date(), dbUrlCipher: null } });
+    // What a move left on the server it came from goes too, at the worker's next turn.
+    await tx.workspaceMove.updateMany({ where: { tenantId, droppedAt: null, dropDbName: { not: null } }, data: { dropAfter: new Date() } });
   });
   await audit(tenantId, actor, "tenant.deprovision", { backup });
   forgetRegistry();

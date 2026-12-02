@@ -86,6 +86,7 @@ export const SOFT_LINKS: Record<string, { travel: boolean; why: string }> = {
   "MailConnection.msTenantId": { travel: false, why: "a Microsoft 365 tenant, not a workspace" },
   "PlatformBackup.tenantId": { travel: false, why: "this server's bundle history" },
   "PlatformBackup.tenantSlug": { travel: false, why: "this server's bundle history" },
+  "WorkspaceMove.tenantId": { travel: false, why: "its moves between this server's database servers" },
   "RestoreRun.tenantId": { travel: false, why: "this server's restore history" },
   "RestoreRun.tenantSlug": { travel: false, why: "this server's restore history" },
 };
@@ -118,7 +119,7 @@ export const UNCARRIED: Record<string, string> = {
 export const TENANT_OMIT: Record<string, string[]> = {
   // Sealed for this server's database, under its key, naming its database server, and which of our database servers
   // that is. The restore provisions its own, on the CRM's own server.
-  Tenant: ["dbUrlCipher", "dbServerId"],
+  Tenant: ["dbUrlCipher", "dbServerId", "movingAt"],
 };
 
 // ─── The schema ──────────────────────────────────────────────────────────────────────────────────

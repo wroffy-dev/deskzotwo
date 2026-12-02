@@ -453,7 +453,7 @@ Docker's own networks must not share addresses with the cloud's private network:
 Off by default; switched on per server in the admin console (Servers › the server › Workspace containers), which needs its agent at 1.3 or later. Once a minute the agent:
 
 1. asks the app, inside the server, which workspaces are open and their addresses: `docker exec <app> node -e "fetch('http://127.0.0.1:3000/api/platform/workspace-hosts')"` (src/app/api/platform/workspace-hosts — only from inside, as the TLS question is; Caddy answers 404 to it from outside);
-2. starts a container for each one that has none, named `deskzo-ws-<slug>`, from the app container's own image, env, network and `/data` volume, with `DESKZO_ONLY_WORKSPACE=<id>`, one web process, and the console's memory and CPU limit — three a turn, and none that would leave the server under 512 MB free;
+2. starts a container for each one that has none, named `deskzo-ws-<slug>`, from the app container's own image, env, network and `/data` volume, with `DESKZO_ONLY_WORKSPACE=<id>`, one web process, and the memory and CPU limit the console set, or on Auto (agent 1.5+) the agent's own: an equal part of 60% of the server's memory, 512 MB to 2 GB — three a turn, and none that would leave the server under 512 MB free;
 3. replaces a container whose image or limits are out of date (after a deploy) — two a turn — and removes one whose workspace was closed;
 4. writes `deploy/azure/workspaces/routes.caddy` and reloads Caddy when it changed. Each route sends a workspace's addresses to its container, and to the main app while that one is down, starting or being replaced, so nobody sees an error.
 
@@ -489,11 +489,11 @@ The console shows both sides: what the agent did on the server, and what this ap
 3. else the READY server with "every country no server names";
 4. else the CRM's own.
 
-A country goes to one server: naming it on a server takes it from another. A server that isn't READY takes nobody new — its countries go to the next in the list. Changing it moves nobody: workspaces already made stay where they are.
+A country goes to one server: naming it on a server takes it from another. A server that isn't READY takes nobody new — its countries go to the next in the list. Changing it moves nobody: a workspace already made stays where it is until it is moved (§7.4).
 
 The choice is kept on the workspace (`tenants.dbServerId`; Workspace › Operations shows it), and everything done later acts on that server: its migrations (found by the host in its address), its role's limits, closing it, restoring into it. Restoring a bundle as a new workspace, or a whole platform, makes the databases on the CRM's own server. Each server taking workspaces by country keeps a warm pool of its own (`PLATFORM_WARM_POOL` each); the platform worker fills it, so the CRM's own pool is filled first, and an unreachable server only delays its own.
 
-A server can't be switched off while a workspace is on it. Backups need nothing: each workspace's own address names where its database is, so `pg_dump` reads it over the private network; keep Postgres there at the CRM's `PG_MAJOR` (16) or older.
+A server can't be switched off while a workspace is on it, a workspace is being moved to or from it, or an old copy of one that was moved is still there. Backups need nothing: each workspace's own address names where its database is, so `pg_dump` reads it over the private network; keep Postgres there at the CRM's `PG_MAJOR` (16) or older.
 
 Check: `npm run check:db-placement` (a local scratch Postgres superuser in `DATABASE_URL`, any `PLATFORM_MASTER_KEY`).
 
@@ -514,6 +514,28 @@ sudo docker exec -it deskzo-db psql -U postgres     # as the superuser, over the
 ```
 
 Check: `npm run check:db-servers` (addresses and the enroll address); with `CHECK_PG_URL` set to a scratch Postgres's superuser address it also connects as a provisioner that may, one that may not, a wrong password and nobody there.
+
+### 7.4 Moving a workspace to another server
+
+Admin console › the workspace › **Operations › Move to another server** (owners and admins, with a fresh authenticator code): its database goes to another READY database server, or to the CRM's own, and back the same way. Its app and its files stay where they are. The platform worker does it (src/lib/platform/workspace-move.ts), one move at a time; it must be running, as a long-lived process (§1).
+
+What happens, with the step shown on the tab:
+
+1. **Held.** Its people see "Moving to another server"; no scheduled job starts in it. After 35 seconds (every process has seen it by then) and once its running jobs and queries have ended — up to five minutes, else it is called off and nothing has changed.
+2. **Locked.** On the old server its role's password is changed, its sessions ended and the role made read-only: nothing can be written there that the copy would miss.
+3. **Copied** with `pg_dump` and `pg_restore`, by way of a file in `<BACKUP_DIR>/platform/moves/` (0600, removed at once). The CRM's disk needs the database's size free.
+4. **Checked.** Every table's rows counted and hashed on both servers, and the sequences, indexes, constraints and triggers. Any difference: called off.
+5. **Switched** in one control-plane transaction, then opened 35 seconds later.
+
+Anything that goes wrong before 5, a cancel, or a killed worker: its password is put back, the half-made copy dropped, and it opens where it was (after a killed worker, up to a minute and a half later, by the next one). If the old server can't be reached to put it back, it stays held and this is tried again every couple of minutes. The tab says why.
+
+After a move the old copy is locked (its role can't sign in) and kept 7 days, then dropped; **Remove old copy** drops it sooner. It is as it was at the move: to go back, move the workspace back — never by hand to the old copy, which lacks what was written since.
+
+A release's migrations (`tenants:migrate`) stop a move under way, wait up to five minutes for it to be put back, and then migrate the workspace; none starts while they run. During a move the workspace can't be closed or restored, and neither can everything. Not moved: the first workspace (its database is the installation's), one held for a failed migration, one whose database the platform didn't make. The new server's Postgres must be the same major version or newer.
+
+With PgBouncer (`TENANCY_POOLER_URL`), workspaces on another server are reached directly; only the CRM's own server goes through it.
+
+Check: `npm run check:workspace-move` — two local scratch Postgres servers (`DATABASE_URL`, `MOVE_CHECK_SECOND_URL`, superusers), any `PLATFORM_MASTER_KEY`, `PG_DUMP_PATH` where the client tools aren't on the PATH.
 
 ## 8. Before the first paying customer
 

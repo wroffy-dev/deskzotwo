@@ -499,6 +499,13 @@ export const ACTION_LABELS: Record<string, string> = {
   "tenant.resume": "Workspace reopened",
   "tenant.deprovision": "Workspace closed",
   "tenant.purge": "Workspace purged",
+  "tenant.move.requested": "Move to another server asked for",
+  "tenant.move.cancel": "Move to another server stopped",
+  "tenant.move.done": "Moved to another server",
+  "tenant.move.failed": "Move to another server failed",
+  "tenant.move.cancelled": "Move to another server cancelled",
+  "tenant.move.remove-old-copy": "Old copy removed early",
+  "tenant.move.old-copy-dropped": "Old copy removed",
   "tenant.provision.requested": "Workspace requested",
   "tenant.provision.done": "Workspace set up",
   "tenant.keys.from-backup": "Keys restored from a backup",
@@ -706,7 +713,7 @@ export const ACTION_LABELS: Record<string, string> = {
  * and `categoryOf` always agree.
  */
 export const AUDIT_CATEGORIES: readonly { key: AuditCategoryKey; label: string; prefixes: readonly string[] }[] = [
-  { key: "lifecycle", label: "Workspace lifecycle", prefixes: ["tenant.suspend", "tenant.resume", "tenant.deprovision", "tenant.purge", "tenant.provision", "tenant.keys", "tenant.domain"] },
+  { key: "lifecycle", label: "Workspace lifecycle", prefixes: ["tenant.suspend", "tenant.resume", "tenant.deprovision", "tenant.purge", "tenant.provision", "tenant.keys", "tenant.domain", "tenant.move"] },
   {
     key: "billing",
     label: "Plans and billing",
@@ -748,6 +755,10 @@ const ACTION_TONES: Record<string, Tone> = {
   "tenant.resume": "success",
   "tenant.deprovision": "danger",
   "tenant.purge": "danger",
+  "tenant.move.requested": "info",
+  "tenant.move.done": "success",
+  "tenant.move.failed": "danger",
+  "tenant.move.cancelled": "warning",
   "tenant.provision.requested": "info",
   "tenant.provision.done": "success",
   "tenant.plans.manual-ended": "warning",
@@ -921,6 +932,13 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
     case "staff.two-factor.enrolled":
     case "staff.password.set":
       return null;
+    case "tenant.move.requested":
+    case "tenant.move.done":
+    case "tenant.move.failed":
+    case "tenant.move.cancelled":
+      return join([d.from && d.to ? `${text(d.from)} → ${text(d.to)}` : null, text(d.why)]);
+    case "tenant.move.old-copy-dropped":
+      return text(d.database) || null;
     case "tenant.deprovision":
       return d.backup ? `final backup ${text(d.backup)}` : null;
     case "backup.create":

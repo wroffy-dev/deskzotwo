@@ -30,6 +30,11 @@ export function unavailableWorkspacePage(name: string): string {
   return page("Unavailable right now", `<strong>${escape(name)}</strong> can't be opened at the moment. If you look after this workspace, contact support.`);
 }
 
+/** Its database is being moved to another server (src/lib/platform/workspace-move.ts): the page looks again by itself. */
+export function movingWorkspacePage(): string {
+  return page("Moving to another server", "This workspace is being moved. Nothing is lost, and it opens again here by itself in a few minutes.").replace("<title>", `<meta http-equiv="refresh" content="20"><title>`);
+}
+
 /** Held for billing: nothing is lost, and its owner can settle it from the billing page. */
 export function billingHeldPage(name: string): string {
   return page(

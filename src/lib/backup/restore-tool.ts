@@ -34,6 +34,7 @@ export function runRestore(
   tool: DumpTool,
   fileForTool: string,
   connection: { host: string; port: string; user: string; password: string; database: string },
+  signal?: AbortSignal,
 ): Promise<void> {
   const connectionArgs = tool.inContainer ? [] : ["--host", connection.host, "--port", connection.port];
   const args = [
@@ -50,6 +51,7 @@ export function runRestore(
     const child = spawn(tool.command, args, {
       env: { ...process.env, PGPASSWORD: connection.password },
       shell: false,
+      signal,
     });
     let stderr = "";
     child.stderr.on("data", (chunk) => {

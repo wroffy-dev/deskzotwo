@@ -351,6 +351,12 @@ export async function removeDbServer(id: string): Promise<{ name: string }> {
   if (holding) {
     throw new DbServerRefused(`${holding} workspace${holding === 1 ? "'s database is" : "s' databases are"} on ${row.name}: it can't be switched off while ${holding === 1 ? "it is" : "they are"} there.`);
   }
+  const moves = await db.workspaceMove.count({ where: { status: { in: ["WAITING", "RUNNING"] }, OR: [{ fromServerId: row.id }, { toServerId: row.id }] } });
+  if (moves) throw new DbServerRefused(`A workspace is being moved to or from ${row.name}: wait for that to finish.`);
+  const copies = await db.workspaceMove.count({ where: { dropServerId: row.id, dropDbName: { not: null }, droppedAt: null } });
+  if (copies) {
+    throw new DbServerRefused(`${copies} old ${copies === 1 ? "copy of a workspace that was moved is" : "copies of workspaces that were moved are"} still on ${row.name}: remove ${copies === 1 ? "it" : "them"} on the workspace's Operations tab first.`);
+  }
   const warm = await db.warmDatabase.findMany({ where: { dbServerId: row.id, claimedAt: null }, select: { id: true, dbName: true, dbRole: true } });
   if (warm.length) {
     const { dropWorkspaceDatabase } = await import("@/lib/platform/provisioner");
