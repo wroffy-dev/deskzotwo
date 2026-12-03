@@ -130,13 +130,16 @@ export async function readyAppServers(): Promise<Map<string, string>> {
   return new Map(rows.filter((r) => problemOf(r) === null).map((r) => [r.id, r.name]));
 }
 
-/** Whether workspaces' code may run on a database server. Off: its workspaces' code goes back to the CRM's server. */
+/**
+ * Whether workspaces' code may run on a database server. Off: its workspaces' code goes back to the CRM's server.
+ * On before the storage box is set up (owner, 3 Dec 2026): the server only gets ready — no workspace's code goes there
+ * until files can travel (`setWorkspaceApp`), and a new workspace's stays on the CRM's server, the audit log says why.
+ */
 export async function setAppServer(id: string, on: boolean): Promise<{ name: string; back: number }> {
   const db = controlDb();
   const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
   if (on && (row.status !== "READY" || !row.host || !privateIpv4(row.host))) throw new DbServerRefused(`${row.name} isn't ready as a database server yet: its workspaces' code runs beside their databases.`);
-  if (on) await filesCanTravel();
   const back = await db.$transaction(async (tx) => {
     await tx.dbServer.update({ where: { id: row.id }, data: on ? { appEnabled: true } : { appEnabled: false, appSeenAt: null } });
     return on ? 0 : (await tx.tenant.updateMany({ where: { appServerId: row.id }, data: { appServerId: null, appPort: null } })).count;

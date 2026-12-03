@@ -545,7 +545,7 @@ A workspace whose database is on a database server (§7.3) can have its code the
 
 Before:
 
-- The storage box set up, not a folder on the CRM's server, and no `RECORDINGS_DIR`.
+- Before any workspace's code goes there: the storage box set up, not a folder on the CRM's server, and no `RECORDINGS_DIR`. **Switch on** works without it (the server only gets ready); until then a new workspace's code stays on the CRM's server and the audit log says why.
 - Both servers' agents 1.6.0 or later, and the CRM's server about 4 GB free disk (the image is kept there), the other about 5.
 - The private network both ways (VNet peering). In the network security groups: 5432 on the CRM's server from that server's private address, and 3100–3999 on that server from the CRM's server's private address, and from nowhere else. Requests between them are plain HTTP inside the private network.
 
