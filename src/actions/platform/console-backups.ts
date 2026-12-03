@@ -11,6 +11,7 @@ import { cleanStaleUploads } from "@/lib/bundle/upload";
 import { compatibilityOf, headerSummary, sizeText, type Compatibility } from "@/lib/console-shared/backups";
 import { serverFacts } from "@/lib/bundle/console-data";
 import { FULL_CONFIRMATION, RestoreRefused, abandonFullRestore, openFullRestore, quickChecks, recordRefusal, type RestoreMode } from "@/lib/bundle/restore";
+import { otherServerKeysFromEnv, type FromAnotherServer } from "@/lib/bundle/rekey";
 import { MANAGERS, OWNERS, consoleAudit, consoleRefusal, revalidateConsole } from "@/lib/platform/console-guard";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { ConsoleRefused } from "@/lib/platform/refused";
@@ -221,6 +222,13 @@ export type RestorePlan = {
   warning: string | null;
   /** What must be typed to confirm it. */
   confirmText: string;
+  /**
+   * A workspace backup made under another server's PLATFORM_MASTER_KEY (src/lib/bundle/rekey.ts): restorable here when
+   * that server's key is given in the wizard — its keys and files are sealed again under this server's.
+   */
+  otherServer: boolean;
+  /** Its address name, held here by a closed workspace that the restore can rename out of the way when asked. */
+  closedClash: string | null;
 };
 
 function restoreSteps(mode: RestoreMode, slug: string, createdAt: string): string[] {
@@ -289,7 +297,14 @@ export async function consoleRestorePlan(id: unknown): Promise<ConsoleResult<Res
         : mode === "IN_PLACE"
           ? `${ws!.slug} on this server is replaced by the backup's — everything changed in it since ${summary.createdAt.slice(0, 10)} is lost, except in the safety copy.`
           : null;
+    const otherServer = kind === "workspace" && !!summary.keyFingerprint && !!facts.keyFingerprint && summary.keyFingerprint !== facts.keyFingerprint;
+    const closedClash =
+      mode === "AS_NEW" && ws
+        ? ((await controlDb().tenant.findFirst({ where: { slug: ws.slug, status: "DEPROVISIONED", NOT: { id: ws.id } }, select: { slug: true } }))?.slug ?? null)
+        : null;
     return {
+      otherServer,
+      closedClash,
       backupId: row.id,
       kind,
       mode,
@@ -308,6 +323,11 @@ export type RestoreInput = {
   passphrase?: unknown;
   confirm?: unknown;
   putBackControlRows?: unknown;
+  /** A workspace backup from another server: that server's PLATFORM_MASTER_KEY, and its AUTH_SECRET when asked for. */
+  otherServerKey?: unknown;
+  otherServerAuthSecret?: unknown;
+  /** Rename a closed workspace here that holds its address name ("<slug>-closed-<date>"). */
+  renameClosedClash?: unknown;
 };
 
 /**
@@ -371,9 +391,25 @@ export async function consoleStartRestore(input: RestoreInput): Promise<ConsoleR
     expectedSha256: row.sha256,
     label: downloadName(row),
   };
+  // Another server's key, typed in the wizard: checked here, handed to the worker sealed, never recorded.
+  const otherKeyText = typeof input?.otherServerKey === "string" ? input.otherServerKey.trim() : "";
+  const otherAuthText = typeof input?.otherServerAuthSecret === "string" ? input.otherServerAuthSecret.trim() : "";
+  const renameClosedClash = input?.renameClosedClash === true;
+  let fromAnother: FromAnotherServer | null = null;
+  if (otherKeyText) {
+    try {
+      fromAnother = {
+        keys: otherServerKeysFromEnv({ SOURCE_PLATFORM_MASTER_KEY: otherKeyText, SOURCE_AUTH_SECRET: otherAuthText || undefined, PLATFORM_MASTER_KEY: process.env.PLATFORM_MASTER_KEY }),
+        renameClosedClash,
+      };
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return refuse(`${/own key/.test(why) ? "The key given is this server's own: leave it empty." : "That isn't a PLATFORM_MASTER_KEY: base64 of 32 bytes, as in the other server's .env."} Nothing has been changed.`);
+    }
+  }
   let quick: Awaited<ReturnType<typeof quickChecks>>;
   try {
-    quick = await quickChecks(target.header.kind, source, passphrase, null);
+    quick = await quickChecks(target.header.kind, source, passphrase, null, fromAnother);
   } catch (err) {
     if (err instanceof RestoreRefused) return refuse(err.message);
     throw err;
@@ -430,6 +466,8 @@ export async function consoleStartRestore(input: RestoreInput): Promise<ConsoleR
       mode: quick.mode,
       workspace: quick.slug,
       putBackControlRows,
+      // That it came from another server, never its key.
+      ...(quick.from ? { fromAnotherServer: true, renameClosedClash } : {}),
     },
     await auditTenantId(quick.tenantId),
   );
@@ -441,7 +479,7 @@ export async function consoleStartRestore(input: RestoreInput): Promise<ConsoleR
   }
   try {
     if (full) await openFullRestore(run.id, row.id, staff.id);
-    await handPassphrase(run.id, "restore", passphrase);
+    await handPassphrase(run.id, "restore", passphrase, quick.from ? { masterKey: otherKeyText, authSecret: otherAuthText || null, renameClosedClash } : null);
     startWorker("restore", run.id, full ? (why) => abandonFullRestore(run.id, why) : undefined);
   } catch (err) {
     await takePassphrase(run.id, "restore").catch(() => null);

@@ -1424,6 +1424,36 @@ async function main() {
       ok("  A's key is nowhere in the runs' records or logs", !JSON.stringify(runs).includes(aRaw) && !JSON.stringify(moved.log).includes(aRaw));
       const audit = await control().platformAuditLog.findFirst({ where: { action: "tenant.slug.closed-moved", tenantId: closedId } });
       ok("  the rename is in the audit log", !!audit);
+
+      // The same from the console, as an owner does it without the server: upload, the wizard, the other key typed.
+      const eOwner = await addStaff("OWNER", "owner@zzrestore-e.example");
+      await signIn(eOwner);
+      const twoOnE = await uploadTo(wsTwoOnA.file, eOwner);
+      const planE = await actions.consoleRestorePlan(twoOnE);
+      ok("the console's wizard: from another server, added as new", planE.ok && planE.data.otherServer === true && planE.data.mode === "AS_NEW", planE);
+      ok("  a fresh code", (await stepUp()).ok);
+      const noKey = await actions.consoleStartRestore({ backupId: twoOnE, passphrase: PASS, confirm: "zzrstwo" });
+      ok("  without the other server's key: refused at once", !noKey.ok && /different PLATFORM_MASTER_KEY/.test(noKey.ok ? "" : noKey.error), noKey);
+      ok("  a fresh code", (await stepUp()).ok);
+      const badKey = await actions.consoleStartRestore({ backupId: twoOnE, passphrase: PASS, confirm: "zzrstwo", otherServerKey: "not a key" });
+      ok("  a key that isn't one: refused at once, without echoing it", !badKey.ok && !(badKey.ok ? "" : badKey.error).includes("not a key"), badKey);
+      ok("  a fresh code", (await stepUp()).ok);
+      const viaConsole = await actions.consoleStartRestore({ backupId: twoOnE, passphrase: PASS, confirm: "zzrstwo", otherServerKey: realKey });
+      await pending;
+      registry.forgetRegistry();
+      files.forgetRememberedFiles();
+      const consoleRun = viaConsole.ok ? await control().restoreRun.findUnique({ where: { id: viaConsole.data.runId } }) : null;
+      ok("  with A's key typed: the worker restores it, SUCCEEDED", viaConsole.ok && consoleRun?.status === "SUCCEEDED", { viaConsole, status: consoleRun?.status, error: consoleRun?.error });
+      const twoOnEnow = await registry.tenantById(W2);
+      const twoSeen = await runAsTenant(twoOnEnow!, async () => ({
+        secret: await decryptSecret(fixtures[W2]!.cipher).catch(() => "unreadable"),
+        doc: await files.dataUrlOf(fixtures[W2]!.doc).catch(() => "missing"),
+      }));
+      ok("  its sealed value and its document open on E", twoSeen.secret === "vault-zzrstwo" && twoSeen.doc === fixtures[W2]!.docUrl, { secret: twoSeen.secret });
+      ok("  the hand-off file is gone", !(await jobs.passphraseWaiting(viaConsole.ok ? viaConsole.data.runId : "x", "restore")));
+      const everything = JSON.stringify({ runs: await control().restoreRun.findMany(), audit: await control().platformAuditLog.findMany({ where: { action: "backup.restore" } }) });
+      ok("  A's key is in no run, log or audit entry", !everything.includes(aRaw));
+      ok("  the audit entry says it came from another server", /"fromAnotherServer":true/.test(everything));
     } finally {
       process.env.PLATFORM_MASTER_KEY = realKey;
     }

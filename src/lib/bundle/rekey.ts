@@ -33,7 +33,7 @@ export type FromAnotherServer = {
 };
 
 /** The other server's keys from SOURCE_PLATFORM_MASTER_KEY (and SOURCE_AUTH_SECRET, optional). Throws saying what is missing. */
-export function otherServerKeysFromEnv(env: NodeJS.ProcessEnv = process.env): OtherServerKeys {
+export function otherServerKeysFromEnv(env: Record<string, string | undefined> = process.env): OtherServerKeys {
   const raw = env.SOURCE_PLATFORM_MASTER_KEY?.trim();
   if (!raw) throw new Error("Set SOURCE_PLATFORM_MASTER_KEY to the other server's PLATFORM_MASTER_KEY (and SOURCE_AUTH_SECRET to its AUTH_SECRET if it is older than its platform key).");
   const platform = platformKeyOf(raw);

@@ -14,7 +14,7 @@ import { describeWriteError, insertWorkspaceRows, putBackSnapshot, removeInserte
 import { controlRowsJson, decodeControlRows, type ControlRowsFile } from "@/lib/bundle/control-rows";
 import { serverFacts } from "@/lib/bundle/console-data";
 import { BundleFormatError, bundlePassphraseOpens, readBundle, readBundleHeader, type BundleHeader, type BundleManifest, type ManifestEntry } from "@/lib/bundle/format";
-import { bundlePath, freeSpace, takePassphrase } from "@/lib/bundle/jobs";
+import { bundlePath, freeSpace, takeRestoreHandoff } from "@/lib/bundle/jobs";
 import {
   RESTORE_HEARTBEAT_MS,
   RESTORE_STALE_AFTER_MS,
@@ -37,7 +37,7 @@ import { closeControlDb, controlConfigured, controlDb } from "@/lib/platform/con
 import { refreshEntitlements } from "@/lib/platform/entitlements";
 import { platformKeyFingerprint, sealForTenant } from "@/lib/platform/kek";
 import { resealFromOtherServer, type OtherServerKeys } from "@/lib/backup/at-rest";
-import { madeUnder, rekeyControlRows, type FromAnotherServer } from "@/lib/bundle/rekey";
+import { madeUnder, otherServerKeysFromEnv, rekeyControlRows, type FromAnotherServer } from "@/lib/bundle/rekey";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase, dropWorkspaceDatabase, withoutRoleLimits, type WorkspaceDatabase } from "@/lib/platform/provisioner";
 import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, storageBox, storageBoxFor } from "@/lib/storage/box";
@@ -1920,7 +1920,20 @@ async function staffLabel(id: string | null): Promise<string> {
  * the checks run in-process. The passphrase is taken from its sealed handoff first, before anything can fail.
  */
 export async function runRestoreJob(runId: string): Promise<RestoreOutcome> {
-  const passphrase = await takePassphrase(runId, "restore");
+  const handed = await takeRestoreHandoff(runId);
+  const passphrase = handed?.passphrase ?? null;
+  // A workspace backup from another server: its keys, as given in the wizard, in memory for this run only.
+  let fromAnother: FromAnotherServer | null = null;
+  if (handed?.otherServer) {
+    try {
+      fromAnother = {
+        keys: otherServerKeysFromEnv({ SOURCE_PLATFORM_MASTER_KEY: handed.otherServer.masterKey, SOURCE_AUTH_SECRET: handed.otherServer.authSecret ?? undefined, PLATFORM_MASTER_KEY: process.env.PLATFORM_MASTER_KEY }),
+        renameClosedClash: handed.otherServer.renameClosedClash,
+      };
+    } catch (err) {
+      return refuseRun(runId, rowLog(runId), `${err instanceof Error ? err.message.replace(/SOURCE_PLATFORM_MASTER_KEY/g, "The other server's key") : String(err)} Nothing has been changed.`);
+    }
+  }
   if (!controlConfigured()) throw new Error("No control plane: CONTROL_DATABASE_URL is not set.");
   const row = await controlDb().restoreRun.findUnique({ where: { id: runId } });
   if (!row || row.status !== "RUNNING")
@@ -1955,7 +1968,7 @@ export async function runRestoreJob(runId: string): Promise<RestoreOutcome> {
     if (kind === "full") await abandonFullRestore(runId, why);
     return refuseRun(runId, rowLog(runId), why);
   }
-  return runRestore(runId, kind, source, passphrase, options, row.startedById);
+  return runRestore(runId, kind, source, passphrase, options, row.startedById, undefined, fromAnother);
 }
 
 /** The restore itself, once its run exists — shared by the worker and the script. */
