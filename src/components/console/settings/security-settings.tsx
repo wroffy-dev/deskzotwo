@@ -132,7 +132,7 @@ export function TwoFactorPolicyEditor({
             {production && (
               <p className="font-medium text-danger">This is the production installation: System health counts two-factor off as failing.</p>
             )}
-            <StepUpCodeField value={code} onChange={setCode} disabled={action.pending} />
+            <StepUpCodeField always value={code} onChange={setCode} disabled={action.pending} />
           </>
         ) : (
           <>
@@ -141,7 +141,7 @@ export function TwoFactorPolicyEditor({
               Everyone signed in without a code is asked for one on their next page — you too, if you signed in with a password alone. Staff who never set
               up an authenticator set one up before they get in.
             </p>
-            <StepUpCodeField value={code} onChange={setCode} disabled={action.pending} optionalNote="A fresh code, if you have an authenticator set up — leave it empty if you don't yet. Every other owner is told." />
+            <StepUpCodeField always value={code} onChange={setCode} disabled={action.pending} optionalNote="A fresh code, if you have an authenticator set up — leave it empty if you don't yet. Every other owner is told." />
           </>
         )}
       </ConfirmDialog>

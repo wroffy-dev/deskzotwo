@@ -108,7 +108,7 @@ export function CloseWorkspaceButton({ tenant }: { tenant: { id: string; slug: s
                 { label: "Undo", value: "Not possible" },
               ]}
             />
-            <StepUpCodeField value={code} onChange={setCode} disabled={pending} optionalNote="A fresh code — each one works once." />
+            <StepUpCodeField always value={code} onChange={setCode} disabled={pending} optionalNote="A fresh code — each one works once." />
           </ConfirmBody>
         )}
       </Dialog>

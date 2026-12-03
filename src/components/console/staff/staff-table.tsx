@@ -329,7 +329,7 @@ function ChangeRoleDialog({ row, onClose }: { row: StaffRow; onClose: () => void
               { label: "Signed in now", value: row.liveSessions > 0 ? `${plural(row.liveSessions, "session")}, kept` : "Nowhere" },
             ]}
           />
-          <StepUpCodeField value={code} onChange={setCode} disabled={action.pending} />
+          <StepUpCodeField always value={code} onChange={setCode} disabled={action.pending} />
         </>
       )}
     </ConfirmDialog>
@@ -420,7 +420,7 @@ function RowConfirmDialog({ pending, onClose }: { pending: Exclude<Pending, { ki
       onConfirm={() => action.run(() => spec.run(code), { success: spec.success, onDone: onClose })}
     >
       {spec.body}
-      {spec.needsCode && <StepUpCodeField value={code} onChange={setCode} disabled={action.pending} />}
+      {spec.needsCode && <StepUpCodeField always value={code} onChange={setCode} disabled={action.pending} />}
     </ConfirmDialog>
   );
 }
@@ -496,7 +496,7 @@ function PasswordLinkDialog({ row, mode, onClose }: { row: StaffRow; mode: "link
               link to choose it is emailed to {row.email} and shown here once.
             </p>
           )}
-          <StepUpCodeField value={code} onChange={setCode} disabled={action.pending} />
+          <StepUpCodeField always value={code} onChange={setCode} disabled={action.pending} />
         </ConfirmBody>
       )}
     </Dialog>

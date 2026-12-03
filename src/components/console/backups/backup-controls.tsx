@@ -16,7 +16,7 @@ import {
 } from "@/actions/platform/console-backups";
 import { StatusPill } from "@/components/console/kit/status";
 import { ConfirmBody, ConfirmDialog } from "@/components/console/kit/confirm-dialog";
-import { StepUpCodeField } from "@/components/console/kit/step-up-code";
+import { StepUpCodeField, useStepUpReady } from "@/components/console/kit/step-up-code";
 import { useConsoleAction } from "@/components/console/kit/use-console-action";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -223,12 +223,13 @@ export function BackupRowActions({ row }: { row: { id: string; status: string; f
 function DownloadBody({ id, label, onDone }: { id: string; label: string; onDone: () => void }) {
   const { pending, error, run } = useConsoleAction<{ until: string }>();
   const [code, setCode] = useState("");
+  const codeReady = useStepUpReady();
   return (
     <ConfirmBody
       confirmLabel="Download"
       pending={pending}
       error={error}
-      confirmDisabled={code.length !== 6}
+      confirmDisabled={!codeReady(code)}
       onCancel={onDone}
       onConfirm={() =>
         run(() => consoleBackupStepUp(code), {
@@ -309,6 +310,7 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
   } | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const [code, setCode] = useState("");
+  const codeReady = useStepUpReady();
   const [putBack, setPutBack] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const { pending, error, run } = useConsoleAction<{
@@ -344,7 +346,7 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
       typed={p.confirmText}
       pending={pending}
       error={error}
-      confirmDisabled={blocked || !passphrase || code.length !== 6}
+      confirmDisabled={blocked || !passphrase || !codeReady(code)}
       onCancel={onDone}
       onConfirm={({ typed }) =>
         run(

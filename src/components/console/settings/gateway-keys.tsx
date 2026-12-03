@@ -276,7 +276,7 @@ export function GatewayKeysEditor({
           >
             {removing && <p>{removing.def.loss}</p>}
             <p className="text-xs text-muted">It is deleted from the platform, not kept aside: to use it again, paste it in again.</p>
-            <StepUpCodeField value={removeCode} onChange={setRemoveCode} disabled={remove.pending} />
+            <StepUpCodeField always value={removeCode} onChange={setRemoveCode} disabled={remove.pending} />
           </ConfirmDialog>
         </>
       )}
@@ -380,7 +380,7 @@ function KeyForm({
         )}
       </div>
 
-      <StepUpCodeField value={code} onChange={setCode} disabled={action.pending} />
+      <StepUpCodeField always value={code} onChange={setCode} disabled={action.pending} />
 
       <ActionNoticeRegion notice={action.error ? { tone: "error", message: action.error } : null} />
 

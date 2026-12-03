@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, KeyRound, Mail, Smartphone } from "lucide-react";
 import { consoleMyPasswordLink } from "@/actions/platform/console-admin";
+import { CodeReminderPanel } from "@/components/console/account/code-reminder";
 import { Preferences } from "@/components/console/account/preferences";
 import { MySessions } from "@/components/console/account/sessions-table";
 import { ActionButton } from "@/components/console/kit/action-button";
@@ -113,6 +114,8 @@ export default async function ConsoleAccountPage() {
               </SecurityItem>
             </div>
           </Panel>
+
+          <CodeReminderPanel />
 
           <Panel title="Preferences" description="Kept in this browser only — nobody else sees them.">
             <Preferences />

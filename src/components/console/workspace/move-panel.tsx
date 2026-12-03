@@ -9,7 +9,7 @@ import { ImpactList } from "@/components/console/kit/impact";
 import { AutoRefresh } from "@/components/console/kit/refresh";
 import { RelativeTime } from "@/components/console/kit/relative-time";
 import { StatusPill } from "@/components/console/kit/status";
-import { StepUpCodeField } from "@/components/console/kit/step-up-code";
+import { StepUpCodeField, useStepUpReady } from "@/components/console/kit/step-up-code";
 import { useConsoleAction } from "@/components/console/kit/use-console-action";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -80,6 +80,7 @@ function AppButton({ tenant, view }: { tenant: { id: string; name: string }; vie
   const { pending, error, run, reset } = useConsoleAction<{ name: string }>();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
+  const codeReady = useStepUpReady();
   const away = !view.app.here;
   const label = away ? `Run its code on ${view.here.name}` : "Bring its code back";
 
@@ -108,7 +109,7 @@ function AppButton({ tenant, view }: { tenant: { id: string; name: string }; vie
           confirmLabel={away ? "Run it there" : "Bring it back"}
           pending={pending}
           error={error}
-          confirmDisabled={code.length !== 6}
+          confirmDisabled={!codeReady(code)}
           onCancel={dismiss}
           onConfirm={() => run(() => consoleSetWorkspaceApp(tenant.id, away, code), { success: away ? "Its container is being started there." : "Its code is back on the CRM’s own server.", onDone: () => setOpen(false) })}
         >
@@ -172,6 +173,7 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
   const [target, setTarget] = useState("");
   const [withApp, setWithApp] = useState(true);
   const [code, setCode] = useState("");
+  const codeReady = useStepUpReady();
   const chosen = view.choices.find((c) => c.id === target);
 
   function dismiss() {
@@ -201,7 +203,7 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
           confirmLabel="Move workspace"
           pending={pending}
           error={error}
-          confirmDisabled={!chosen || code.length !== 6}
+          confirmDisabled={!chosen || !codeReady(code)}
           onCancel={dismiss}
           onConfirm={() =>
             run(() => consoleMoveWorkspace(tenant.id, target, code, withApp && chosen?.app === true), {
@@ -251,6 +253,7 @@ function RemoveCopyButton({ tenant, move }: { tenant: { id: string; name: string
   const { pending, error, run, reset } = useConsoleAction<null>();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
+  const codeReady = useStepUpReady();
 
   function dismiss() {
     if (pending) return;
@@ -279,7 +282,7 @@ function RemoveCopyButton({ tenant, move }: { tenant: { id: string; name: string
           tone="danger"
           pending={pending}
           error={error}
-          confirmDisabled={code.length !== 6}
+          confirmDisabled={!codeReady(code)}
           onCancel={dismiss}
           onConfirm={() => run(() => consoleRemoveOldWorkspaceCopy(tenant.id, move.id, code), { success: "The old copy is being removed.", onDone: () => setOpen(false) })}
         >
