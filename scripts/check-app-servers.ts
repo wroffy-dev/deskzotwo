@@ -219,7 +219,173 @@ async function main() {
     ok("ready: its code goes there, on a port of its own", !!placed && "placed" in placed && placed.placed === "US DB" && (await row(gamma)).appServerId === us && (await row(gamma)).appPort === 3100, { placed, row: await row(gamma) });
     ok("asked again: nothing", (await apps.placeNewWorkspaceApp(gamma)) === null);
     ok("never the first workspace", (await apps.placeNewWorkspaceApp(root)) === null && (await row(root)).appServerId === null);
-    await apps.setAppServer(us, false);
+
+    section("Its own HTTPS proxy, on Cloudflare (app-gate)");
+    const gate = await import("../src/lib/platform/app-gate");
+    const { setSetting, setSecret } = await import("../src/lib/platform/settings");
+    // As the agent makes it (src/agent/agent.py: app_mac(password, "deskzo gate v1")).
+    ok("its proof made the way the agent makes it", gate.gateProofOf("check") === "vt3c4GSMMczkGqfSZForuZCutUC9_IQjYtPgWEECD-c");
+    ok("only an address on the internet is probed", gate.publicIpv4("4.213.32.104") && !["10.0.1.4", "172.16.0.4", "192.168.1.1", "127.0.0.1", "100.64.0.1", "169.254.1.1", "0.0.0.0", "224.0.0.1", "300.1.1.1", "", null].some((x) => gate.publicIpv4(x)));
+    // A Cloudflare zone and a gate, in this process: fetch answers for both.
+    type Rec = { id: string; type: string; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string | null };
+    let records: Rec[] = [];
+    let nextId = 1;
+    const answering = new Map<string, string>(); // address → what its gate says
+    const calls: string[] = [];
+    let cfRefuse = 0;
+    const realFetch = globalThis.fetch;
+    const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.protocol === "http:" && url.pathname === "/.well-known/deskzo-gate") {
+        const said = answering.get(url.hostname);
+        if (said === undefined) throw new TypeError("fetch failed");
+        return new Response(said, { status: 200 });
+      }
+      if (url.hostname !== "api.cloudflare.com") return realFetch(input, init);
+      calls.push(`${method} ${url.pathname.replace(/^\/client\/v4\/zones\/[^/]+/, "")}`);
+      if (cfRefuse) return reply(cfRefuse, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
+      const path = url.pathname.replace(/^\/client\/v4\/zones\/[^/]+/, "");
+      if (path === "" && method === "GET") return reply(200, { success: true, result: { name: "deskzo.example" } });
+      if (path === "/dns_records" && method === "GET") {
+        const name = url.searchParams.get("name");
+        const starts = url.searchParams.get("comment.startswith");
+        return reply(200, { success: true, result: records.filter((r) => (!name || r.name === name) && (!starts || (r.comment ?? "").startsWith(starts))) });
+      }
+      if (path === "/dns_records" && method === "POST") {
+        const r = { id: `r${nextId++}`, ...(JSON.parse(String(init?.body)) as Omit<Rec, "id">) };
+        records.push(r);
+        return reply(200, { success: true, result: r });
+      }
+      const id = /^\/dns_records\/(.+)$/.exec(path)?.[1];
+      if (id && method === "PATCH") {
+        records = records.map((r) => (r.id === id ? { ...r, ...(JSON.parse(String(init?.body)) as Partial<Rec>) } : r));
+        return reply(200, { success: true, result: records.find((r) => r.id === id) });
+      }
+      if (id && method === "DELETE") {
+        records = records.filter((r) => r.id !== id);
+        return reply(200, { success: true, result: { id } });
+      }
+      return reply(404, { success: false, errors: [{ message: "no such call" }] });
+    }) as typeof fetch;
+    const IP = "4.213.32.104";
+    const proof = gate.gateProofOf(PASSWORD);
+    const mine = () => records.filter((r) => (r.comment ?? "").startsWith("deskzo-gate:"));
+    const gateRow = async () => (await apps.listAppServers()).find((r) => r.id === us)!.gate;
+    let clock = Date.now();
+    const sync = (caller: string | null, force = true) => gate.syncGate(us, caller, { force, now: clock });
+    try {
+      // The other workspace's address already has a record of somebody else's; a third isn't served by the gate.
+      await tenant("delta", us, { appServerId: us, appPort: 3101 });
+      await tenant("omega", us, { appServerId: us, appPort: 3102 });
+      records.push({ id: "wild", type: "A", name: "*.deskzo.example", content: "98.70.54.242", proxied: true, comment: null });
+      records.push({ id: "theirs", type: "CNAME", name: "delta.deskzo.example", content: "elsewhere.example", proxied: false, comment: null });
+      await say(status({ gate: { hosts: ["gamma.deskzo.example", "delta.deskzo.example", "Bad Host!", "stranger.deskzo.example"] } }));
+
+      answering.set(IP, proof);
+      await sync(IP);
+      ok("Cloudflare not connected: nothing changes, and the console says so", mine().length === 0 && /isn't connected/.test((await gateRow()).note ?? ""), await gateRow());
+      answering.delete(IP);
+      await control.dbServer.update({ where: { id: us }, data: { gateIp: null, gateSeenAt: null } });
+      await setSetting("cloudflare.zoneId", "zone-1", "check");
+      await setSecret("cloudflare.apiToken", "cf-token", "check");
+
+      await sync(IP);
+      ok("its gate doesn't answer: no record", mine().length === 0 && (await gateRow()).ready === false && (await gateRow()).ip === null, await gateRow());
+      answering.set(IP, "somebody else's page");
+      await sync(IP);
+      ok("an answer without its proof: no record", mine().length === 0 && (await gateRow()).ready === false);
+      answering.set(IP, proof);
+      await sync("10.0.1.4");
+      ok("a private caller address is never probed", mine().length === 0 && (await gateRow()).ready === false);
+      await sync(IP);
+      const g = mine();
+      ok(
+        "it answers with its proof: an A record per workspace it serves, to that address",
+        g.length === 1 && g[0]!.name === "gamma.deskzo.example" && g[0]!.content === IP && g[0]!.type === "A" && g[0]!.comment === `deskzo-gate:${us}:${gamma}`,
+        records,
+      );
+      ok("proxied as the domain's *. record is", g[0]!.proxied === true && g[0]!.ttl === 1, g[0]);
+      ok("never a name the gate doesn't serve, nor one of somebody else's", !records.some((r) => r.name === "omega.deskzo.example" || r.name === "stranger.deskzo.example") && records.find((r) => r.id === "theirs")?.content === "elsewhere.example");
+      const shown = await gateRow();
+      ok("the console sees it, and why the other is left", shown.ready && shown.ip === IP && shown.pointed.join() === "gamma.deskzo.example" && /delta\.deskzo\.example already has a DNS record/.test(shown.note ?? ""), shown);
+
+      const before = calls.length;
+      await sync(IP, false);
+      ok("asked again within the minute: nothing asked of Cloudflare", calls.length === before);
+      clock += 60_000;
+      await sync(IP, false);
+      ok("a minute later: looks again, changes nothing", calls.length > before && mine().length === 1 && records.length === 3);
+
+      const NEW = "4.213.32.105";
+      answering.set(NEW, proof);
+      await sync(NEW);
+      ok("a new address that answers: the record follows it", mine().length === 1 && mine()[0]!.content === NEW && mine()[0]!.id === g[0]!.id, mine());
+      answering.delete(NEW);
+      clock += 60_000;
+      await sync(IP);
+      ok("asked from an address that answers, the old one gone: back to it", mine()[0]?.content === IP, mine());
+
+      records.push({ ...mine()[0]!, id: "dup" });
+      await sync(IP);
+      ok("a second record of its own for one name is deleted", mine().length === 1, mine());
+
+      answering.delete(IP);
+      clock += 2 * 60_000;
+      await sync(IP);
+      ok("stops answering: kept for five minutes", mine().length === 1 && (await gateRow()).ready);
+      clock += 4 * 60_000;
+      await sync(IP);
+      ok("then its records are deleted: the CRM's server serves them again", mine().length === 0 && (await gateRow()).pointed.length === 0, await gateRow());
+      ok("and nobody else's is touched", records.some((r) => r.id === "wild") && records.some((r) => r.id === "theirs"));
+
+      answering.set(IP, proof);
+      await sync(IP);
+      await say(status({ gate: { hosts: ["delta.deskzo.example"] } }));
+      await sync(IP);
+      ok("a workspace the gate no longer serves: its record goes", !mine().some((r) => r.name === "gamma.deskzo.example"), mine());
+      await say(status({ gate: { hosts: ["gamma.deskzo.example"] } }));
+      await sync(IP);
+      ok("and comes back", mine().some((r) => r.name === "gamma.deskzo.example"));
+
+      cfRefuse = 403;
+      clock += 60_000;
+      await sync(IP);
+      ok("a token without DNS rights: said in words staff can act on", /Zone › DNS › Edit on deskzo\.example/.test((await gateRow()).note ?? ""), await gateRow());
+      ok("switching the server off then is refused, so nobody is sent to a gate about to go", /couldn't be pointed back/.test(await refusal(() => apps.setAppServer(us, false))) && (await control.dbServer.findUniqueOrThrow({ where: { id: us } })).appEnabled);
+      cfRefuse = 0;
+      await sync(IP);
+      ok("working again: pointed again", mine().length === 1);
+      await control.dbServer.update({ where: { id: uk }, data: { gateDns: { pointed: [], note: null, at: "" } } });
+      cfRefuse = 403;
+      ok("a server none of whose addresses was ever pointed is switched off whatever Cloudflare says", (await refusal(() => apps.setAppServer(uk, false))) === "");
+      cfRefuse = 0;
+
+      // Its code back on the CRM's server: its record goes at once, not at the next look.
+      await apps.setWorkspaceApp(gamma, false);
+      for (let i = 0; i < 50 && mine().length; i++) await new Promise((r) => setTimeout(r, 50));
+      ok("a workspace brought back: its record goes at once", mine().length === 0, mine());
+      await apps.setWorkspaceApp(gamma, true);
+      await say(status({ gate: { hosts: ["gamma.deskzo.example"] } }));
+      clock = Date.now();
+      await sync(IP);
+      ok("put there again: pointed again", mine().length === 1);
+
+      // The agent's ask carries where it asked from.
+      await control.dbServer.update({ where: { id: us }, data: { gateCheckedAt: null, gateIp: null, gateSeenAt: null } });
+      records = records.filter((r) => !(r.comment ?? "").startsWith("deskzo-gate:"));
+      const when = String(Math.floor(Date.now() / 1000));
+      const body = JSON.stringify({ status: status({ gate: { hosts: ["gamma.deskzo.example"] } }) });
+      await apps.appWork({ host: "10.2.0.4", at: when, sign: apps.signWork(PASSWORD, when, "10.2.0.4", body), body, caller: IP });
+      for (let i = 0; i < 50 && !mine().length; i++) await new Promise((r) => setTimeout(r, 50));
+      ok("the agent's ask points them, from the address it asked from", mine().length === 1 && mine()[0]!.content === IP, mine());
+
+      await apps.setAppServer(us, false);
+      ok("switched off: its records go first", mine().length === 0 && records.length === 2, records);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
 
     section("The relay");
     const relayFile = "../deploy/db-relay.mjs";

@@ -39,7 +39,12 @@ export async function cloudflareConfig(): Promise<CloudflareConfig | null> {
 
 type Envelope<T> = { success?: boolean; errors?: { code?: number; message?: string }[]; result?: T };
 
-async function call<T>(cfg: CloudflareConfig, method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+/** One call on the zone (`path` after /zones/<id>, "" for the zone itself). Also the gate's DNS records (src/lib/platform/app-gate.ts). */
+export async function cloudflareCall<T>(cfg: CloudflareConfig, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+  return call<T>(cfg, method, path, body);
+}
+
+async function call<T>(cfg: CloudflareConfig, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API}/zones/${encodeURIComponent(cfg.zoneId)}${path}`, {

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { clientIpFrom } from "@/lib/client-ip";
 import { AppWorkRefused, appWork } from "@/lib/platform/app-servers";
 import { onlyWorkspaceId } from "@/lib/platform/workspace-hosts";
 
@@ -21,7 +22,9 @@ export async function POST(request: NextRequest) {
   const body = await request.text();
   if (body.length > MAX) return NextResponse.json({ error: "Too long." }, { status: 413, headers: NO_STORE });
   try {
-    const work = await appWork({ host: request.headers.get("x-deskzo-host"), at: request.headers.get("x-deskzo-at"), sign: request.headers.get("x-deskzo-sign"), body });
+    // Where it asked from: its public address, where its own HTTPS proxy is looked for (src/lib/platform/app-gate.ts).
+    const caller = clientIpFrom(request.headers);
+    const work = await appWork({ host: request.headers.get("x-deskzo-host"), at: request.headers.get("x-deskzo-at"), sign: request.headers.get("x-deskzo-sign"), body, caller });
     return NextResponse.json(work, { headers: NO_STORE });
   } catch (err) {
     if (err instanceof AppWorkRefused) return NextResponse.json({ error: err.message }, { status: 403, headers: NO_STORE });

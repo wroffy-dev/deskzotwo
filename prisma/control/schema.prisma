@@ -383,6 +383,12 @@ model DbServer {
   appEnabled        Boolean        @default(false)
   appSeenAt         DateTime?
   appStatus         Json?
+  /// Its own HTTPS proxy (src/lib/platform/app-gate.ts): the public address it proved itself at, when, when it was
+  /// last checked, and its workspaces' DNS records on Cloudflare ({ pointed, note, at }).
+  gateIp            String?
+  gateSeenAt        DateTime?
+  gateCheckedAt     DateTime?
+  gateDns           Json?
   createdBy         String?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt

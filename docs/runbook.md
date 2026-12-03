@@ -572,6 +572,16 @@ How it works:
 - Firewalls: on that server, 80 and 443 from everyone (NSG, and ufw if on: `sudo ufw allow 80,443/tcp`); on the CRM's server, 3099 from that server's private address (`sudo ufw allow from <its private address> to any port 3099 proto tcp`, and the NSG if it limits the private network). Without 3099 the gate still serves each workspace from its container, but not its backups and imports.
 - Switching workspaces' code off on that server removes the gate: nothing there listens on 80 or 443 then.
 
+**Pointed by the CRM itself, on Cloudflare (agent 1.7.1+, `src/lib/platform/app-gate.ts`).** With Settings › Custom domains connected to the zone the platform domain is in, nobody needs to add the records by hand:
+
+- **Proof first.** Each time that server's agent asks for work (once a minute), the CRM asks the address it asked from, over plain HTTP, for `/.well-known/deskzo-gate`. The gate answers with a code made from that server's Postgres password (HMAC, "deskzo gate v1"), which only that server and the CRM hold. Only an address that answers it is used: a closed port 80 or a stopped gate changes nothing. This needs `TRUST_PROXY=1` on the CRM (set in `deploy/azure/docker-compose.yml`), and `TRUST_PROXY_CLOUDFLARE=1` if the CRM's own address is proxied by Cloudflare.
+- **Then the records.** For each workspace the gate serves, an A record `<slug>.<platform domain>` → that address, for every platform domain in the zone; proxied (orange cloud) if the domain's `*.` record is. Each is tagged in its comment `deskzo-gate:<server>:<workspace>`: the only records the CRM changes or deletes. A name that already has a record of someone else's is left alone, and the console says so.
+- **Back by itself.** If the gate hasn't answered for five minutes, its records are deleted and `*.` sends those workspaces to the CRM's server again. A workspace whose code is brought back has its record deleted at once. If the server's address changes, the records follow it.
+- **Switching off** deletes its records first, and is refused while Cloudflare can't be reached (delete them by hand then: Cloudflare › DNS, comment starting `deskzo-gate:`). A server none of whose addresses was ever pointed switches off regardless.
+- **The token** (Settings › Custom domains) also needs **Zone › DNS › Edit** on the zone; without it the console says so and nothing is pointed.
+- Custom domains (erp.acme.com) and platform domains outside the zone still reach the CRM's server.
+- A request for an address that just left the server still reaches the gate (DNS takes a minute or two): it sends it to the CRM's main app.
+
 Check: `npm run check:app-servers` (a local scratch Postgres superuser in `DATABASE_URL`, any `PLATFORM_MASTER_KEY`).
 
 ## 8. Before the first paying customer

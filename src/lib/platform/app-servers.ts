@@ -3,6 +3,7 @@ import { restoreInProgressFor } from "@/lib/backup/maintenance";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { DbServerRefused, enrollUrl, privateIpv4 } from "@/lib/platform/db-servers";
 import { openForPlatform } from "@/lib/platform/kek";
+import { gateDnsOf, GATE_FRESH_MS } from "@/lib/platform/app-gate";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { storageBoxFor, storageBoxState } from "@/lib/storage/box";
 import { activeTenants, forgetRegistry, movingTenants } from "@/lib/tenancy/registry";
@@ -61,6 +62,8 @@ export type AppServerStatus = {
   relay: boolean;
   error: string | null;
   workspaces: { id: string; port: number; image: string | null; healthy: boolean; state: string }[];
+  /** Its own HTTPS proxy (agent 1.7.1+): the addresses it serves. */
+  gate: { hosts: string[] } | null;
 };
 
 export type AppServerRow = {
@@ -72,6 +75,11 @@ export type AppServerRow = {
   /** Why it can't run workspaces' code now; null: it can. */
   problem: string | null;
   workspaces: number;
+  /**
+   * Its own HTTPS proxy (src/lib/platform/app-gate.ts): the public address it proved itself at and when, whether its
+   * workspaces' addresses may point there now, which do on Cloudflare, and anything worth saying about them.
+   */
+  gate: { ip: string | null; seenAt: Date | null; ready: boolean; pointed: string[]; note: string | null };
 };
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
@@ -88,11 +96,29 @@ function statusOf(v: unknown): AppServerStatus | null {
       const x = (r ?? {}) as Record<string, unknown>;
       return { id: text(x.id, 64) ?? "", port: Number.isInteger(x.port) ? Number(x.port) : 0, image: image(x.image), healthy: x.healthy === true, state: text(x.state, 40) ?? "" };
     }),
+    gate: gateOf(o.gate),
   };
 }
 
-const APP_SELECT = { id: true, name: true, host: true, status: true, appEnabled: true, appSeenAt: true, appStatus: true } as const;
-type AppSelected = { id: string; name: string; host: string | null; status: string; appEnabled: boolean; appSeenAt: Date | null; appStatus: unknown };
+function gateOf(v: unknown): AppServerStatus["gate"] {
+  if (!v || typeof v !== "object") return null;
+  const hosts = (v as { hosts?: unknown }).hosts;
+  return { hosts: (Array.isArray(hosts) ? hosts : []).filter((h): h is string => typeof h === "string" && h.length <= 253 && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)).slice(0, 1000) };
+}
+
+const APP_SELECT = { id: true, name: true, host: true, status: true, appEnabled: true, appSeenAt: true, appStatus: true, gateIp: true, gateSeenAt: true, gateDns: true } as const;
+type AppSelected = {
+  id: string;
+  name: string;
+  host: string | null;
+  status: string;
+  appEnabled: boolean;
+  appSeenAt: Date | null;
+  appStatus: unknown;
+  gateIp: string | null;
+  gateSeenAt: Date | null;
+  gateDns: unknown;
+};
 
 const fresh = (seenAt: Date | null, now: number) => !!seenAt && now - seenAt.getTime() < APP_SEEN_MS;
 
@@ -117,6 +143,13 @@ async function rowsOf(rows: AppSelected[]): Promise<AppServerRow[]> {
     status: statusOf(r.appStatus),
     problem: problemOf(r),
     workspaces: counts.find((c) => c.appServerId === r.id)?._count._all ?? 0,
+    gate: {
+      ip: r.gateIp,
+      seenAt: r.gateSeenAt,
+      ready: r.appEnabled && !!r.gateIp && !!r.gateSeenAt && Date.now() - r.gateSeenAt.getTime() < GATE_FRESH_MS,
+      pointed: gateDnsOf(r.gateDns)?.pointed ?? [],
+      note: gateDnsOf(r.gateDns)?.note ?? null,
+    },
   }));
 }
 
@@ -140,6 +173,13 @@ export async function setAppServer(id: string, on: boolean): Promise<{ name: str
   const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
   if (on && (row.status !== "READY" || !row.host || !privateIpv4(row.host))) throw new DbServerRefused(`${row.name} isn't ready as a database server yet: its workspaces' code runs beside their databases.`);
+  if (!on) {
+    // Its gate goes with it: nobody may be sent there first.
+    const { clearGateRecords } = await import("@/lib/platform/app-gate");
+    await clearGateRecords(row.id).catch((err: unknown) => {
+      throw new DbServerRefused(`Its workspaces' addresses point at ${row.name} on Cloudflare and couldn't be pointed back: ${err instanceof Error ? err.message : String(err)} Try again, or delete those records by hand first.`);
+    });
+  }
   const back = await db.$transaction(async (tx) => {
     await tx.dbServer.update({ where: { id: row.id }, data: on ? { appEnabled: true } : { appEnabled: false, appSeenAt: null } });
     return on ? 0 : (await tx.tenant.updateMany({ where: { appServerId: row.id }, data: { appServerId: null, appPort: null } })).count;
@@ -194,9 +234,11 @@ export async function setWorkspaceApp(tenantId: string, on: boolean): Promise<{ 
   if (!t) throw new ConsoleRefused("That workspace no longer exists.");
   if (!on) {
     if (!t.appServerId) throw new ConsoleRefused("Its code runs on the CRM's own server already.");
-    const was = await db.dbServer.findUnique({ where: { id: t.appServerId }, select: { name: true } });
+    const was = await db.dbServer.findUnique({ where: { id: t.appServerId }, select: { id: true, name: true } });
     await db.tenant.update({ where: { id: t.id }, data: { appServerId: null, appPort: null } });
     forgetRegistry();
+    // Its addresses back to the CRM's server now, not at the next look (the gate sends it to the main app meanwhile).
+    if (was) void import("@/lib/platform/app-gate").then((g) => g.syncGate(was.id, null, { force: true })).catch((err: unknown) => console.error("[app-gate] sync failed", err));
     return { name: was?.name ?? "another server" };
   }
   if (t.isDefault) throw new ConsoleRefused("The first workspace is the installation's own and stays on the CRM's server.");
@@ -305,7 +347,7 @@ export type AppWork = {
 };
 
 /** A server's agent asking what to run, saying how it stands. Throws `AppWorkRefused` for anybody else. */
-export async function appWork(input: { host: string | null; at: string | null; sign: string | null; body: string }, now = Date.now()): Promise<AppWork> {
+export async function appWork(input: { host: string | null; at: string | null; sign: string | null; body: string; caller?: string | null }, now = Date.now()): Promise<AppWork> {
   const { host, at, sign, body } = input;
   if (!host || !privateIpv4(host) || !at || !/^\d{9,11}$/.test(at) || !sign) throw new AppWorkRefused("Not a server of ours.");
   if (Math.abs(now / 1000 - Number(at)) > 300) throw new AppWorkRefused("This server's clock is off by more than five minutes.");
@@ -316,7 +358,15 @@ export async function appWork(input: { host: string | null; at: string | null; s
     return want.length === got.length && timingSafeEqual(want, got);
   });
   if (!row) throw new AppWorkRefused("Not a server of ours.");
-  if (!row.appEnabled) return { enabled: false, workspaces: [], env: {}, databaseNames: [], mainOnly: [] };
+  // Its gate, from the address it asked from: after the answer, not holding it up (switched off: records go).
+  const gate = () => {
+    if (input.caller === undefined) return;
+    void import("@/lib/platform/app-gate").then((g) => g.syncGate(row.id, input.caller ?? null, { now })).catch((err: unknown) => console.error("[app-gate] sync failed", err));
+  };
+  if (!row.appEnabled) {
+    gate();
+    return { enabled: false, workspaces: [], env: {}, databaseNames: [], mainOnly: [] };
+  }
   let said: unknown;
   try {
     said = (JSON.parse(body) as { status?: unknown }).status;
@@ -325,6 +375,7 @@ export async function appWork(input: { host: string | null; at: string | null; s
   }
   const status = statusOf(said);
   await controlDb().dbServer.update({ where: { id: row.id }, data: { appSeenAt: new Date(now), ...(status ? { appStatus: status } : {}) } });
+  gate();
   const open = new Map([...(await activeTenants()), ...(await movingTenants())].map((t) => [t.id, t]));
   const mine = await controlDb().tenant.findMany({ where: { appServerId: row.id, dbServerId: row.id, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, orderBy: { createdAt: "asc" }, select: { id: true, slug: true, appPort: true } });
   const { hostsOf } = await import("@/lib/platform/workspace-hosts");
