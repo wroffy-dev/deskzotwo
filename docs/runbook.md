@@ -545,7 +545,7 @@ A workspace whose database is on a database server (§7.3) can have its code the
 
 Before:
 
-- The storage box set up, not a folder on the CRM's server, and no `RECORDINGS_DIR`.
+- Before any workspace's code goes there: the storage box set up, not a folder on the CRM's server, and no `RECORDINGS_DIR`. **Switch on** works without it (the server only gets ready); until then a new workspace's code stays on the CRM's server and the audit log says why.
 - Both servers' agents 1.6.0 or later, and the CRM's server about 4 GB free disk (the image is kept there), the other about 5.
 - The private network both ways (VNet peering). In the network security groups: 5432 on the CRM's server from that server's private address, and 3100–3999 on that server from the CRM's server's private address, and from nowhere else. Requests between them are plain HTTP inside the private network.
 
@@ -553,6 +553,7 @@ Then, in the admin console:
 
 1. Servers › that server › Database server › **Workspaces' code here › Switch on** (a fresh authenticator code). Within a few minutes it says **Ready**: the agent has the image and reaches the CRM's Postgres. If not, it says why.
 2. The workspace › Operations: **Run its code on …** when its database is there already, or **Move to another server** with **Run its code there too**. "Serving" beside it once requests go there.
+   A **new** workspace whose database is made there (its country, or chosen in New workspace) gets its code there by itself once it is set up. If the server isn't Ready at that moment, it stays on the CRM's server and the audit log says why (`tenant.app.skipped`): put it there later with the button.
 3. Back: **Bring its code back** there, or **Switch off** on the server, which brings every workspace's back. Moving its database away brings its code back first.
 
 How it works:

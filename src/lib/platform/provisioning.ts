@@ -12,6 +12,7 @@ import { templateMail } from "@/lib/platform/mail/templates";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase } from "@/lib/platform/provisioner";
 import { DbServerRefused, dbServerForCountry, placingDbServers, readyDbServer } from "@/lib/platform/db-servers";
+import { placeNewWorkspaceApp } from "@/lib/platform/app-servers";
 import { newKeyBundle, sealKeyBundle } from "@/lib/tenancy/keys";
 import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { forgetRegistry, subdomainHost } from "@/lib/tenancy/registry";
@@ -317,6 +318,17 @@ async function runJob(claimed: ClaimedJob): Promise<void> {
     await tx.platformAuditLog.create({ data: { actorKind: "SYSTEM", actor: "platform-worker", action: "tenant.provision.done", tenantId: tenant.id } });
   });
   forgetRegistry();
+
+  // 4. Its code beside its database, when that server runs workspaces' code. Never holds the setup up: the CRM's own
+  // server serves it meanwhile, and when it can't go there now, the audit log says why (staff put it there later).
+  const app = await placeNewWorkspaceApp(tenant.id).catch((err: unknown) => ({ skipped: err instanceof Error ? err.message : String(err), server: null }));
+  if (app) {
+    await control.platformAuditLog
+      .create({
+        data: { actorKind: "SYSTEM", actor: "platform-worker", action: "placed" in app ? "tenant.app.away" : "tenant.app.skipped", tenantId: tenant.id, detail: "placed" in app ? { server: app.placed } : { server: app.server, why: app.skipped.slice(0, 500) } },
+      })
+      .catch((err) => console.error("[provisioning] the audit log could not be written", err));
+  }
 
   const host = subdomainHost(tenant.slug);
   // Queued (src/lib/platform/mail/queue.ts), once per setup: a provider hiccup delays it instead of losing it.
