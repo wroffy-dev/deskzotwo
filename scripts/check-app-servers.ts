@@ -92,7 +92,7 @@ async function main() {
 
     section("Who may ask");
     const before = Date.now();
-    ok("a server not switched on is told nothing", JSON.stringify(await ask()) === JSON.stringify({ enabled: false, workspaces: [], env: {}, databaseNames: [] }));
+    ok("a server not switched on is told nothing", JSON.stringify(await ask()) === JSON.stringify({ enabled: false, workspaces: [], env: {}, databaseNames: [], mainOnly: [] }));
     ok("nor remembered as heard from", (await control.dbServer.findUniqueOrThrow({ where: { id: us } })).appSeenAt === null);
     ok("switched on before the storage box is set up (nothing goes there yet)", (await refusal(() => apps.setAppServer(us, true))) === "");
     await apps.setAppServer(us, false);
@@ -166,6 +166,9 @@ async function main() {
     await control.tenant.update({ where: { id: held }, data: { appServerId: us, appPort: 3200 } });
     const work = await say(status());
     ok("the server is told those, and not one that is suspended", work.workspaces.map((w) => `${w.slug}:${w.port}`).sort().join() === [`acme:${a.appPort}`, `beta:${b.appPort}`].join(), work.workspaces);
+    const acmeWork = work.workspaces.find((w) => w.slug === "acme");
+    ok("with every address that reaches each, for its own HTTPS proxy", !!acmeWork && acmeWork.hosts.includes("acme.deskzo.example") && acmeWork.hosts.every((h) => /^[a-z0-9.-]+$/.test(h)), acmeWork);
+    ok("and the paths that stay on the CRM's server", work.mainOnly.includes("/api/backups/*") && work.mainOnly.includes("/api/platform/*"), work.mainOnly);
     ok("another server is told nothing of them", !(await ask({ host: "10.3.0.4", password: PASSWORD + "other" })).enabled);
 
     section("What the HTTPS proxy is told");

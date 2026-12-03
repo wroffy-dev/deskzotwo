@@ -295,10 +295,13 @@ export class AppWorkRefused extends Error {}
 
 export type AppWork = {
   enabled: boolean;
-  workspaces: { id: string; slug: string; port: number }[];
+  /** `hosts`: every address that reaches it, for that server's own HTTPS proxy (agent 1.7+, its "gate"). */
+  workspaces: { id: string; slug: string; port: number; hosts: string[] }[];
   env: Record<string, string>;
   /** Names its containers find at the CRM server's relay. */
   databaseNames: string[];
+  /** Paths the gate sends to the CRM server's main app, as the CRM server's own proxy does (`MAIN_ONLY_PATHS`). */
+  mainOnly: readonly string[];
 };
 
 /** A server's agent asking what to run, saying how it stands. Throws `AppWorkRefused` for anybody else. */
@@ -313,7 +316,7 @@ export async function appWork(input: { host: string | null; at: string | null; s
     return want.length === got.length && timingSafeEqual(want, got);
   });
   if (!row) throw new AppWorkRefused("Not a server of ours.");
-  if (!row.appEnabled) return { enabled: false, workspaces: [], env: {}, databaseNames: [] };
+  if (!row.appEnabled) return { enabled: false, workspaces: [], env: {}, databaseNames: [], mainOnly: [] };
   let said: unknown;
   try {
     said = (JSON.parse(body) as { status?: unknown }).status;
@@ -322,9 +325,16 @@ export async function appWork(input: { host: string | null; at: string | null; s
   }
   const status = statusOf(said);
   await controlDb().dbServer.update({ where: { id: row.id }, data: { appSeenAt: new Date(now), ...(status ? { appStatus: status } : {}) } });
-  const open = new Set([...(await activeTenants()), ...(await movingTenants())].map((t) => t.id));
+  const open = new Map([...(await activeTenants()), ...(await movingTenants())].map((t) => [t.id, t]));
   const mine = await controlDb().tenant.findMany({ where: { appServerId: row.id, dbServerId: row.id, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, orderBy: { createdAt: "asc" }, select: { id: true, slug: true, appPort: true } });
-  return { enabled: true, workspaces: mine.filter((t) => open.has(t.id)).map((t) => ({ id: t.id, slug: t.slug, port: t.appPort! })), env: containerEnv(), databaseNames: databaseNames() };
+  const { hostsOf } = await import("@/lib/platform/workspace-hosts");
+  return {
+    enabled: true,
+    workspaces: mine.filter((t) => open.has(t.id)).map((t) => ({ id: t.id, slug: t.slug, port: t.appPort!, hosts: hostsOf(open.get(t.id)!) })),
+    env: containerEnv(),
+    databaseNames: databaseNames(),
+    mainOnly: MAIN_ONLY_PATHS,
+  };
 }
 
 // ─── What the CRM server's agent routes ──────────────────────────────────────────────────────────

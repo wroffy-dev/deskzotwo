@@ -612,6 +612,15 @@ How it works:
 - A server not heard from for three minutes serves nobody; its containers keep running.
 - Always on the CRM's server: backups, restores, importing and deleting data (`MAIN_ONLY_PATHS`), the worker and every scheduled job. A restore of a workspace (or of everything) is refused while its code is elsewhere: bring it back first.
 
+**Straight to that server, not through the CRM's (agent 1.7+; owner, 3 Dec 2026: "main server pe koi farak na pade").** That server's agent also runs its own HTTPS proxy, `deskzo-gate` (caddy:2, ports 80 and 443, the host's network), for the workspaces whose code is there; the work answer now gives each one's addresses and the main-only paths.
+
+- Point a workspace's address at **that** server's public address (an A record, `wroffy.deskzo.com` → its IP; a name of its own wins over `*.deskzo.com`), and its requests go straight there. The console lists the addresses to point (Servers › that server › Database server › Its own HTTPS proxy). Until one is pointed, the CRM's server serves it as before.
+- Its certificate is made there the first time the address is asked for, and only for addresses the agent says are served there (Caddy asks `127.0.0.1:7091`). Kept in the volume `deskzo-gate-data`.
+- Its requests go to its container while that is healthy and on the CRM's image; otherwise, and for the main-only paths, to the CRM's main app over the private network: the CRM server's agent runs `deskzo-app-relay` (deploy/db-relay.mjs, `RELAY_PORT=3099`, its private address, those servers' addresses only).
+- What the gate serves is kept on that server's disk (`/var/lib/deskzo-app/gate/`), so it goes on serving while the CRM can't be asked. While the CRM's server is down its containers still need the control plane, so they stop answering after about 30 seconds: a copy of what they need from it, kept on that server, is planned next.
+- Firewalls: on that server, 80 and 443 from everyone (NSG, and ufw if on: `sudo ufw allow 80,443/tcp`); on the CRM's server, 3099 from that server's private address (`sudo ufw allow from <its private address> to any port 3099 proto tcp`, and the NSG if it limits the private network). Without 3099 the gate still serves each workspace from its container, but not its backups and imports.
+- Switching workspaces' code off on that server removes the gate: nothing there listens on 80 or 443 then.
+
 Check: `npm run check:app-servers` (a local scratch Postgres superuser in `DATABASE_URL`, any `PLATFORM_MASTER_KEY`).
 
 ## 8. Before the first paying customer
