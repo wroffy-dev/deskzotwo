@@ -111,4 +111,9 @@ export type ChatEvent =
    */
   | { type: "inbox"; conversationId: string; /** A customer just began it: screens that may see it chime. */ started?: boolean }
   /** A website visitor is typing in that conversation: the screen asks for what (an action that checks who may see it). */
-  | { type: "inbox-typing"; conversationId: string };
+  | { type: "inbox-typing"; conversationId: string }
+  /**
+   * A customer's call ringing on the business line (src/lib/telephony/live.ts), or `ended`: its id only — the screen asks who
+   * is calling as its own person (src/actions/call-popup.ts).
+   */
+  | { type: "call"; callId: string; ended?: boolean };

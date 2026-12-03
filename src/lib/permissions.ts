@@ -139,6 +139,14 @@ export const PERMISSION_REGISTRY = [
     defaultRoles: ["SUPPORT", "SALES", "MANAGEMENT"],
   },
   {
+    // A ticket's agent calls its customer; this widens it (owner, 3 Dec 2026 — src/components/tickets/ticket-detail.tsx).
+    key: "tickets.callAny",
+    label: "Call the customer from any ticket",
+    description:
+      "See Call on every ticket they can open, not just the ones assigned to them. Without it, a ticket's Call button is its agent's alone.",
+    defaultRoles: ["MANAGEMENT"],
+  },
+  {
     key: "notes.broadcast",
     label: "Post a note to everyone",
     description:

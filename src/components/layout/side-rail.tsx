@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { BadgeCheck, CalendarDays, Calculator, CheckSquare, CircleHelp, Coins, Divide, Headset, Megaphone, MessageCircle, MonitorPlay, ShieldCheck, Sparkles, StickyNote, X } from "lucide-react";
+import { BadgeCheck, CalendarDays, Calculator, CheckSquare, CircleHelp, Coins, Divide, Headset, Megaphone, MessageCircle, MonitorPlay, Phone, ShieldCheck, Sparkles, StickyNote, X } from "lucide-react";
 import { COPILOT_OPEN_EVENT, SIDE_RAIL_STORAGE_KEY, UPDATES_SEEN_EVENT, parseTool, type SideRailTool } from "@/lib/side-rail";
 import { RailTasks } from "@/components/layout/rail-tasks";
 import { RailCalendar } from "@/components/layout/rail-calendar";
@@ -13,11 +13,13 @@ import { RailProRata } from "@/components/layout/rail-prorata";
 import { RailHelp, RailUpdates, RailVideos } from "@/components/layout/rail-help";
 import { openSupport } from "@/components/support/open-support";
 import { RailSupportAccess } from "@/components/layout/rail-support-access";
-import { ChatApp } from "@/components/chat/chat-app";
+import { RailDialer } from "@/components/calls/rail-dialer";
 import { useChatLive } from "@/components/chat/chat-live";
+import { useChatDock } from "@/components/chat/chat-mention-windows";
 
 const TOOLS: { key: SideRailTool; label: string; icon: typeof Calculator; group: "work" | "help" }[] = [
   { key: "chat", label: "Chat", icon: MessageCircle, group: "work" },
+  { key: "dialer", label: "Dialer", icon: Phone, group: "work" },
   { key: "tasks", label: "My tasks", icon: CheckSquare, group: "work" },
   { key: "calendar", label: "My calendar", icon: CalendarDays, group: "work" },
   { key: "notes", label: "Sticky notes", icon: StickyNote, group: "work" },
@@ -58,7 +60,10 @@ export function SideRail({
   support = false,
   supportAccess = null,
   chat = false,
+  dialer = false,
 }: {
+  /** Calls is open to this person: the dialer (src/components/calls/rail-dialer.tsx). */
+  dialer?: boolean;
   /** Chat is open to this person, as themselves — its panel and its unread count (src/components/chat). */
   chat?: boolean;
   /** Renewals are in the workspace's plan — the pro-rata tool quotes seats onto a subscription. */
@@ -90,6 +95,7 @@ export function SideRail({
 }) {
   const open = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const chatUnread = useChatLive()?.unread ?? 0;
+  const chatDock = useChatDock();
 
   // The server's counts, until What's new is opened — then each cleared at once by its own feed,
   // rather than on the next page load. New counts from the server (a new post, another page) replace them.
@@ -134,9 +140,10 @@ export function SideRail({
 
   // Only the tools this workspace has: nothing here asks for a module outside its plan.
   const tools = TOOLS.filter(
-    (t) => (t.key !== "prorata" || proRata) && (t.key !== "tasks" || tasks) && (t.key !== "calendar" || calendar) && (t.key !== "notes" || notes) && ((t.key !== "calculator" && t.key !== "lookup") || country === "IN") && (t.key !== "support-access" || !!supportAccess) && (t.key !== "chat" || chat),
+    (t) => (t.key !== "prorata" || proRata) && (t.key !== "tasks" || tasks) && (t.key !== "calendar" || calendar) && (t.key !== "notes" || notes) && ((t.key !== "calculator" && t.key !== "lookup") || country === "IN") && (t.key !== "support-access" || !!supportAccess) && (t.key !== "chat" || chat) && (t.key !== "dialer" || dialer),
   );
-  const active = tools.find((t) => t.key === open);
+  // Chat is no panel any more (Messaging, src/components/chat/chat-mention-windows.tsx): one remembered from before stays shut.
+  const active = tools.find((t) => t.key === open && t.key !== "chat");
 
   return (
     /*
@@ -167,7 +174,7 @@ export function SideRail({
           </div>
 
           <div className={active.key === "chat" ? "min-h-0 flex-1" : "min-h-0 flex-1 overflow-y-auto p-3"}>
-            {active.key === "chat" && <ChatApp compact />}
+            {active.key === "dialer" && <RailDialer />}
             {active.key === "tasks" && <RailTasks />}
             {active.key === "calendar" && <RailCalendar />}
             {active.key === "notes" && <RailNotes />}
@@ -203,10 +210,11 @@ export function SideRail({
                 type="button"
                 title={label}
                 aria-label={label}
-                aria-pressed={isOpen}
-                onClick={() => choose(tool.key)}
+                aria-pressed={tool.key === "chat" ? chatDock.state !== "closed" : isOpen}
+                // Chat opens Messaging in the corner, LinkedIn's way (owner, 3 Dec 2026), not a panel here.
+                onClick={() => (tool.key === "chat" ? chatDock.toggle() : choose(tool.key))}
                 className={`relative grid h-9 w-9 place-items-center rounded-base transition-colors ${
-                  isOpen ? "bg-brand-subtle text-brand" : "text-muted hover:bg-surface-sunken hover:text-text"
+                  (tool.key === "chat" ? chatDock.state !== "closed" : isOpen) ? "bg-brand-subtle text-brand" : "text-muted hover:bg-surface-sunken hover:text-text"
                 }`}
               >
                 <Icon className="h-[18px] w-[18px]" />

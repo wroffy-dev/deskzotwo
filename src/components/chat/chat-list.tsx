@@ -49,6 +49,7 @@ export function ChatList({
   onOpen,
   onStarted,
   fullScreen,
+  bare = false,
 }: {
   boot: ChatBootstrap;
   chats: ChatSummary[];
@@ -58,6 +59,8 @@ export function ChatList({
   onStarted: (chatId: string) => void;
   /** The chat page's full-screen switch (owner, 2 Dec 2026); none in a side panel or a chat window. */
   fullScreen?: { on: boolean; toggle: () => void };
+  /** Without its "Chats" header: the Messaging window has its own (src/components/chat/chat-mention-windows.tsx). */
+  bare?: boolean;
 }) {
   const clock = useClock();
   const live = useChatLive();
@@ -97,6 +100,7 @@ export function ChatList({
 
   return (
     <>
+      {!bare && (
       <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
         <h2 className="text-xl font-semibold text-text">Chats</h2>
         <div className="flex items-center gap-0.5">
@@ -113,6 +117,7 @@ export function ChatList({
           <IconButton icon={UsersRound} label="New group" onClick={() => setDialog("group")} />
         </div>
       </div>
+      )}
       {/* On a phone, "New chat" sits where a thumb is, at the bottom right above the app's tabs, as WhatsApp's does (owner, 2 Dec 2026). */}
       <button
         type="button"
@@ -135,7 +140,7 @@ export function ChatList({
             className="h-10 w-full rounded-full border border-line bg-surface-sunken pl-9 pr-3 text-[15px] text-text placeholder:text-subtle focus:border-brand focus:outline-none"
           />
         </label>
-        <div className="-mx-2 mt-2 flex gap-1.5 overflow-x-auto px-2 [&>*]:shrink-0 md:hidden" role="group" aria-label="Show">
+        <div className="-mx-2 mt-2 flex gap-1.5 overflow-x-auto px-2 [&>*]:shrink-0" role="group" aria-label="Show">
           {(
             [
               ["all", "All"],
@@ -176,7 +181,8 @@ export function ChatList({
             )}
           </div>
         )}
-        <ul role="list">
+        {/* Rows as WhatsApp draws them: rounded, a little in from the edges, the open one in grey (owner, 3 Dec 2026). */}
+        <ul role="list" className="space-y-0.5 px-2 py-1">
           {shown.map((c) => {
             const typers = typing[c.id] ?? [];
             const muted = isMuted(c.mutedUntil);
@@ -188,8 +194,8 @@ export function ChatList({
                   onClick={() => onOpen(c.id)}
                   aria-current={c.id === activeId ? "true" : undefined}
                   className={cn(
-                    "flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-surface-sunken",
-                    c.id === activeId && "bg-brand-subtle/60 hover:bg-brand-subtle/60",
+                    "flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-sunken",
+                    c.id === activeId && "bg-line/70 hover:bg-line/70",
                   )}
                 >
                   <span className="relative shrink-0">

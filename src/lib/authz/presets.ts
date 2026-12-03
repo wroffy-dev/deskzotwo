@@ -223,6 +223,8 @@ export const ROLE_PRESETS: RolePreset[] = [
     // Not tickets.delete (owner, 3 Nov 2026 — Phase 2 permission fixes, audit L-3): deleting a ticket is the super
     // admin's alone, so the key decides nothing, and a profile listing it said otherwise.
     permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "activities.viewAll", "meetings.schedule",
+      // The lead calls a customer about any ticket, not only their own (owner, 3 Dec 2026).
+      "tickets.callAny",
       "visitors.view",
       "companies.viewAll",
       "tickets.create",
@@ -504,6 +506,7 @@ export const ROLE_PRESETS: RolePreset[] = [
       "payments.refund",
       "payments.makeLink",
       "payments.seeLink",
+      "tickets.callAny",
       "orders.approve",
       "orders.process",
       // Temporary (owner, 23 Nov 2026): entering the old CRM's orders — src/actions/past-order.ts.

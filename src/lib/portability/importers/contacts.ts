@@ -10,6 +10,8 @@ import { isResellerManaged } from "@/lib/reseller";
 import { requireCompany } from "./lookups";
 import { linkedinOf } from "./companies";
 import { STILL_THERE } from "@/lib/contacts/left";
+import { cleanDesignationName, designationData, findDesignation } from "@/lib/contacts/designations";
+import { designationFromTitle } from "@/lib/lead-capture/intake";
 import {
   createRow,
   diff,
@@ -68,6 +70,10 @@ type ResolvedContact = {
   email?: string;
   phone?: string;
   designation?: ContactDesignation;
+  /** A title from the workspace's designation list, or one to add to it (owner, 3 Dec 2026) — src/lib/contacts/designations.ts. */
+  designationName?: string;
+  /** Whether that title is new to the list, for the preview. */
+  designationNew?: boolean;
   linkedinUrl?: string;
   existingId?: string;
   existingSeq?: number;
@@ -95,6 +101,16 @@ function scopeFor(ctx: ImportContext): Promise<Scope> {
  */
 const MASKED = /[*]{5,}/;
 
+/** The title a contact has on the designation list — read by name (`designationId` is in NOT_YET_EVERYWHERE). */
+async function designationNameOf(contactId: string): Promise<string | null> {
+  try {
+    const row = await db.contact.findUnique({ where: { id: contactId }, select: { designationRef: { select: { name: true } } } });
+    return row?.designationRef?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function resolve(row: Record<string, string>, ctx: ImportContext): Promise<Resolved<ResolvedContact>> {
   const scope = await scopeFor(ctx);
   if (!scope.contacts) return { error: "You don't have access to contacts, so you can't import them." };
@@ -111,7 +127,15 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
     return { error: `No company named "${r.text("Company")}" (Company). Import the company first, or correct the spelling.` };
   }
 
-  const designation = r.enum("Designation", ContactDesignation);
+  // One of the eight types ("IT_MANAGER", as the export wrote them before), or a title (owner, 3 Dec 2026: "make import fill
+  // the designation list"): found on the workspace's list whatever its capitals, else added to it as a contact's form adds
+  // one — its type guessed from the words ("Chief Technology Officer" → CIO) and changeable in Settings › Lists.
+  const typedDesignation = cleanDesignationName(r.text("Designation"));
+  const asType = typedDesignation.toUpperCase().replace(/[\s-]+/g, "_");
+  const isType = typedDesignation !== "" && asType in ContactDesignation;
+  const listed = typedDesignation && !isType ? await findDesignation(db, typedDesignation).catch(() => null) : null;
+  const designationName = typedDesignation && !isType ? (listed?.name ?? typedDesignation) : undefined;
+  const designation: ContactDesignation | undefined = isType ? (asType as ContactDesignation) : designationName ? (listed?.kind ?? designationFromTitle(designationName)) : undefined;
   if (r.error) return { error: r.error };
 
   // Only among the contacts this person may see: one outside it is no contact here, by Key or by email (audit H-6 follow-up).
@@ -156,6 +180,8 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
       email,
       phone: typedPhone && !MASKED.test(row.Phone ?? "") ? typedPhone : undefined,
       designation,
+      designationName,
+      designationNew: !!designationName && !listed,
       linkedinUrl,
       existingId: existing?.id,
       existingSeq: existing?.contactSeq,
@@ -218,7 +244,7 @@ export const contactsImporter: Importer = {
         Name: c.name,
         Email: c.email,
         Phone: c.phone,
-        Designation: c.designation,
+        Designation: c.designationName ? `${c.designationName}${c.designationNew ? " (new on the list)" : ""}` : c.designation,
         "LinkedIn URL": c.linkedinUrl,
         ...(custom?.ok ? Object.fromEntries(custom.changes.map((ch) => [ch.field, ch.to])) : {}),
       });
@@ -229,7 +255,11 @@ export const contactsImporter: Importer = {
       // Hidden from this person: not compared, so nothing about the stored value shows.
       c.email && !hidden ? diff("Email", existing.email, c.email) : null,
       c.phone && !hidden ? diff("Phone", existing.phone, c.phone) : null,
-      c.designation ? diff("Designation", existing.designation, c.designation) : null,
+      c.designationName
+        ? diff("Designation", (await designationNameOf(existing.id)) ?? existing.designation, c.designationName)
+        : c.designation
+          ? diff("Designation", existing.designation, c.designation)
+          : null,
       c.linkedinUrl ? diff("LinkedIn URL", existing.linkedinUrl, c.linkedinUrl) : null,
       ...(custom?.ok ? custom.changes : []),
     ]);
@@ -255,7 +285,8 @@ export const contactsImporter: Importer = {
       // Hidden from this person on a reseller's customer: left as stored.
       ...(c.email && !hidden ? { email: c.email } : {}),
       ...(c.phone && !hidden ? { phone: c.phone } : {}),
-      ...(c.designation ? { designation: c.designation } : {}),
+      // The title on the list (added now where it is new) and its type, kept in step (src/lib/contacts/designations.ts).
+      ...((await designationData(db, c.designationName ? { designationName: c.designationName } : { designation: c.designation ?? null })) ?? {}),
       ...(c.linkedinUrl ? { linkedinUrl: c.linkedinUrl } : {}),
     };
 

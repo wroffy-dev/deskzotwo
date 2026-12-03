@@ -422,10 +422,11 @@ export async function recordLastSeen(userId: string, at: Date): Promise<void> {
 }
 
 /** When each of these people last had chat open, for those not online now. */
-export async function lastSeenOf(userIds: string[]): Promise<Record<string, string>> {
-  if (userIds.length === 0) return {};
+/** When each was last seen in chat; `null` for everybody — one row a person, read alongside the rest (chat's load). */
+export async function lastSeenOf(userIds: string[] | null): Promise<Record<string, string>> {
+  if (userIds && userIds.length === 0) return {};
   try {
-    const rows = await db.chatPresence.findMany({ where: { userId: { in: userIds } } });
+    const rows = await db.chatPresence.findMany({ where: userIds ? { userId: { in: userIds } } : {}, select: { userId: true, lastSeenAt: true } });
     return Object.fromEntries(rows.map((r) => [r.userId, r.lastSeenAt.toISOString()]));
   } catch (err) {
     if (notMigratedYet(err)) return {};

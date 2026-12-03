@@ -9,6 +9,7 @@
  *     out on a company, refused on a contact;
  *   · the import writes them, and the export writes them back;
  *   · a contact with no email is found again by name at its company: the same file twice adds nobody twice;
+ *   · a contact's Designation as a title: found on the workspace's list or added to it, its type guessed; a type still works;
  *   · "Account manager if none": fills a new company, one with nobody or with somebody who has left — never replaces one.
  *
  * Its own companies and contacts (ZZPROBE_ISL…), removed in a finally. Run against the full local database.
@@ -43,6 +44,7 @@ async function main() {
   if (!boss) throw new Error("the workspace has no active super admin");
   const names = [`${TAG} Infra Ltd`, `${TAG} Design Studio`, `${TAG} Odd Size`];
   const probeUsers: string[] = [];
+  const probeTitles: string[] = [];
   try {
     const companies = [
       { Name: names[0], Stage: "PROSPECT", Employees: "1,001-5,000", "LinkedIn URL": "linkedin.com/company/zzprobe-infra", Tags: "AEC" },
@@ -74,6 +76,28 @@ async function main() {
     ok("  the same file again adds nobody: the person with no email is found by name", twice.creates === 0 && twice.errors === 0, { creates: twice.creates, rows: twice.rows.map((r: { action: string }) => r.action) });
     const bad = await plan("contacts", [{ ...contacts[0], Name: `${TAG} Ravi`, "LinkedIn URL": "https://zzprobe.example/ravi" }], boss.id);
     ok("  a LinkedIn URL that isn't one refuses the contact's row, saying so", bad.errors === 1 && /LinkedIn/.test(String(bad.rows[0]?.error)), bad.rows[0]);
+
+    // ── Titles onto the designation list (owner, 3 Dec 2026: "make import fill the designation list") ──
+    const title = `${TAG} Chief Technology Officer`;
+    probeTitles.push(title);
+    const titled = [
+      { Name: `${TAG} Arjun`, Company: names[1], Designation: title },
+      { Name: `${TAG} Meera`, Company: names[1], Designation: title.toUpperCase() },
+      { Name: `${TAG} Kabir`, Company: names[1], Designation: "PURCHASE_MANAGER" },
+    ];
+    const tp = await plan("contacts", titled, boss.id);
+    ok("A title the list hasn't: the preview says it will be added", tp.errors === 0 && tp.rows[0]?.changes.some((c: { field: string; to: unknown }) => c.field === "Designation" && String(c.to).includes("new on the list")), tp.rows[0]);
+    await apply("contacts", titled, boss.id);
+    const onList = await db.designation.findMany({ where: { name: { equals: title, mode: "insensitive" } }, select: { id: true, kind: true } });
+    ok("  added once — the other capitals are the same title — typed as the words say (CIO)", onList.length === 1 && onList[0]!.kind === "CIO", onList);
+    const withTitle = await db.contact.findMany({ where: { name: { in: [`${TAG} Arjun`, `${TAG} Meera`, `${TAG} Kabir`] } }, select: { name: true, designation: true, designationId: true } });
+    const t = new Map(withTitle.map((c) => [c.name, c]));
+    ok("  both people have it, their type in step", t.get(`${TAG} Arjun`)?.designationId === onList[0]?.id && t.get(`${TAG} Meera`)?.designationId === onList[0]?.id && t.get(`${TAG} Arjun`)?.designation === "CIO", withTitle);
+    ok("  a type as before still reads as one: Purchase Manager", t.get(`${TAG} Kabir`)?.designation === "PURCHASE_MANAGER", withTitle);
+    const again2 = await plan("contacts", titled, boss.id);
+    ok("  the same file again changes nothing", again2.creates === 0 && again2.rows.every((r: { changes: { field: string }[] }) => !r.changes.some((c) => c.field === "Designation")), again2.rows.map((r: { changes: unknown }) => r.changes));
+    const out = await contactsExporter({ userId: boss.id, ownerUserIds: null } as never);
+    ok("  the export writes the title back", out.some((r) => r.Name === `${TAG} Arjun` && r.Designation === title), out.find((r) => r.Name === `${TAG} Arjun`));
 
     // ── "Account manager if none" (owner, 3 Dec 2026: "if account manager is present skip updating the account manager") ──
     const am = await db.user.create({ data: { name: `${TAG} Shikha`, email: `shikha.${Date.now()}@zzprobe-isl.invalid`, role: "SALES", passwordHash: "!" } as never, select: { id: true } });
@@ -107,6 +131,7 @@ async function main() {
     await db.companyLocation.deleteMany({ where: { companyId: { in: ids } } });
     await db.company.deleteMany({ where: { id: { in: ids } } });
     await db.user.deleteMany({ where: { id: { in: probeUsers } } }).catch(() => undefined);
+    for (const title of probeTitles) await db.designation.deleteMany({ where: { name: { equals: title, mode: "insensitive" } } });
   }
   console.log(`\n${passes} passed, ${failures} failed`);
   await db.$disconnect();

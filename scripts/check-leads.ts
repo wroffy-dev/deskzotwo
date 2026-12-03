@@ -187,6 +187,14 @@ async function main() {
       "  and nothing they tried was written",
       (await db.contact.count({ where: { name: "Zzprobe Intruder" } })) === 0 && (await db.lead.count({ where: { title: "Zzprobe from outside" } })) === 0,
     );
+    // Owner, 3 Dec 2026: whoever works a lead at a company may add the person it is with — adding only.
+    if (lead.ok) {
+      await db.lead.update({ where: { id: lead.data.id }, data: { ownerUserId: rep.id } });
+      const theirPerson = await companyActions.addContact(mine.data.id, { name: "Zzprobe Lead Person", designation: "OTHER" });
+      ok("the lead's owner may add a contact at its company", theirPerson.ok, theirPerson.ok ? "" : theirPerson.error);
+      const changed = await companyActions.updateContact({ id: contact.data.id, name: "Zzprobe Renamed", designation: "OTHER" });
+      ok("  but not change one already there", !changed.ok && (await db.contact.findUnique({ where: { id: contact.data.id } }))!.name === "Zzprobe Newperson", changed.ok ? "changed" : changed.error);
+    }
   } finally {
     await cleanup();
   }
