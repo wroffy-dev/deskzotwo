@@ -571,8 +571,9 @@ async function main() {
     ok("  and says the workspace is here already, by the same id", !!same?.lines.some((l) => l.key === `ws:${tenantId}` && /on this server as zzcbmain \(the same id\)/.test(l.text)));
     const different = compatOf(otherKey.backupId!);
     ok(
-      "made under a different PLATFORM_MASTER_KEY: blocked, in words",
-      different?.verdict === "blocked" && !!different.lines.find((l) => l.key === "key" && l.text === "Made with a different PLATFORM_MASTER_KEY — set that key on this server before restoring."),
+      "a workspace backup made under a different PLATFORM_MASTER_KEY: from another server, its key asked for in Restore…, not blocked",
+      different?.verdict === "warning" &&
+        !!different.lines.find((l) => l.key === "key" && l.tone === "warning" && l.label === "Another server" && /Give that key in Restore/.test(l.text)),
       different,
     );
     const newer = compatOf(future.backupId!);
