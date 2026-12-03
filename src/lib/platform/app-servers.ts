@@ -15,7 +15,8 @@ import { activeTenants, forgetRegistry, movingTenants } from "@/lib/tenancy/regi
  * comes back by itself when its database is moved away (src/lib/platform/workspace-move.ts).
  *
  *   · Staff allow it on a database server (`setAppServer`), then per workspace (`setWorkspaceApp`, or a move that
- *     takes the code along). Each workspace gets a port of its own there.
+ *     takes the code along). Each workspace gets a port of its own there. A new workspace made on such a server gets
+ *     its code there by itself once it is set up (`placeNewWorkspaceApp`; owner, 3 Dec 2026: "apne aap wahi bane").
  *   · That server's agent (the admin console's src/agent/agent.py) asks once a minute what to run
  *     (POST /api/platform/app-servers/work): its workspaces, and the settings their containers need. It signs with the
  *     provisioner's password, which only that server's root and this CRM hold — never the admin console — so a token
@@ -222,6 +223,24 @@ export async function setWorkspaceApp(tenantId: string, on: boolean): Promise<{ 
   }
   forgetRegistry();
   return { name: server!.name };
+}
+
+/**
+ * A workspace just set up (src/lib/platform/provisioning.ts): its code beside its database when that server runs
+ * workspaces' code. Null when it doesn't (or its database is on the CRM's own); otherwise where it went, or why not —
+ * then it stays on the CRM's server, which serves it either way, and staff can put it there later (Operations).
+ */
+export async function placeNewWorkspaceApp(tenantId: string): Promise<{ placed: string } | { skipped: string; server: string } | null> {
+  const t = await controlDb().tenant.findUnique({ where: { id: tenantId }, select: { dbServerId: true, appServerId: true, isDefault: true } });
+  if (!t?.dbServerId || t.isDefault || t.appServerId) return null;
+  const server = await controlDb().dbServer.findUnique({ where: { id: t.dbServerId }, select: { name: true, appEnabled: true } });
+  if (!server?.appEnabled) return null;
+  try {
+    return { placed: (await setWorkspaceApp(tenantId, true)).name };
+  } catch (err) {
+    if (err instanceof ConsoleRefused || err instanceof DbServerRefused) return { skipped: err.message, server: server.name };
+    throw err;
+  }
 }
 
 /** Why a workspace (or, with null, everything) can't be restored over now: code on another server can't see the restore's lock. */

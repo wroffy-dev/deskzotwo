@@ -194,6 +194,21 @@ async function main() {
     ok("nothing is ready there", !(await apps.readyAppServers()).has(us) && /isn't set to run/.test((await apps.workspaceAppView(acme)).blocked ?? ""));
     ok("a database server nobody asked about is as it was", (await control.dbServer.findUniqueOrThrow({ where: { id: uk } })).appEnabled === false);
 
+    section("A new workspace on such a server");
+    const gamma = await tenant("gamma", us);
+    ok("its server doesn't run workspaces' code: nothing", (await apps.placeNewWorkspaceApp(gamma)) === null && (await row(gamma)).appServerId === null);
+    ok("its database on the CRM's own: nothing", (await apps.placeNewWorkspaceApp(own)) === null);
+    await apps.setAppServer(us, true);
+    await say(status({ image: null }));
+    const early = await apps.placeNewWorkspaceApp(gamma);
+    ok("its server not ready: stays here, and says why", !!early && "skipped" in early && /image/.test(early.skipped) && (await row(gamma)).appServerId === null, early);
+    await say(status());
+    const placed = await apps.placeNewWorkspaceApp(gamma);
+    ok("ready: its code goes there, on a port of its own", !!placed && "placed" in placed && placed.placed === "US DB" && (await row(gamma)).appServerId === us && (await row(gamma)).appPort === 3100, { placed, row: await row(gamma) });
+    ok("asked again: nothing", (await apps.placeNewWorkspaceApp(gamma)) === null);
+    ok("never the first workspace", (await apps.placeNewWorkspaceApp(root)) === null && (await row(root)).appServerId === null);
+    await apps.setAppServer(us, false);
+
     section("The relay");
     const relayFile = "../deploy/db-relay.mjs";
     const { relay } = (await import(relayFile)) as { relay(o: { allow: string[]; target: { host: string; port: number }; log?: (s: string) => void }): net.Server };

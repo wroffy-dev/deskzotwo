@@ -553,6 +553,7 @@ Then, in the admin console:
 
 1. Servers › that server › Database server › **Workspaces' code here › Switch on** (a fresh authenticator code). Within a few minutes it says **Ready**: the agent has the image and reaches the CRM's Postgres. If not, it says why.
 2. The workspace › Operations: **Run its code on …** when its database is there already, or **Move to another server** with **Run its code there too**. "Serving" beside it once requests go there.
+   A **new** workspace whose database is made there (its country, or chosen in New workspace) gets its code there by itself once it is set up. If the server isn't Ready at that moment, it stays on the CRM's server and the audit log says why (`tenant.app.skipped`): put it there later with the button.
 3. Back: **Bring its code back** there, or **Switch off** on the server, which brings every workspace's back. Moving its database away brings its code back first.
 
 How it works:
