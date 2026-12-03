@@ -46,6 +46,35 @@ export function playVisitorChime(): boolean {
   return play([784, 1046.5, 1568], 0.12);
 }
 
+/**
+ * A phone ringing in Deskzo (owner, 3 Dec 2026: "not recognizable … some sound and make it stand out"): two short
+ * bursts of a soft two-tone ring, like a desk phone's, played once a call — the pop-up repeats it while the call
+ * rings (src/components/calls/incoming-call.tsx). Silent, and false, before the audio may play.
+ */
+export function playRing(): boolean {
+  const ctx = open();
+  if (!ctx || ctx.state !== "running") return false;
+  const start = ctx.currentTime + 0.02;
+  for (const burst of [0, 0.6]) {
+    const at = start + burst;
+    const level = ctx.createGain();
+    level.gain.setValueAtTime(0, at);
+    level.gain.linearRampToValueAtTime(0.12, at + 0.03);
+    level.gain.setValueAtTime(0.12, at + 0.37);
+    level.gain.linearRampToValueAtTime(0, at + 0.42);
+    level.connect(ctx.destination);
+    for (const frequency of [440, 480]) {
+      const tone = ctx.createOscillator();
+      tone.type = "sine";
+      tone.frequency.value = frequency;
+      tone.connect(level);
+      tone.start(at);
+      tone.stop(at + 0.45);
+    }
+  }
+  return true;
+}
+
 function play(notes: number[], gap: number): boolean {
   const ctx = open();
   if (!ctx || ctx.state !== "running") return false;
