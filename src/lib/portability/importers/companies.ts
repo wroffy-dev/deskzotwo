@@ -2,6 +2,7 @@ import { importRuleRefusal } from "@/lib/field-rules/server";
 import { companyIdByName } from "@/lib/companies/by-name";
 import { CompanyStage, CompanySource, type PaymentTerms, type Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { bandForCount, headcountLabel } from "@/lib/company-size";
 import { valuesFor } from "@/lib/custom-fields/server";
 import { isVendorRelationshipType, normalizeCompanyName } from "@/lib/validation/company";
 import { assignVendorCodes } from "@/lib/companies/vendor-code";
@@ -57,6 +58,36 @@ import {
  *     with its contacts open to them for editing (`addContact`); otherwise left out, and the preview says so.
  */
 
+/**
+ * Employees as a file gives them (owner, 3 Dec 2026): a count ("53,636"), or a band as LinkedIn and the form write one
+ * ("51-200", "501–1,000", "10,001+") stored as its lower bound, as the form stores a band (src/lib/company-size.ts).
+ */
+export function employeesOf(text: string): number | undefined {
+  const t = text.replace(/,/g, "").replace(/[\u2013\u2014]/g, "-").replace(/\s+/g, "").toLowerCase();
+  if (!t) return undefined;
+  const exact = /^(\d{1,7})$/.exec(t);
+  if (exact) return Number(exact[1]) > 0 ? Number(exact[1]) : undefined;
+  const band = /^(\d{1,7})(?:-\d{1,7}|\+)(?:employees)?$/.exec(t);
+  return band && Number(band[1]) > 0 ? Number(band[1]) : undefined;
+}
+
+/** A LinkedIn address, as the form takes one — "linkedin.com/company/x" taken as https. Anything else, nothing. */
+export function linkedinOf(text: string): string | undefined {
+  const t = text.trim();
+  if (!t || /\s/.test(t) || t.length > 2000) return undefined;
+  const url = /^https?:\/\//i.test(t) ? t : `https://${t}`;
+  try {
+    return /(^|\.)linkedin\.com$/i.test(new URL(url).hostname) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The count to store: the one held where it lies in the same band as the file's, else the file's. */
+function keptCount(held: number | null, typed: number): number {
+  return held !== null && bandForCount(held)?.key === bandForCount(typed)?.key ? held : typed;
+}
+
 type Office = { address?: string; city?: string; state?: string; pincode?: string; country?: string; gstNumber?: string };
 
 type ResolvedCompany = {
@@ -66,6 +97,9 @@ type ResolvedCompany = {
   source?: CompanySource;
   industryName?: string;
   website?: string;
+  /** Employees (owner, 3 Dec 2026): a count, or a band's lower bound (src/lib/company-size.ts). */
+  employeeCount?: number;
+  linkedinUrl?: string;
   ownerUserId?: string;
   ownerName?: string;
   panNumber?: string;
@@ -286,7 +320,19 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
     where: { normalizedName },
     select: { id: true, panNumber: true, owner: { select: { id: true, name: true, email: true, active: true } } },
   });
-  const owner = await optionalUserRef("Account manager", r.text("Account manager"), false, held?.owner);
+  // "Account manager if none" (owner, 3 Dec 2026: "if account manager is present skip updating the account manager"): the
+  // account manager for a company that hasn't one — a new company, one with nobody, or one whose account manager has
+  // left — and no change for one that has. "Account manager" itself still names who it is, whoever had it.
+  const typedOwner = r.text("Account manager");
+  const ifNone = !typedOwner ? r.text("Account manager if none") : "";
+  const hasOne = !!held?.owner?.active;
+  if (ifNone && hasOne) notices.push(`Account manager left as ${held!.owner!.name} — "Account manager if none" only fills one in`);
+  const owner = await optionalUserRef(
+    typedOwner ? "Account manager" : "Account manager if none",
+    typedOwner || (hasOne ? "" : ifNone),
+    false,
+    held?.owner,
+  );
   if ("error" in owner) return { error: owner.error };
   if (vendorCode) {
     const holder = await db.company.findFirst({ where: { vendorCode: { equals: vendorCode, mode: "insensitive" }, ...(held ? { id: { not: held.id } } : {}) }, select: { id: true, name: true, ownerUserId: true, relationshipType: true } });
@@ -298,6 +344,13 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
   const typedPerson = personOf(r, notices);
   const mayAddPerson = actor.contacts && (!matched || (await mayAccessContactsOf(ctx.actorUserId, "edit", matched)));
   if (typedPerson && !mayAddPerson) notices.push("The person on this row was left out — you can't add contacts here");
+
+  // The company's size and LinkedIn page (owner, 3 Dec 2026 — the form's "Number of employees" and "Company LinkedIn URL"):
+  // read, or left out with a word on the preview — never a reason to refuse the row.
+  const employeeCount = employeesOf(r.text("Employees"));
+  if (r.text("Employees") && employeeCount === undefined) notices.push(`Employees "${r.text("Employees")}" isn't a number or a band like 51-200 — left out`);
+  const linkedinUrl = linkedinOf(r.text("LinkedIn URL"));
+  if (r.text("LinkedIn URL") && !linkedinUrl) notices.push(`LinkedIn URL "${r.text("LinkedIn URL")}" isn't a LinkedIn address — left out`);
 
   const typedAddress = cell("Address", hidden.address, officeUnknown);
   const typedCity = cell("City", hidden.address, officeUnknown);
@@ -322,6 +375,8 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
       source,
       industryName: r.text("Industry") || undefined,
       website: typedWebsite || undefined,
+      employeeCount,
+      linkedinUrl,
       ownerUserId: owner.value?.id,
       ownerName: owner.value?.name,
       // From the GSTIN only for a company with no PAN yet: a branch's row leaves the company's own alone.
@@ -377,9 +432,9 @@ function officeChanges(office: Office, held: Awaited<ReturnType<typeof mainLocat
 }
 
 export const companiesImporter: Importer = {
-  templateColumns: ["Name", "Stage", "Source", "Industry", "Website", "Account manager", "GSTIN", "PAN", "Address", "City", "State", "PIN", "Country", "Payment terms", "Vendor code", "Tags"],
+  templateColumns: ["Name", "Stage", "Source", "Industry", "Website", "Account manager", "GSTIN", "PAN", "Address", "City", "State", "PIN", "Country", "Payment terms", "Vendor code", "Tags", "Employees", "LinkedIn URL"],
   // Zoho Books' name for a person with no Company Name — read when Name is empty, not offered in the template.
-  extraColumns: ["Display Name", "First Name", "Last Name", "Email", "Mobile", "Phone", "Designation"],
+  extraColumns: ["Display Name", "First Name", "Last Name", "Email", "Mobile", "Phone", "Designation", "Account manager if none"],
   /**
    * Another system's export as it comes (owner, 18 Oct 2026), from each vendor's own field lists:
    *   · Zoho CRM Accounts and Vendors — https://help.zoho.com/portal/kb/articles/standard-fields-accounts,
@@ -398,7 +453,10 @@ export const companiesImporter: Importer = {
   headerAliases: {
     Name: ["Account Name", "Company name", "Company Name", "Vendor Name", "Organization - Name"],
     Website: ["Website URL"],
+    Employees: ["Number of employees", "No. of employees", "Employee count", "Headcount", "Company size"],
+    "LinkedIn URL": ["Company LinkedIn URL", "Company LinkedIn", "LinkedIn"],
     "Account manager": ["Account Owner", "Company owner", "Vendor Owner", "Organization - Owner", "Owner Name"],
+    "Account manager if none": ["Account manager (if none)", "Account manager if blank", "Account manager (if blank)"],
     // Zoho Books' Contacts and Vendors give the billing address as the company's own (owner, 28 Oct 2026).
     Address: ["Billing Address"],
     City: ["Billing City"],
@@ -471,6 +529,8 @@ export const companiesImporter: Importer = {
         Source: c.source,
         Industry: c.industryName,
         Website: c.website,
+        Employees: c.employeeCount !== undefined ? headcountLabel(c.employeeCount) ?? String(c.employeeCount) : undefined,
+        "LinkedIn URL": c.linkedinUrl,
         "Account manager": c.ownerName,
         GSTIN: c.office.gstNumber,
         PAN: c.panNumber,
@@ -491,6 +551,9 @@ export const companiesImporter: Importer = {
       c.source ? diff("Source", existing.source, c.source) : null,
       c.industryName ? diff("Industry", existing.industry?.name, c.industryName) : null,
       c.website ? diff("Website", existing.website, c.website) : null,
+      // By band, as the screens show it: 1,200 and 1,250 staff are no change worth reporting.
+      c.employeeCount !== undefined ? diff("Employees", headcountLabel(existing.employeeCount), headcountLabel(c.employeeCount)) : null,
+      c.linkedinUrl ? diff("LinkedIn URL", existing.linkedinUrl, c.linkedinUrl) : null,
       c.ownerName ? diff("Account manager", existing.owner?.name, c.ownerName) : null,
       c.panNumber ? diff("PAN", existing.panNumber, c.panNumber) : null,
       c.paymentTerms ? diff("Payment terms", paymentTermsLabels[existing.paymentTerms], paymentTermsLabels[c.paymentTerms]) : null,
@@ -513,7 +576,7 @@ export const companiesImporter: Importer = {
       ? await db.industry.upsert({ where: { name: c.industryName }, update: {}, create: { name: c.industryName } })
       : null;
 
-    const existing = await db.company.findUnique({ where: { normalizedName: c.normalizedName }, select: { id: true, tags: true } });
+    const existing = await db.company.findUnique({ where: { normalizedName: c.normalizedName }, select: { id: true, tags: true, employeeCount: true } });
     const custom = ctx.custom ? await ctx.custom.merge(existing ? await valuesFor(areaFields(ctx.area), existing.id) : {}, row, { skip: await hiddenCustomFor(ctx, existing) }) : null;
     if (custom && !custom.ok) throw new Error(custom.error);
     const newTags = existing ? addedTags(existing.tags, c.tags) : c.tags;
@@ -525,6 +588,9 @@ export const companiesImporter: Importer = {
       ...(c.stage ? { stage: c.stage } : {}),
       ...(c.source ? { source: c.source } : {}),
       ...(c.website ? { website: c.website } : {}),
+      // A count inside the band already held is kept: it is likely more precise than the file's (src/lib/company-size.ts).
+      ...(c.employeeCount !== undefined ? { employeeCount: keptCount(existing?.employeeCount ?? null, c.employeeCount) } : {}),
+      ...(c.linkedinUrl ? { linkedinUrl: c.linkedinUrl } : {}),
       ...(industry ? { industryId: industry.id } : {}),
       ...(c.ownerUserId ? { ownerUserId: c.ownerUserId } : {}),
       ...(c.panNumber ? { panNumber: c.panNumber } : {}),
