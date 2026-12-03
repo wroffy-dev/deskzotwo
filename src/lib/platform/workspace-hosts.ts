@@ -30,6 +30,19 @@ export type WorkspaceHostsRow = {
 
 const HOST = /^[a-z0-9.-]{1,253}$/;
 
+/**
+ * Every address that reaches a workspace (no port; a proxy matches names): its subdomain on each of the platform's
+ * domains, then its own domains and any older address kept alive. For the CRM server's proxy, and for the proxy of a
+ * server that runs the workspace's code (src/lib/platform/app-servers.ts, `appWork`).
+ */
+export function hostsOf(t: { slug: string; hosts: readonly string[] }, domains: readonly string[] = platformDomains()): string[] {
+  const hosts = new Set<string>();
+  for (const d of domains) hosts.add(`${t.slug}.${d}`);
+  for (const h of t.hosts) hosts.add(h);
+  const clean = [...hosts].map((h) => h.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")).filter((h) => HOST.test(h) && h.includes("."));
+  return [...new Set(clean)];
+}
+
 /** Every open workspace, oldest first, with each address that reaches it (no port; the proxy matches names). */
 export async function workspaceHosts(): Promise<WorkspaceHostsRow[]> {
   const domains = platformDomains();
@@ -41,12 +54,7 @@ export async function workspaceHosts(): Promise<WorkspaceHostsRow[]> {
   for (const t of [...(await activeTenants()), ...(await movingTenants())]) {
     if ((t.status !== "ACTIVE" && !t.moving) || seen.has(t.id)) continue;
     seen.add(t.id);
-    const hosts = new Set<string>();
-    // Its subdomain on each of the platform's domains, then its own domains and any older address kept alive.
-    for (const d of domains) hosts.add(`${t.slug}.${d}`);
-    for (const h of t.hosts) hosts.add(h);
-    const clean = [...hosts].map((h) => h.trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "")).filter((h) => HOST.test(h) && h.includes("."));
-    rows.push({ id: t.id, slug: t.slug, hosts: [...new Set(clean)], remote: byTenant.get(t.id) ?? null });
+    rows.push({ id: t.id, slug: t.slug, hosts: hostsOf(t, domains), remote: byTenant.get(t.id) ?? null });
   }
   return rows;
 }
