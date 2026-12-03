@@ -23,7 +23,34 @@ export default async function PayrollPage() {
 
   return (
     <div className="animate-fade-rise">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* On a phone (owner, 29 Nov 2026): the title with the imports under ⋯, and the long note folded. */}
+      <div className="md:hidden">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold text-text">Payroll</h1>
+          {caps.payroll && (
+            <details className="relative">
+              <summary className="inline-flex h-8 cursor-pointer list-none items-center gap-1 rounded-lg border border-line px-2.5 text-xs font-medium text-muted [&::-webkit-details-marker]:hidden">
+                ⋯ Import
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex w-60 flex-col items-stretch gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-lg">
+                <KredilyImport />
+                <PayrollImport />
+              </div>
+            </details>
+          )}
+        </div>
+        {caps.payroll ? (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs text-brand">How payroll works</summary>
+            <p className="mt-1 text-sm text-muted">
+              PF, ESI, professional tax and income tax (TDS) are worked out from the Indian rules. TDS follows each person&apos;s tax declaration, and a figure you type on a payslip is kept.
+            </p>
+          </details>
+        ) : (
+          <p className="mt-1 text-sm text-muted">Your payslips. Only payroll can see anybody else&apos;s.</p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-3 max-md:hidden">
         <div>
           <h1 className="text-xl font-semibold text-text">Payroll</h1>
           <p className="mt-1 text-sm text-muted">

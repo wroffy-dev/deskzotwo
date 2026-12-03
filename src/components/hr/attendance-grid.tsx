@@ -127,10 +127,22 @@ export function AttendanceGrid({
       <Card className="overflow-clip p-0">
         <div className="space-y-3 border-b border-line px-4 py-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold text-success">Attendance report: {monthLabel(monthNumber, year).toUpperCase()}</h2>
+            <h2 className="text-lg font-semibold text-success max-md:sr-only">Attendance report: {monthLabel(monthNumber, year).toUpperCase()}</h2>
             <MonthControls year={year} month={monthNumber} />
           </div>
-          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+          {/* The keys: open wider, a tap away on a phone. */}
+          <details className="md:hidden">
+            <summary className="cursor-pointer list-none text-xs font-medium text-brand">What the marks mean</summary>
+            <ul className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
+              {legend.map((l) => (
+                <li key={l.key} className="flex items-center gap-1.5">
+                  {l.node}
+                  {l.label}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted max-md:hidden">
             {legend.map((l) => (
               <li key={l.key} className="flex items-center gap-1.5">
                 {l.node}
@@ -141,7 +153,11 @@ export function AttendanceGrid({
           <OfficeHoursLine hours={hours} canSet={canSetHours} />
         </div>
 
+        {/* On a phone, a day at a time (owner, 29 Nov 2026: the name column left room for two or three days). */}
+        <PhoneDay month={month} canMark={canMark} onOpen={setEditing} />
+
         {/* A scrollbar above the table as well as below (owner, 26 Nov 2026: "scroller above also so it is easy to scroll"). */}
+        <div className="max-md:hidden">
         <ScrollX>
           <table className="w-full border-collapse text-sm">
             <thead className="bg-surface-sunken">
@@ -207,6 +223,7 @@ export function AttendanceGrid({
             </tbody>
           </table>
         </ScrollX>
+        </div>
       </Card>
 
       {editing && <MarkDialog key={`${editing.userId}:${editing.date}`} editing={editing} canDelete={canDelete} onClose={() => setEditing(null)} />}
@@ -286,15 +303,15 @@ function MonthControls({ year, month }: { year: number; month: number }) {
   const years = Array.from({ length: 6 }, (_, i) => year - 4 + i);
 
   return (
-    <div className="flex items-center gap-2">
-      <Select aria-label="Month" value={String(month)} onChange={(e) => go(Number(e.target.value), year)} className="w-36">
+    <div className="flex items-center gap-2 max-md:w-full max-md:justify-between">
+      <Select aria-label="Month" value={String(month)} onChange={(e) => go(Number(e.target.value), year)} className="w-36 max-md:hidden">
         {MONTH_NAMES.map((name, i) => (
           <option key={name} value={i + 1}>
             {name}
           </option>
         ))}
       </Select>
-      <Select aria-label="Year" value={String(year)} onChange={(e) => go(month, Number(e.target.value))} className="w-28">
+      <Select aria-label="Year" value={String(year)} onChange={(e) => go(month, Number(e.target.value))} className="w-28 max-md:hidden">
         {years.map((y) => (
           <option key={y} value={y}>
             {y}
@@ -304,6 +321,8 @@ function MonthControls({ year, month }: { year: number; month: number }) {
       <Button type="button" variant="secondary" size="sm" aria-label="Previous month" onClick={() => step(-1)}>
         <ChevronLeft className="h-4 w-4" />
       </Button>
+      {/* On a phone the month is a line between its arrows (owner, 29 Nov 2026). */}
+      <span className="text-sm font-semibold text-text md:hidden">{monthLabel(month, year)}</span>
       <Button type="button" variant="secondary" size="sm" aria-label="Next month" onClick={() => step(1)}>
         <ChevronRight className="h-4 w-4" />
       </Button>
@@ -680,6 +699,103 @@ function ClockedFrom({ userId, date }: { userId: string; date: string }) {
             {p.check === "NOT_ENFORCED" && p.distanceM !== null && <span className="ml-1">· {p.distanceM} m from {p.office ?? "the office"}</span>}
           </li>
         ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Attendance on a phone (owner, 29 Nov 2026): the month's days in a sliding row, today picked, and everybody's mark
+ * for the day picked, with when they came and went. A tap on somebody marks the day, as a square of the grid does.
+ */
+function PhoneDay({
+  month,
+  canMark,
+  onOpen,
+}: {
+  month: Month;
+  canMark: boolean;
+  onOpen: (e: { userId: string; name: string; date: string; cell: Cell }) => void;
+}) {
+  const clock = useClock();
+  const today = clock.today();
+  const last = month.days[month.days.length - 1] ?? today;
+  const [day, setDay] = useState(() => (month.days.includes(today) ? today : today > last ? last : (month.days[0] ?? today)));
+  const shown = month.days.includes(day) ? day : (month.days[0] ?? day);
+  const cells = month.rows.flatMap((row) => {
+    const cell = row.cells.find((c) => c.date === shown);
+    return cell ? [{ row, cell }] : [];
+  });
+  const count = (pick: (c: Cell) => boolean) => cells.filter((x) => pick(x.cell)).length;
+  const present = count((c) => c.status === "PRESENT" || c.status === "WORK_FROM_HOME" || c.status === "HALF_DAY");
+  const leave = count((c) => c.status === "ON_LEAVE");
+  const absent = count((c) => c.status === "ABSENT");
+  const unrecorded = count((c) => !c.status && !c.offDay && !c.future);
+  const weekday = (d: string) => WEEKDAYS[new Date(`${d}T00:00:00Z`).getUTCDay()] ?? "";
+
+  return (
+    <div className="md:hidden">
+      <div className="flex gap-1.5 overflow-x-auto border-b border-line px-4 py-2.5 [&>*]:shrink-0" role="group" aria-label="Day">
+        {month.days.map((d) => (
+          <button
+            key={d}
+            type="button"
+            ref={d === shown ? (el) => el?.scrollIntoView({ inline: "center", block: "nearest" }) : undefined}
+            aria-pressed={d === shown}
+            onClick={() => setDay(d)}
+            className={`flex w-11 flex-col items-center rounded-lg border py-1 text-[10px] ${d === shown ? "border-brand bg-brand-subtle text-brand" : d === today ? "border-brand/40 text-text" : "border-line text-muted"}`}
+          >
+            <span className="tracking-wide">{weekday(d)}</span>
+            <span className="text-sm font-semibold tabular-nums">{Number(d.slice(8))}</span>
+          </button>
+        ))}
+      </div>
+      <p className="px-4 pt-2.5 text-xs text-muted">
+        {shown === today ? "Today · " : ""}
+        {present} present · {leave} on leave
+        {absent ? ` · ${absent} absent` : ""}
+        {unrecorded ? ` · ${unrecorded} not recorded` : ""}
+      </p>
+      <ul className="divide-y divide-line">
+        {cells.map(({ row, cell }) => {
+          const mark = markOf(cell);
+          const markable = canMark && !cell.future;
+          const times = cell.checkInAt ? `${clock.time(cell.checkInAt)}${cell.checkOutAt ? ` – ${clock.time(cell.checkOutAt)}` : " – still in"}` : null;
+          const what = times ?? (mark ? mark.label : cell.future ? "Still to come" : "Not recorded");
+          const body = (
+            <>
+              <Avatar user={{ id: row.userId, name: row.name, photoUpdatedAt: row.photoUpdatedAt }} size="md" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-text">{row.name}</span>
+                <span className="block truncate text-xs text-muted">
+                  {what} · {row.present} of {row.workingDays} days
+                </span>
+              </span>
+              {mark ? (
+                <span className="flex shrink-0 items-center gap-1 rounded-full border border-line px-2 py-0.5 text-xs text-text">
+                  <MarkIcon mark={mark} size="h-3.5 w-3.5" />
+                  {mark.label}
+                </span>
+              ) : markable ? (
+                <span className="shrink-0 rounded-full border border-dashed border-line-strong px-2.5 py-0.5 text-xs text-muted">Mark</span>
+              ) : null}
+            </>
+          );
+          return (
+            <li key={row.userId}>
+              {markable ? (
+                <button type="button" onClick={() => onOpen({ userId: row.userId, name: row.name, date: cell.date, cell })} className="flex w-full items-center gap-3 px-4 py-2.5 text-left">
+                  {body}
+                </button>
+              ) : (
+                <Link href={personPath(row.userSeq)} className="flex items-center gap-3 px-4 py-2.5">
+                  {body}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+        {cells.length === 0 && <li className="px-4 py-8 text-center text-sm text-subtle">Nobody to show for this month.</li>}
       </ul>
     </div>
   );

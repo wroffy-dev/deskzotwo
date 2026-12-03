@@ -98,7 +98,20 @@ export default async function ExpensesPage({
     <div className="animate-fade-rise">
       <ListHeader
         title="Expenses"
-        subtitle={`${result.total} ${result.total === 1 ? "expense" : "expenses"}`}
+        subtitle={
+          <>
+            <span className="max-md:hidden">{`${result.total} ${result.total === 1 ? "expense" : "expenses"}`}</span>
+            {/* On a phone (owner, 29 Nov 2026) the four tiles fold into this line. */}
+            <span className="md:hidden">
+              {formatCurrency(summary.byStatus.find((s) => s.status === "SUBMITTED")?.amount ?? 0)} waiting · {formatCurrency(summary.payable)} to pay
+            </span>
+          </>
+        }
+        primary={
+          <Link href="/expenses/new" className="md:hidden">
+            <Button size="sm">+ New</Button>
+          </Link>
+        }
         search={<ToolbarSearch paramName="q" placeholder="Search" label="Search description, company or claimant" />}
         filters={
           <>
@@ -143,13 +156,13 @@ export default async function ExpensesPage({
         actions={
           <div className="flex items-start gap-2">
             {canExport && result.total > 0 && <ExpenseExportButton filters={filters} />}
-            <Link href="/expenses/new">
+            <Link href="/expenses/new" className="max-md:hidden">
               <Button size="sm">New expense</Button>
             </Link>
           </div>
         }
       />
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-sm text-muted max-md:hidden">
         Your official expenses, claimed and paid back: add each one with its receipt and submit it. Once it is
         approved it goes to the books, and Accounts pays it back.
       </p>
@@ -179,7 +192,7 @@ export default async function ExpensesPage({
         </Link>
       )}
 
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4 max-md:hidden">
         <Stat label="Total" value={formatCurrency(summary.total)} hint={`${summary.count} claim(s)`} />
         <Stat
           label="Awaiting approval"
@@ -203,8 +216,22 @@ export default async function ExpensesPage({
 
       {topCategories.length > 0 && (
         <Card className="mt-4 px-4 py-3">
-          <div className="text-xs uppercase tracking-wide text-subtle">Where it goes</div>
-          <div className="mt-2 space-y-1.5">
+          {/* Folded on a phone; open wider, as before. */}
+          <details className="group md:hidden">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm text-text [&::-webkit-details-marker]:hidden">
+              Where it goes <span className="text-xs text-subtle group-open:hidden">⌄</span>
+            </summary>
+            <div className="mt-2 space-y-1.5">
+              {topCategories.map((c) => (
+                <div key={c.category} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="truncate text-muted">{expenseCategoryLabels[c.category]}</span>
+                  <span className="shrink-0 font-medium text-text">{formatCurrency(c.amount)}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+          <div className="text-xs uppercase tracking-wide text-subtle max-md:hidden">Where it goes</div>
+          <div className="mt-2 space-y-1.5 max-md:hidden">
             {topCategories.map((c) => (
               <div key={c.category} className="flex items-center gap-3 text-sm">
                 <span className="w-44 shrink-0 truncate text-muted">{expenseCategoryLabels[c.category]}</span>

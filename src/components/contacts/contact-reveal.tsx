@@ -15,7 +15,30 @@ import { AnchoredPopover, insideAnchoredPopover } from "@/components/ui/anchored
  * It asks for a reason first, which may be left blank (owner, 5 Nov 2026 — Phase 3 masking fixes, audit M-10): a small
  * panel under the button with one line to type in and "Show" — Enter does it — kept with the reveal in the unmasking log.
  */
-export function ContactReveal({ contactId, name, kind = "contact" }: { contactId: string; name: string; kind?: "contact" | "lead" }) {
+export function ContactReveal({
+  contactId,
+  name,
+  kind = "contact",
+  variant = "button",
+  field,
+  onRevealed,
+  leadContext = "list",
+}: {
+  contactId: string;
+  name: string;
+  kind?: "contact" | "lead";
+  /**
+   * "eye": the eye alone, beside the masked email or phone it shows (owner, 30 Nov 2026 — "mask unmask contacts by eyes on
+   * the side of the sensitive field"). The same reveal: the contact for the rest of today, once against the limit, logged.
+   */
+  variant?: "button" | "eye";
+  /** What the eye sits beside, for its name: "email", "phone". */
+  field?: string;
+  /** After a reveal, for a screen that reads the contact itself rather than through the page (the contact card). */
+  onRevealed?: () => void;
+  /** A lead revealed from its own page rather than the Leads list (src/actions/lead-unmask.ts). */
+  leadContext?: "list" | "page";
+}) {
   const router = useRouter();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -41,10 +64,14 @@ export function ContactReveal({ contactId, name, kind = "contact" }: { contactId
   const reveal = () =>
     start(async () => {
       // A lead on the Leads list reveals what the list masks (src/actions/lead-unmask.ts); a contact, what masks it.
-      const r = kind === "lead" ? await unmaskLead(contactId, "list", reason) : await unmaskContact(contactId, reason);
+      const r = kind === "lead" ? await unmaskLead(contactId, leadContext, reason) : await unmaskContact(contactId, reason);
       setMessage(r.message);
       setOpen(false);
-      if (r.result === "ALLOWED" || r.result === "REPEAT") router.refresh();
+      if (r.result === "ALLOWED" || r.result === "REPEAT") {
+        if (onRevealed) onRevealed();
+        else router.refresh();
+        if (variant === "eye") setMessage(null);
+      }
     });
 
   return (
@@ -52,7 +79,8 @@ export function ContactReveal({ contactId, name, kind = "contact" }: { contactId
       <button
         ref={anchor}
         type="button"
-        title={`Show ${name}'s details — counts once today against your unmasking limit`}
+        title={variant === "eye" ? `Show ${field ? `${name}'s ${field}` : `${name}'s details`} — shown for the rest of today, counts once against your limit` : `Show ${name}'s details — counts once today against your unmasking limit`}
+        aria-label={variant === "eye" ? `Show ${field ? `${name}'s ${field}` : `${name}'s details`}` : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={pending}
@@ -60,9 +88,14 @@ export function ContactReveal({ contactId, name, kind = "contact" }: { contactId
           setMessage(null);
           setOpen((v) => !v);
         }}
-        className="inline-flex items-center gap-1 rounded-base px-1.5 py-0.5 text-xs text-brand hover:bg-brand/10 disabled:opacity-50"
+        className={
+          variant === "eye"
+            ? "inline-grid h-5 w-5 shrink-0 place-items-center rounded text-subtle hover:bg-surface-sunken hover:text-brand disabled:opacity-50"
+            : "inline-flex items-center gap-1 rounded-base px-1.5 py-0.5 text-xs text-brand hover:bg-brand/10 disabled:opacity-50"
+        }
       >
-        <Eye className="h-3.5 w-3.5" /> {pending ? "…" : "Show"}
+        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+        {variant === "button" && (pending ? "…" : "Show")}
       </button>
       <AnchoredPopover anchorRef={anchor} open={open} width={260} align="end">
         <form
@@ -98,6 +131,9 @@ export function ContactReveal({ contactId, name, kind = "contact" }: { contactId
     </span>
   );
 }
+
+/** Whether a value came masked: field access writes stars into it (src/lib/authz/field-policy.ts — "s*****@g***.com"). */
+export const looksMasked = (value: string | null | undefined): boolean => !!value && value.includes("***");
 
 /** A WhatsApp link for a contact: straight to wa.me, or — its number masked — through the server, which knows it. */
 export function contactWhatsappHref(contact: { id: string; phone: string | null; masked?: { phone?: boolean } }): string | null {

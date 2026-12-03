@@ -86,6 +86,8 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "Works leads and orders for their own accounts. Cannot approve their own paperwork or see anybody else's numbers.",
     role: "SALES",
     permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "meetings.schedule",
+      // The pay-now link accounts made, to share it (owner, 2 Dec 2026); never to make one.
+      "payments.seeLink",
       // Not targets.viewAll (owner, 9 Oct 2026): it is the manager's — everybody's targets, and the whole
       // company's pipeline on the dashboard. A sales executive sees their own, as the description says.
       "vault.use","products.edit", "tickets.create", "feedback.request", "marketing.viewAll",
@@ -112,6 +114,7 @@ export const ROLE_PRESETS: RolePreset[] = [
     // could never give managers more, so the difference lived in personal grants nobody could see.
     role: "SALES_MANAGER",
     permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "activities.viewAll", "meetings.schedule",
+      "payments.seeLink",
       // Everything a sales executive has, so moving to this role never takes anything away.
       "vault.use",
       "products.edit",
@@ -226,6 +229,8 @@ export const ROLE_PRESETS: RolePreset[] = [
       "tasks.delete",
       "assets.manage",
       "assets.viewAll",
+      "assets.export",
+      "assets.import",
       "feedback.request",
       "feedback.viewAll",
       "contacts.viewRestricted",
@@ -246,6 +251,9 @@ export const ROLE_PRESETS: RolePreset[] = [
       "vault.use",
       "companies.viewAll",
       "payments.record",
+      // Accounts make the pay-now links (owner, 2 Dec 2026).
+      "payments.makeLink",
+      "payments.seeLink",
       "payments.manage",
       "orders.approve",
       ...replacedBy("documents.issue"), "certificates.issue",
@@ -277,6 +285,10 @@ export const ROLE_PRESETS: RolePreset[] = [
       "payments.record",
       "payments.delete",
       "payments.manage",
+      // Refunds are money going out (owner, 29 Nov 2026): the manager's, not the executive's.
+      "payments.refund",
+      "payments.makeLink",
+      "payments.seeLink",
       "orders.approve",
       "credit.override",
       "ledger.viewReports",
@@ -464,6 +476,7 @@ export const ROLE_PRESETS: RolePreset[] = [
     description: "Keeps every customer's subscriptions renewed: sees all accounts, raises and emails renewal proposals, updates renewal stages and dates, and follows up what is owed. Doesn't process purchases or approve orders.",
     role: "RENEWAL_SPECIALIST",
     permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "meetings.schedule",
+      "payments.seeLink",
       "companies.viewAll",
       ...replacedBy("documents.issue"), "certificates.issue",
       "documents.send",
@@ -488,6 +501,9 @@ export const ROLE_PRESETS: RolePreset[] = [
       "catalog.manage",
       "payments.record",
       "payments.manage",
+      "payments.refund",
+      "payments.makeLink",
+      "payments.seeLink",
       "orders.approve",
       "orders.process",
       // Temporary (owner, 23 Nov 2026): entering the old CRM's orders — src/actions/past-order.ts.
@@ -515,6 +531,8 @@ export const ROLE_PRESETS: RolePreset[] = [
       "performance.view",
       "assets.manage",
       "assets.viewAll",
+      "assets.export",
+      "assets.import",
       "feedback.request",
       "feedback.viewAll",
       "marketing.viewAll",
@@ -584,7 +602,7 @@ export const ROLE_PRESETS: RolePreset[] = [
     label: "Auditor (read-only)",
     description: "Sees everything and changes nothing — the activity log, the permission review screens, and company-wide figures. Grants no ability to act.",
     role: "MANAGEMENT",
-    permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "activities.viewAll", "activity.viewAll", "activity.export", "permissions.view", "expenses.viewAll", "expenses.export", "visits.viewAll", "performance.view", "hr.viewAll", "assets.viewAll", "feedback.viewAll", "marketing.viewAll", "targets.viewAll", "companies.viewAll", "data.exportCrm", "data.exportFinance", "inventory.view"],
+    permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "activities.viewAll", "activity.viewAll", "activity.export", "permissions.view", "expenses.viewAll", "expenses.export", "visits.viewAll", "performance.view", "hr.viewAll", "assets.viewAll", "assets.export", "feedback.viewAll", "marketing.viewAll", "targets.viewAll", "companies.viewAll", "data.exportCrm", "data.exportFinance", "inventory.view"],
   },
 ];
 

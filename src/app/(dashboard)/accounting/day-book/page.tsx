@@ -30,13 +30,14 @@ export default async function DayBookPage({ searchParams }: { searchParams: Prom
   return (
     <div className="animate-fade-rise">
       <ReportHeader title="Day book" subtitle="Every entry posted, line by line" organisation={org.legalName}>
-        <div className="flex flex-wrap items-center gap-3">
+        {/* On a phone (owner, 29 Nov 2026): the two dates side by side, then search and the source on one line. */}
+        <div className="flex flex-wrap items-center gap-3 max-md:grid max-md:w-full max-md:grid-cols-2 max-md:gap-2 max-md:[&_input]:w-full max-md:[&_input]:min-w-0 max-md:[&>div]:min-w-0">
           <DateParamInput paramName="from" label="From" fallback={`${today.slice(0, 7)}-01`} />
           <DateParamInput paramName="to" label="To" fallback={today} />
         </div>
       </ReportHeader>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <SearchParamInput paramName="q" placeholder="Entry number or narration…" className="w-72" />
+      <div className="mt-4 flex flex-wrap items-center gap-3 max-md:mt-3 max-md:flex-nowrap max-md:gap-2">
+        <SearchParamInput paramName="q" placeholder="Entry number or narration…" className="w-72 max-md:w-auto max-md:min-w-0 max-md:flex-1" />
         <SelectParamFilter paramName="source" label="From" allLabel="Everything" options={SOURCES} />
       </div>
       <AccountsReportBody

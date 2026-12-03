@@ -447,6 +447,8 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
       "Hiring and joining, employee records, the holiday calendar, leave with balances and approvals, and daily attendance. Payroll is a separate module so that who earns what stays behind its own permission.",
     navGroup: "People",
     navItems: [
+      // HR's first stop (owner, 29 Nov 2026 — src/lib/hr/overview.ts); a manager reaches their team's from the People list.
+      { href: "/people/overview", label: "Overview", icon: Gauge, permission: ["hr.viewAll", "hr.manage"] },
       { href: "/people/me", label: "My HR", icon: UserRound },
       { href: "/people", label: "People", icon: IdCard },
       // "Run hiring" — which every holder of "Manage people records" was given when it split off.

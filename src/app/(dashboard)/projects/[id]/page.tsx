@@ -19,6 +19,7 @@ import {
 } from "@/lib/projects/status";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { AvatarStack } from "@/components/ui/avatar";
 import { TabNav } from "@/components/ui/tab-nav";
 import { ProjectPlan } from "@/components/projects/project-plan";
 import { ProjectPeople } from "@/components/projects/project-people";
@@ -31,6 +32,7 @@ import { projectPortalState } from "@/actions/project-portal";
 import { ProjectPortalTab } from "@/components/projects/project-portal-tab";
 import { waitingOnCustomer } from "@/lib/projects/portal";
 import { formatCurrency } from "@/lib/utils";
+import { shortMoney } from "@/lib/collections/chase";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { companyPath } from "@/lib/record-links";
 
@@ -105,9 +107,20 @@ export default async function ProjectPage({
 
   return (
     <div className="animate-fade-rise">
-      <Link href="/projects" className="text-sm text-muted hover:text-text">
-        ← Projects
-      </Link>
+      {/* On a phone (owner, 29 Nov 2026), Edit sits beside Back rather than under the title. */}
+      <div className="flex items-center justify-between gap-3">
+        <Link href="/projects" className="text-sm text-muted hover:text-text">
+          ← Projects
+        </Link>
+        {canManage && (
+          <Link href={`/projects/${project.id}/edit`} className="md:hidden">
+            <Button variant="secondary" size="sm">
+              <Pencil className="mr-1.5 h-3.5 w-3.5" />
+              Edit
+            </Button>
+          </Link>
+        )}
+      </div>
 
       <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -132,26 +145,46 @@ export default async function ProjectPage({
             {project.manager && ` · ${project.manager.name}`}
           </p>
         </div>
-        {canManage && (
-          <Link href={`/projects/${project.id}/edit`}>
-            <Button variant="secondary">
-              <Pencil className="mr-1.5 h-3.5 w-3.5" />
-              Edit
-            </Button>
-          </Link>
-        )}
+        <div className="flex items-center gap-3">
+          {/* The team's faces (owner, 29 Nov 2026 — "show people on it faces somewhere"): our people first, then the
+              customer's, each named on hover; a click opens People. */}
+          {project.stakeholders.length > 0 && (
+            <Link href={`/projects/${project.id}?tab=people`} className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-surface-sunken" title="People on this project">
+              <AvatarStack
+                size="sm"
+                max={6}
+                users={[
+                  ...project.stakeholders.flatMap((s) => (s.user ? [{ id: s.user.id, name: s.user.name, photoUpdatedAt: s.user.photoUpdatedAt ?? null }] : [])),
+                  ...project.stakeholders.flatMap((s) => (s.contact ? [{ id: s.contact.id, name: s.contact.name }] : [])),
+                ]}
+              />
+              <span className="text-xs text-muted">{project.stakeholders.length} on it</span>
+            </Link>
+          )}
+          {canManage && (
+            <Link href={`/projects/${project.id}/edit`} className="max-md:hidden">
+              <Button variant="secondary">
+                <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                Edit
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
       {project.description && (
         <p className="mt-3 max-w-3xl whitespace-pre-wrap text-sm text-muted">{project.description}</p>
       )}
 
-      <div className="mt-4 grid grid-cols-2 gap-3 @2xl:grid-cols-4">
+      {/* On a phone the four sit in one row, short, with the progress as a bar under them. */}
+      <div className="mt-4 grid grid-cols-2 gap-3 @2xl:grid-cols-4 max-md:grid-cols-4 max-md:gap-1.5">
         {/* Typed days, held at UTC midnight (src/actions/project.ts): the days themselves. */}
-        <Stat label="Starts" value={formatCalendarDay(project.startDate)} />
+        <Stat label="Starts" value={formatCalendarDay(project.startDate)} short={noYear(formatCalendarDay(project.startDate))} />
         <Stat
           label="Promised by"
+          phoneLabel="Due"
           value={formatCalendarDay(project.targetEndDate)}
+          short={noYear(formatCalendarDay(project.targetEndDate))}
           hint={late !== null ? `${late} days late` : undefined}
         />
         <Stat
@@ -159,8 +192,13 @@ export default async function ProjectPage({
           value={progress.percent === null ? "No plan" : `${progress.percent}%`}
           hint={progress.percent === null ? undefined : `${progress.done} of ${progress.total}`}
         />
-        <Stat label="Value" value={project.value != null ? formatCurrency(Number(project.value)) : "—"} />
+        <Stat label="Value" value={project.value != null ? formatCurrency(Number(project.value)) : "—"} short={project.value != null ? shortMoney(Number(project.value)) : "—"} />
       </div>
+      {progress.percent !== null && (
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-sunken md:hidden" aria-hidden>
+          <div className="h-full rounded-full bg-brand" style={{ width: `${progress.percent}%` }} />
+        </div>
+      )}
 
       <div className="mt-5">
         <TabNav tabs={tabs} activeKey={active} basePath={`/projects/${project.id}`} />
@@ -217,13 +255,22 @@ export default async function ProjectPage({
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+/** "9 Nov 2026" becomes "9 Nov", for the narrow tiles on a phone. */
+const noYear = (day: string) => day.replace(/ \d{4}$/, "");
+
+function Stat({ label, value, hint, short, phoneLabel }: { label: string; value: string; hint?: string; /** What a phone shows, narrower. */ short?: string; phoneLabel?: string }) {
   return (
     <Card>
-      <CardContent className="py-3">
-        <div className="text-xs uppercase tracking-wide text-subtle">{label}</div>
-        <div className="mt-0.5 text-sm font-medium text-text">{value}</div>
-        {hint && <div className="text-xs text-danger">{hint}</div>}
+      <CardContent className="py-3 max-md:px-1.5 max-md:py-2 max-md:text-center">
+        <div className="text-xs uppercase tracking-wide text-subtle max-md:text-[10px]">
+          <span className="md:hidden">{phoneLabel ?? label}</span>
+          <span className="max-md:hidden">{label}</span>
+        </div>
+        <div className="mt-0.5 text-sm font-medium text-text max-md:truncate max-md:text-xs">
+          <span className="md:hidden">{short ?? value}</span>
+          <span className="max-md:hidden">{value}</span>
+        </div>
+        {hint && <div className="text-xs text-danger max-md:truncate max-md:text-[10px]">{hint}</div>}
       </CardContent>
     </Card>
   );

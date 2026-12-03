@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { isModuleEnabled } from "@/actions/module";
 import { ModuleDisabledNotice } from "@/components/settings/module-disabled-notice";
 import { listUndated } from "@/lib/renewals-undated";
@@ -61,9 +61,9 @@ export default async function RenewalsNoEndDatePage() {
                   <td className="whitespace-nowrap px-4 py-2.5 text-muted">{r.startDate ? formatCalendarDay(r.startDate) : `Added ${formatCalendarDay(r.addedOn)}`}</td>
                   <td className="px-4 py-2.5 text-muted">{r.lookedAfterBy ?? "Nobody"}</td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                    <Link href={orderPath(r.orderSeq)} className="font-medium text-brand hover:underline">
+                    <RecordLink href={orderPath(r.orderSeq)} className="font-medium text-brand hover:underline">
                       Open the order
-                    </Link>
+                    </RecordLink>
                   </td>
                 </tr>
               ))}

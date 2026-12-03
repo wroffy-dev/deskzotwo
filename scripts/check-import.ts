@@ -300,6 +300,8 @@ function fixtures(actor: { id: string; name: string }): Fixture[] {
           Industry: `${PREFIX} Industry`,
           Website: "https://alpha.test",
           "Account manager": owner,
+          // Split on commas or semicolons, each once whatever its case (owner, 29 Nov 2026).
+          Tags: `${PREFIX} Adobe; ${PREFIX} Adobe Customers, ${PREFIX} adobe`,
         },
         { Name: `${PREFIX} Beta`, Stage: "LEAD", Source: "INBOUND", Website: "-dash-leading.test" },
       ],
@@ -337,6 +339,40 @@ function fixtures(actor: { id: string; name: string }): Fixture[] {
           row: { Name: "Orphan", Company: "No Such Company Ltd" },
           expect: /No company named/i,
         },
+      ],
+      cleanup: cleanupAll,
+    },
+
+    {
+      // A distributor's licence list (owner, 29 Nov 2026 — src/lib/portability/importers/elsewhere.ts): matched on the
+      // customer, the product and who sold it, so the same file again changes nothing.
+      area: "installed-elsewhere",
+      setup: async () => void (await probeCompany(actor.id)),
+      rows: [
+        {
+          Customer: `${PREFIX} Alpha`,
+          Product: `${PREFIX} Creative Cloud`,
+          Brand: "Adobe",
+          "VIP / Tenant ID": "C3381DBA7746F900742A",
+          Quantity: "8",
+          "Bought from": `${PREFIX} Reseller`,
+          "Renews on": "2027-02-07",
+          "Value a year": "120000",
+          "How we know": "We saw their invoice or licence",
+          Reminder: "30 days before",
+          Notes: "Valid 2024-02-07 to 2025-02-06",
+        },
+        // The same product from nobody in particular is another entry; its reminder off.
+        { Customer: `${PREFIX} Alpha`, Product: `${PREFIX} Creative Cloud`, Quantity: "2", Reminder: "None" },
+      ],
+      creates: 2,
+      edit: { column: "Quantity", to: "10", expectField: "Quantity" },
+      refusals: [
+        { label: "a row with no product", row: { Customer: `${PREFIX} Alpha` }, expect: /Product is required/i },
+        { label: "a customer nobody has", row: { Customer: `${PREFIX} Nobody Ltd`, Product: "Photoshop" }, expect: /No customer called/i },
+        { label: "a reminder that isn't days before", row: { Customer: `${PREFIX} Alpha`, Product: "Photoshop", Reminder: "soon" }, expect: /Reminder/i },
+        { label: "a quantity that isn't whole", row: { Customer: `${PREFIX} Alpha`, Product: "Photoshop", Quantity: "2.5" }, expect: /whole number/i },
+        { label: "a customer ID nobody has", row: { "Customer ID": "COM-0", Product: "Photoshop" }, expect: /No customer with ID/i },
       ],
       cleanup: cleanupAll,
     },

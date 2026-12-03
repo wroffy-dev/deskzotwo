@@ -197,6 +197,10 @@ const CLASH_RULES: Record<string, ClashRule> = {
   // Research from public sources (owner, 18 Nov 2026 — src/lib/research): one a company, gathered again on Refresh.
   "CollectionAutoRun.companyId": { what: "a morning Arjun took them on", outcome: "the one staying keeps its own; the other's is let go", settle: "remove-theirs" },
   "CompanyResearch.companyId": { what: "public research", outcome: "the one staying keeps its own; Refresh gathers it again", settle: "remove-theirs" },
+  // The Insights tab's news (owner, 30 Nov 2026 — src/lib/customers/insights): the weekly watch is one a company, and a
+  // story is one a company — the same story on both is the same story, kept once. Remarks have no unique key and move.
+  "CompanyNewsWatch.companyId": { what: "weekly news watch", outcome: "the one staying keeps its own", settle: "remove-theirs" },
+  "CompanyNewsItem.companyId": { what: "news story already found for the one staying", outcome: "kept once", settle: "remove-theirs" },
   "ResellerItemPrice.resellerId": { what: "reseller price for the same item", outcome: "the one staying keeps its price", settle: "remove-theirs" },
   "CommissionPartyLink.companyId": { what: "link to the same commission party", outcome: "kept once", settle: "remove-theirs" },
   "CommissionPartyLink.commissionPartyId": { what: "link to the same customer", outcome: "kept once", settle: "remove-theirs" },
@@ -251,6 +255,22 @@ const CLASH_RULES: Record<string, ClashRule> = {
     },
   },
   "ProjectStakeholder.contactId": { what: "place on the same project", outcome: "kept once, in the role the contact staying has", settle: "remove-theirs" },
+  // The privacy notice owed to the same person twice (src/lib/privacy, 30 Nov 2026): the one actually sent is the proof
+  // that they were told, so it stays — the staying contact's when both or neither went.
+  "PrivacyNoticeSend.contactId": {
+    what: "privacy notice owed for the same version",
+    outcome: "the one sent is kept as the record they were told",
+    settle: async (tx, fromId, intoId, keys) => {
+      for (const k of keys) {
+        const find = (contactId: string) => tx.privacyNoticeSend.findUnique({ where: { contactId_version: { contactId, version: Number(k.version) } }, select: { id: true, sentAt: true } });
+        const [theirs, ours] = await Promise.all([find(fromId), find(intoId)]);
+        if (!theirs || !ours) continue;
+        await tx.privacyNoticeSend.delete({ where: { id: theirs.sentAt && !ours.sentAt ? ours.id : theirs.id } });
+      }
+    },
+  },
+  // "This person has left" read from an auto-reply (src/lib/email-followups/notices.ts): one a person; the staying one's.
+  "ContactLeftHint.contactId": { what: "note that the same person has left", outcome: "the one staying keeps its own", settle: "remove-theirs" },
   "ContactConsent.contactId": {
     what: "consent for the same topic",
     outcome: "an unsubscribe on either side stands",

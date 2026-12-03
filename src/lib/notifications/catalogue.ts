@@ -65,7 +65,7 @@ export const NOTIFICATION_CATALOGUE: NotificationDefinition[] = [
   { type: "NOTE_REMINDER", label: "A note reminder", when: "A sticky note you set a reminder on comes round.", group: "work" },
   { type: "MEETING_SOON", label: "A meeting is about to start", when: "A meeting in your connected calendar starts within ten minutes.", group: "work" },
   { type: "SURVEY_ASSIGNED", label: "A form to fill in", when: "HR aims a form or poll at you.", group: "work" },
-  { type: "VISITOR_ARRIVED", label: "A visitor is at reception", when: "Somebody signs in at the front desk asking for you.", group: "work" },
+  { type: "VISITOR_ARRIVED", label: "A visitor is at reception", when: "Somebody signs in at the front desk asking for you, and when they sign themselves out.", group: "work" },
   { type: "WORKFLOW_MESSAGE", label: "A workflow tells me something", when: "A step in one of the workspace's workflows sends you a message.", group: "work" },
   { type: "WORKFLOW_PAUSED", label: "My workflow paused itself", when: "A workflow you own stops on its own: it failed twenty times in a row, or its owner left.", group: "work" },
   { type: "AUTOMATE_STEPS", label: "Automate steps run low", when: "Four fifths of this month's workflow steps are used, or all of them — for whoever manages the workspace's settings.", group: "work" },
@@ -86,6 +86,15 @@ export const NOTIFICATION_CATALOGUE: NotificationDefinition[] = [
   { type: "DOCUMENT_APPROVAL_REQUESTED", label: "A document needs my approval", when: "Somebody submits a quotation or invoice you are an approver for. Never for your own — nobody approves what they submitted.", group: "sales" },
   { type: "PROFORMA_ISSUED", label: "A proforma on my deal is issued", when: "Somebody else — usually accounts — issues a proforma invoice you're the salesperson on, ready to send to the client.", group: "sales" },
   { type: "DOCUMENT_APPROVAL_DECIDED", label: "My document was approved or sent back", when: "An approver signs off something you submitted, or sends it back with a reason.", group: "sales" },
+  { type: "NOTIFICATION_DIGEST", label: "My morning summary", when: "Each morning, what came in yesterday of the kinds you chose to have in it rather than as they happen.", group: "work" },
+  {
+    // Owner, 29 Nov 2026 — src/lib/email-contacts/morning.ts.
+    type: "CONTACTS_FROM_EMAIL",
+    label: "Contacts filled from email",
+    when: "Each working morning: the contacts whose phone, designation or LinkedIn were filled from email signatures yesterday, and the new senders waiting to be added.",
+    group: "customers",
+  },
+  { type: "QUOTE_FOLLOW_UP", label: "A follow-up to my quote is ready", when: "A quote you emailed is still open a few days on, or about to expire, and a follow-up is drafted for you to check and send.", group: "sales" },
   { type: "RENEWAL_EXPIRING", label: "A renewal is coming up", when: "A subscription on your accounts enters its expiry window.", group: "sales" },
   { type: "WEBSITE_VISIT", label: "Somebody I look after is on the website", when: "A known contact of yours opens a key page of your website — pricing, say. At most twice a day for one person.", group: "sales" },
   { type: "VISIT_SCHEDULED", label: "A visit is scheduled", when: "A field visit is booked in your name.", group: "sales" },
@@ -114,6 +123,13 @@ export const NOTIFICATION_CATALOGUE: NotificationDefinition[] = [
   { type: "CLOUD_CALLING_ALERT", label: "CallerDesk balance runs low", when: "The business's CallerDesk account is running out of call credits, or its plan is about to end — once a day, for whoever manages settings.", group: "money" },
 
   // ─── People ─────────────────────────────────────────────────────────────────────────────────
+  {
+    // Owner, 30 Nov 2026 — src/lib/hr/terminal-watch.ts.
+    type: "BIOMETRIC_TERMINAL",
+    label: "A biometric terminal is offline",
+    when: "A terminal has not checked in for six hours during office hours — its punches aren't reaching Deskzo — and again when it is back. For HR and admins.",
+    group: "people",
+  },
   { type: "LEAVE_REQUESTED", label: "Leave needs my approval", when: "Somebody who reports to you asks for leave.", group: "people" },
   { type: "LEAVE_DECIDED", label: "My leave is decided", when: "Your leave request is approved or rejected.", group: "people" },
   { type: "HR_DESK_QUESTION", label: "A question for HR from the HR desk", when: "Priya, the HR desk, couldn't answer somebody — or they asked for a person — and passed it to you.", group: "people" },
@@ -124,6 +140,7 @@ export const NOTIFICATION_CATALOGUE: NotificationDefinition[] = [
   { type: "DESK_REQUEST_OVERDUE", label: "A help desk request is past its time", when: "A request you have — or one your desk hasn't picked up — passes its reply or fix time.", group: "work" },
   { type: "SMART_LIST_SUBMISSION", label: "An answer to a Smart List's public form", when: "Somebody outside the company answered a public form of a Smart List you built, and it waits for you to accept it.", group: "work" },
   { type: "SMART_LIST_MENTION", label: "I'm mentioned in a Smart List", when: "Somebody wrote @your name in a comment on a row of a Smart List you can open.", group: "work" },
+  { type: "SMART_LIST_NEW_MATCHES", label: "Companies join a Smart List", when: "Each morning, for a Smart List you built and asked to be told about: the companies that newly match its filters — a new tag, a lead for its brand.", group: "work" },
   { type: "SMART_LIST_REMINDER", label: "A date coming up in a Smart List", when: "A Smart List's Date column was set to remind you a number of days before a row's date — a renewal, an expiry, a service due.", group: "work" },
   { type: "RESIGNATION_SUBMITTED", label: "Somebody resigns", when: "Somebody who reports to you hands in their resignation — and, for HR, anybody does.", group: "people" },
   { type: "RESIGNATION_DECIDED", label: "My resignation is decided", when: "Your resignation is accepted, with your last working day, or not accepted.", group: "people" },
@@ -151,6 +168,18 @@ export const NOTIFICATION_CATALOGUE: NotificationDefinition[] = [
   { type: "FEEDBACK_RECEIVED", label: "A customer leaves feedback", when: "A customer answers a feedback request on your account.", group: "customers" },
   { type: "FEEDBACK_SUBMITTED", label: "Feedback about me", when: "Somebody leaves feedback naming you.", group: "customers" },
   { type: "INBOX_MESSAGE", label: "A customer writes in the Customer inbox", when: "A customer writes on your own WhatsApp number or in a conversation you have, or somebody gives you one. Says who, never what.", group: "customers" },
+  {
+    type: "EMAIL_UNANSWERED",
+    label: "A customer's email waits for a reply",
+    when: "A customer's email in your mailbox has had no reply for a day — or, for someone who reports to you, for two. Only mailboxes an admin lets Deskzo read for follow-ups.",
+    group: "customers",
+  },
+  {
+    type: "CONTACT_EMAIL_PROBLEM",
+    label: "A contact's email bounced, or they've left",
+    when: "An email to a contact on your account came back undelivered, or their auto-reply says they've left the company.",
+    group: "customers",
+  },
   { type: "FORM_RESPONSE", label: "Somebody answers a form", when: "A customer answers a form of yours, or replies to an invitation you sent.", group: "customers" },
   { type: "PORTAL_REQUEST", label: "A customer asks for something", when: "A customer raises a renewal, licence or question from their portal.", group: "customers" },
 

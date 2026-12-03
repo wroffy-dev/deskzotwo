@@ -246,6 +246,13 @@ type BatchedRequest = { transaction?: { id?: string | number } };
  * Take an entry out in a later release, once every workspace is past the migration that added it.
  */
 const NOT_YET_EVERYWHERE = {
+  // 20261232400000_installed_elsewhere_brand and 20261232500000_installed_elsewhere_licence_id: who makes a product used
+  // elsewhere, and the customer's VIP or tenant ID for it — read and written by name in src/lib/customers/elsewhere.ts
+  // (`elsewhereExtras`, `writableExtras`), which takes a workspace without them as entries with neither.
+  installedElsewhere: { brand: true, licenceId: true },
+  // 20261230200000_inbox_whatsapp_app: a reply sent from the WhatsApp Business app on the phone, written and read by name in
+  // src/lib/inbox/server.ts, which takes a workspace without it as replies sent from Deskzo.
+  conversationMessage: { fromPhoneApp: true },
   // 20261228100000_help_desk_phase_2: whether a kind of help desk request is approved first, read and written by name in
   // src/lib/desks/server.ts, whose pages wait for the migration (help-desk-gate.tsx).
   deskRequestType: { approval: true },
@@ -354,8 +361,10 @@ const NOT_YET_EVERYWHERE = {
   // migrated yet as not asking for an opt-in.
   marketingPolicy: { requireOptIn: true },
   // 20261203100000_reminder_threads. Read by name in src/lib/collect/settings.ts, which treats a workspace not migrated
-  // yet as sending each reminder as its own email.
-  collectionSettings: { reminderThread: true, senderMode: true, collectionsFromName: true, collectionsEmail: true },
+  // yet as sending each reminder as its own email. 20261232700000_pay_link_charges: the gateway charge passed to the
+  // customer on a pay-now link, read and written by name in src/lib/collect/charges.ts, which takes a workspace without it as
+  // no charge.
+  collectionSettings: { reminderThread: true, senderMode: true, collectionsFromName: true, collectionsEmail: true, gatewayChargePercent: true },
   // 20261203120000_reminder_review. Read by name in src/lib/collect (sender.ts, review.ts); a workspace not migrated
   // yet sends every step by itself, as before.
   paymentReminder: { snoozedUntil: true, subject: true, body: true, decidedByUserId: true },

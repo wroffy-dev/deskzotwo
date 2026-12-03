@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { FilePlus2, Link2, Unlink } from "lucide-react";
@@ -197,9 +198,9 @@ export function OrderInvoicingCard({
               {siblings.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-2 text-xs">
                   <span className="min-w-0 truncate">
-                    <Link href={orderPath(s.orderSeq)} className="font-mono text-text hover:underline">
+                    <RecordLink href={orderPath(s.orderSeq)} className="font-mono text-text hover:underline">
                       {formatOrderId(s.orderSeq)}
-                    </Link>{" "}
+                    </RecordLink>{" "}
                     <span className="text-muted">{s.itemName}</span>
                   </span>
                   <Badge tone={billingStatusTones[s.status]}>{billingStatusLabels[s.status]}</Badge>

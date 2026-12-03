@@ -1,45 +1,40 @@
 import { createHash } from "node:crypto";
 import { db } from "@/lib/db";
 import { notMigratedYet } from "@/lib/not-migrated";
-import { currentTenant } from "@/lib/tenancy/resolve";
-import { automationUserId } from "@/lib/automation-user";
-import { styled } from "@/lib/ai/house-style";
-import { AiRefusal, aiTurn, aiUnavailable } from "@/lib/ai/gateway";
-import { searchKnowledge } from "@/lib/ai-knowledge/search";
+import { draftAnswer, setTestTicketWriter } from "@/lib/tickets/kabir";
 import { receiveEmail } from "@/lib/support-mail/receive";
 import { ticketSeqFromSubject } from "@/lib/support-mail/rules";
 import { agentMayRead, mailReadingEnabled } from "@/lib/mail-reading/server";
+import { isFreeMailbox } from "@/lib/email-verification";
 
 /**
  * Support reading customers' emails in the mailboxes an admin lets it read (owner, 23 Nov 2026: "Support tickets next" —
- * phase four of src/lib/mail-reading). A customer who writes about a problem to the person they know — not the helpdesk
- * address — still gets a ticket:
+ * phase four of src/lib/mail-reading). A customer who answers a ticket to the person they know — not the helpdesk
+ * address — still has their answer on the ticket:
  *
- *   · **A customer's email about a problem**, or one whose subject carries a ticket's [TCK-…] tag, goes through the
- *     helpdesk's own receiver (src/lib/support-mail/receive.ts) as though it had come to the helpdesk address: a reply
- *     to its ticket (only from somebody already on it), else a new ticket under the sender's company, else the Support
- *     inbox. Nothing is sent to the customer — the email went to a person, who may have answered already — and the
- *     ticket's email says whose mailbox it came from. Attachments stay in the mailbox.
- *   · **Kabir drafts the answer**: an internal comment on the ticket, written from the workspace's AI Knowledge files
- *     shared with customers (feature "tickets.draft", charged to the mailbox's owner). Never sent; an agent checks it
- *     and answers with Reply by email. No draft when Deskzo AI isn't on for the owner, or it has nothing to go on.
+ *   · **Only an email whose subject carries a ticket's number** — [TCK-000123] — and only when that ticket exists (owner,
+ *     29 Nov 2026: "it should get the mails with that particular ticket id marked", not read every mail in the mailbox).
+ *     Nothing else in the mailbox is opened, and no ticket is made from an email's words. It goes through the helpdesk's
+ *     own receiver (src/lib/support-mail/receive.ts) as though it had come to the helpdesk address: a reply on its ticket
+ *     from somebody already on it, else the Support inbox. Nothing is sent to the customer — the email went to a person,
+ *     who may have answered already — and the ticket's email says whose mailbox it came from. Attachments stay in the
+ *     mailbox.
+ *   · **Kabir drafts the answer**, kept with the ticket beside its reply box (src/lib/tickets/kabir.ts), written from the
+ *     workspace's AI Knowledge files shared with customers (feature "tickets.draft", charged to the mailbox's owner).
+ *     Never sent; an agent checks it and answers with Reply by email. No draft when Deskzo AI isn't on for the owner.
  *
  * Only customers (a client or reseller, or a company that is also a customer); never an email Arjun took as money mail
  * or Tara as a lead's reply. Each email once, even copied to several mailboxes; every read logged.
  */
 
-const PROBLEM =
-  /\b(not working|doesn'?t work|isn'?t working|stopped working|not able to|unable to|can'?t (log|sign|open|access|connect|install|activate|see|send|receive)|cannot (log|sign|open|access|connect|install|activate|see|send|receive)|issue|issues|problem|problems|error|errors|failed|failing|broken|is down|went down|outage|need help|please help|help needed|support ticket|complaint|bug|crash(ed|es|ing)?|no access|access denied|locked out|reset (my|the|our) password|installation|activation|licen[cs]e key)\b/i;
 const PER_TICK = 20;
 const DAY = 86_400_000;
-const DRAFT_MAX = 1500;
 
 type Drafter = (input: { system: string; question: string; chargedTo: string }) => Promise<string | null>;
-let testDrafter: Drafter | null = null;
 
 /** For the checks: Kabir's drafts come from here instead of a model. Null puts the gateway back. */
 export function setTestTicketDrafter(drafter: Drafter | null) {
-  testDrafter = drafter;
+  setTestTicketWriter(drafter ? ({ system, question, chargedTo }) => drafter({ system, question, chargedTo }) : null);
 }
 
 /**
@@ -63,6 +58,8 @@ export async function supportReadsMail(now = new Date()): Promise<{ tickets: num
         userId: { in: owners },
         direction: "IN",
         sentAt: { gte: new Date(now.getTime() - 14 * DAY) },
+        // Only an email marked with a ticket's number — nothing else in the mailbox is read.
+        subject: { contains: "TCK-", mode: "insensitive" },
         company: { OR: [{ relationshipType: { in: ["CLIENT", "RESELLER"] } }, { alsoCustomer: true }] },
       },
       orderBy: { sentAt: "asc" },
@@ -84,17 +81,36 @@ export async function supportReadsMail(now = new Date()): Promise<{ tickets: num
       },
     });
     const done = new Set((await db.mailReadLog.findMany({ where: { messageId: { in: rows.map((r) => r.id) }, agent: "support" }, select: { messageId: true } })).map((l) => l.messageId));
+    // Our own people (owner, 29 Nov 2026 — "pawan is our staff"): anybody at the workspace's own email domains — the
+    // domains its users' addresses are at, a free mail service's never counted — is staff, not a customer, even when not a
+    // Deskzo user. Their email on a ticket's thread is the team talking, not the customer answering.
+    const users = await db.user.findMany({ select: { email: true } });
+    const staffAddresses = new Set(users.map((u) => u.email.toLowerCase()));
+    const staffDomains = new Set(users.map((u) => u.email.toLowerCase().split("@")[1] ?? "").filter((d) => d && !isFreeMailbox(d)));
+    const isStaff = (address: string) => {
+      const a = address.toLowerCase();
+      return staffAddresses.has(a) || staffDomains.has(a.split("@")[1] ?? "");
+    };
     let handled = 0;
     for (const m of rows) {
       if (handled >= PER_TICK) break;
       if (done.has(m.id)) continue;
-      const tagged = ticketSeqFromSubject(m.subject) !== null;
-      if (!tagged && !PROBLEM.test(`${m.subject}\n${m.bodyText.slice(0, 4000)}`)) continue;
+      const seq = ticketSeqFromSubject(m.subject);
+      if (seq === null) continue;
+      if (isStaff(m.fromEmail)) {
+        await db.mailReadLog.create({ data: { messageId: m.id, agent: "support", purpose: "ticket: from our own staff — passed" } });
+        continue;
+      }
+      // A number that isn't one of this workspace's tickets: left alone — never a new ticket.
+      if (!(await db.ticket.findUnique({ where: { ticketSeq: seq }, select: { id: true } }))) {
+        await db.mailReadLog.create({ data: { messageId: m.id, agent: "support", purpose: "ticket: no such ticket — passed" } });
+        continue;
+      }
       if (await takenElsewhere(m.id)) {
         await db.mailReadLog.create({ data: { messageId: m.id, agent: "support", purpose: "ticket: another teammate's — passed" } });
         continue;
       }
-      if (!(await agentMayRead("support", [m.id], tagged ? "ticket: a customer's email on a ticket" : "ticket: a customer's email about a problem")).length) continue;
+      if (!(await agentMayRead("support", [m.id], "ticket: a customer's email on a ticket")).length) continue;
       handled += 1;
       // The same email in two mailboxes (one copied in) is one ticket: the helpdesk sees one Message-ID.
       const messageId = `<mailbox-${createHash("sha256").update(`${m.companyId}|${m.fromEmail}|${m.subject}|${Math.floor(m.sentAt.getTime() / 60_000)}`).digest("hex").slice(0, 32)}@mail-reading.deskzo>`;
@@ -122,7 +138,7 @@ export async function supportReadsMail(now = new Date()): Promise<{ tickets: num
       else if (got.state === "REPLY") out.replies += 1;
       else if (got.state === "INBOX") out.inbox += 1;
       if ((got.state === "NEW_TICKET" || got.state === "REPLY") && got.ticketSeq) {
-        if (await kabirDrafts(got.ticketSeq, m.userId, m.subject, m.bodyText || m.snippet)) out.drafts += 1;
+        if (await kabirDrafts(got.ticketSeq, m.userId)) out.drafts += 1;
       }
     }
     return out;
@@ -132,42 +148,16 @@ export async function supportReadsMail(now = new Date()): Promise<{ tickets: num
   }
 }
 
-function draftSystem(business: string, knowledge: { file: string; heading: string; text: string }[]): string {
-  return [
-    `You are Kabir, on the support desk of ${business}. A customer emailed about a problem. Draft the answer a support agent will check, change if need be, and send.`,
-    "Use only the knowledge below. Never promise a date, a refund, a price, a replacement or anything about the customer's own account or order — the agent decides those.",
-    "When the knowledge doesn't answer it, write a short, kind reply saying it's being looked into and asking for exactly what would help (a screenshot, the error's wording, when it started).",
-    "Plain text, under 150 words, no subject line, no sign-off.",
-    "",
-    knowledge.length ? "Knowledge:" : "Knowledge: none.",
-    ...knowledge.map((k) => `— ${k.file}${k.heading ? ` › ${k.heading}` : ""}:\n${k.text}`),
-  ].join("\n");
-}
-
-/** Kabir's draft answer as an internal comment on the ticket. Never throws; false when there's none. */
-async function kabirDrafts(ticketSeq: number, chargedTo: string, subject: string, body: string): Promise<boolean> {
+/**
+ * Kabir's draft answer, kept with the ticket beside its reply box (owner, 29 Nov 2026 — src/lib/tickets/kabir.ts, which
+ * drafts every ticket's now). Charged to the mailbox's owner, at once. Never throws; false when there's none.
+ */
+async function kabirDrafts(ticketSeq: number, chargedTo: string): Promise<boolean> {
   try {
-    const question = `Subject: ${subject}\n\n${body.slice(0, 4000)}`;
-    let text: string | null;
-    if (testDrafter) {
-      text = await testDrafter({ system: draftSystem("the business", []), question, chargedTo });
-    } else {
-      if (await aiUnavailable(chargedTo, "tickets.draft")) return false;
-      const knowledge = await searchKnowledge(`${subject}\n${body.slice(0, 1000)}`, 3, { forCustomers: true });
-      const system = await styled(draftSystem((await currentTenant()).name || "the business", knowledge), { signOff: false });
-      const outcome = await aiTurn({ userId: chargedTo, feature: "tickets.draft", system, history: [{ role: "user", text: question }], tools: [] });
-      text = outcome.stop === "done" ? outcome.text : null;
-    }
-    const draft = text?.trim() ?? "";
-    if (!draft || draft.length > DRAFT_MAX) return false;
     const ticket = await db.ticket.findUnique({ where: { ticketSeq }, select: { id: true } });
-    if (!ticket) return false;
-    await db.ticketComment.create({
-      data: { ticketId: ticket.id, userId: await automationUserId(), body: `Kabir's draft answer — not sent. Check it, then answer with Reply by email:\n\n${draft}` },
-    });
-    return true;
+    return ticket ? (await draftAnswer(ticket.id, chargedTo)).ok : false;
   } catch (err) {
-    if (!(err instanceof AiRefusal)) console.error("[mail-reading] Kabir couldn't draft a ticket's answer", err instanceof Error ? err.message : err);
+    console.error("[mail-reading] Kabir couldn't draft a ticket's answer", err instanceof Error ? err.message : err);
     return false;
   }
 }

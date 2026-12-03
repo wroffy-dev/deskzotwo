@@ -156,11 +156,14 @@ export async function listDocumentEmails(documentId: string) {
       toEmail: true,
       fromEmail: true,
       subject: true,
+      // Sent on WhatsApp from the document's page (owner, 28 Nov 2026 — src/lib/whatsapp-uses): the number's last digits only.
+      channel: true,
+      toPhone: true,
       contact: { select: { name: true } },
       sentBy: { select: { name: true } },
     },
   });
-  return toPlain(rows);
+  return toPlain(rows.map((r) => ({ ...r, toPhone: r.toPhone ? r.toPhone.replace(/\D/g, "").slice(-4) : null })));
 }
 
 // ─── The sender's own mailbox ────────────────────────────────────────────────────────────────────

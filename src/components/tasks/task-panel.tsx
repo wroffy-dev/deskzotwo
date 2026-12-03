@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { Bell, CalendarDays, Clock, Paperclip, Pencil, Star, Trash2, Trophy, X } from "lucide-react";
 import {
@@ -218,9 +218,9 @@ export function TaskPanel({ taskId, onClose, options }: { taskId: string; onClos
                   {panel.company.name}
                 </CompanyLink>
               ) : panel.lead ? (
-                <Link className="text-brand hover:underline" href={leadPath(panel.lead.leadSeq)}>
+                <RecordLink className="text-brand hover:underline" href={leadPath(panel.lead.leadSeq)}>
                   {panel.lead.title}
-                </Link>
+                </RecordLink>
               ) : panel.ticket ? (
                 <Link className="text-brand hover:underline" href={ticketPath(panel.ticket.ticketSeq)}>
                   {formatTicketId(panel.ticket.ticketSeq)}

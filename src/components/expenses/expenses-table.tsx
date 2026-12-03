@@ -186,7 +186,37 @@ export function ExpensesTable({
         )}
       </BulkBar>
 
-      <Card className="overflow-x-auto p-0">
+      {/* Below xl (owner, 29 Nov 2026), a card a claim; ticked, the bulk bar above acts on it as on a row. */}
+      <Card className="divide-y divide-line p-0 xl:hidden">
+        {expenses.map((e) => (
+          <div key={e.id} className="flex items-start gap-3 px-4 py-3">
+            <Checkbox checked={selection.isSelected(e.id)} onChange={() => selection.toggle(e.id)} aria-label={`Select ${formatExpenseId(e.expenseSeq)}`} />
+            <Link href={expensePath(e.expenseSeq)} className="min-w-0 flex-1">
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-sm font-medium text-text">
+                  {expenseCategoryLabels[e.category]} · {formatCurrency(e.amount)}
+                </span>
+                <Badge tone={expenseStatusTone[e.status]}>{expenseStatusLabels[e.status]}</Badge>
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-muted">{e.description}</span>
+              <span className="mt-0.5 block truncate text-xs text-subtle">
+                {[
+                  formatExpenseId(e.expenseSeq),
+                  formatCalendarDay(e.spentOn),
+                  expensePaymentModeLabels[e.paymentMode],
+                  e.visit ? e.visit.company.name : e.company?.name,
+                  currentUserId === e.user.id ? null : e.user.name,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </Link>
+          </div>
+        ))}
+        {expenses.length === 0 && <p className="px-4 py-10 text-center text-sm text-subtle">{emptyText}</p>}
+      </Card>
+
+      <Card className="overflow-x-auto p-0 max-xl:hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>

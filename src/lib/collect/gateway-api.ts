@@ -168,6 +168,46 @@ const razorpay = {
   },
 };
 
+// ─── Razorpay refunds ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * A refund of a payment taken through a pay-now link (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts):
+ * https://razorpay.com/docs/api/refunds/ — POST /payments/:id/refund with the amount in the payment's smallest unit,
+ * at normal speed (Razorpay's instant refunds cost a fee). Razorpay takes the money from the business's Razorpay
+ * balance, or the next settlement. Its statuses: pending, processed, failed. Never tried against Razorpay's real API —
+ * only the fake in scripts/check-customer-refunds.ts.
+ */
+export type GatewayRefundStatus = "PENDING" | "PROCESSED" | "FAILED";
+export type GatewayRefund = { id: string; status: GatewayRefundStatus; amount: number; ours: string | null };
+
+type RazorpayRefundBody = { id: string; status?: string; amount?: number; currency?: string; notes?: Record<string, string> | unknown[] | null };
+
+function razorpayRefund(body: RazorpayRefundBody, currency: string): GatewayRefund {
+  const status: GatewayRefundStatus = body.status === "processed" ? "PROCESSED" : body.status === "failed" ? "FAILED" : "PENDING";
+  const notes = body.notes && !Array.isArray(body.notes) ? (body.notes as Record<string, string>) : {};
+  return { id: body.id, status, amount: roundIn((body.amount ?? 0) / minorUnits(body.currency ?? currency), body.currency ?? currency), ours: typeof notes.deskzo_refund === "string" ? notes.deskzo_refund : null };
+}
+
+export const razorpayRefunds = {
+  /** `ours` is our refund's id — kept in its notes, so a refund asked for whose answer was lost can be found again. */
+  async create(k: GatewayKeys, paymentId: string, amount: number, currency: string, ours: string): Promise<GatewayRefund> {
+    const body = (await call(
+      `${RAZORPAY}/payments/${encodeURIComponent(paymentId)}/refund`,
+      { method: "POST", headers: razorpayAuth(k), body: { amount: Math.round(amount * minorUnits(currency)), speed: "normal", receipt: ours.slice(0, 40), notes: { deskzo_refund: ours } } },
+      "Razorpay",
+    )) as RazorpayRefundBody;
+    return razorpayRefund(body, currency);
+  },
+  async fetch(k: GatewayKeys, refundId: string, currency: string): Promise<GatewayRefund> {
+    return razorpayRefund((await call(`${RAZORPAY}/refunds/${encodeURIComponent(refundId)}`, { method: "GET", headers: razorpayAuth(k) }, "Razorpay")) as RazorpayRefundBody, currency);
+  },
+  /** Every refund of a payment, as Razorpay lists them. */
+  async ofPayment(k: GatewayKeys, paymentId: string, currency: string): Promise<GatewayRefund[]> {
+    const body = (await call(`${RAZORPAY}/payments/${encodeURIComponent(paymentId)}/refunds?count=100`, { method: "GET", headers: razorpayAuth(k) }, "Razorpay")) as { items?: RazorpayRefundBody[] };
+    return (body.items ?? []).map((r) => razorpayRefund(r, currency));
+  },
+};
+
 // ─── Cashfree ──────────────────────────────────────────────────────────────────────────────────
 
 const cashfreeBase = (k: GatewayKeys) => (k.mode === "LIVE" ? "https://api.cashfree.com/pg" : "https://sandbox.cashfree.com/pg");

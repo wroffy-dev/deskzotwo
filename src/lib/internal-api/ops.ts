@@ -42,6 +42,7 @@ import * as act_console_storage from "@/actions/platform/console-storage";
 import * as act_console_support from "@/actions/platform/console-support";
 import * as act_console_time_zone from "@/actions/platform/console-time-zone";
 import * as act_console_website from "@/actions/platform/console-website";
+import * as act_console_whatsapp from "@/actions/platform/console-whatsapp";
 import * as act_console_workspace from "@/actions/platform/console-workspace";
 import * as act_console_workspace_move from "@/actions/platform/console-workspace-move";
 
@@ -204,6 +205,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-support", act_console_support),
   ...actionsOf("console-time-zone", act_console_time_zone),
   ...actionsOf("console-website", act_console_website),
+  ...actionsOf("console-whatsapp", act_console_whatsapp),
   ...actionsOf("console-workspace", act_console_workspace),
   ...actionsOf("console-workspace-move", act_console_workspace_move),
 

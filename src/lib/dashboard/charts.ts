@@ -25,7 +25,7 @@
 
 import { baseLocale, basePrefix, bigUnits } from "@/lib/currency";
 
-export type ChartType = "bar" | "line" | "area" | "hbar" | "donut" | "pie" | "number" | "table" | "list";
+export type ChartType = "bar" | "line" | "area" | "hbar" | "donut" | "pie" | "number" | "table" | "list" | "tabs" | "drill";
 export type PresetRange = "7d" | "30d" | "90d" | "qtd" | "ytd";
 /** Days of the person's own choosing, the dashboard's alone (owner, 9 Nov 2026): `yyyy-mm-dd_yyyy-mm-dd`, both days in. */
 export type CustomRange = `${string}_${string}`;
@@ -74,6 +74,8 @@ export const CHART_TYPES: Record<ChartType, { label: string }> = {
   number: { label: "Number" },
   table: { label: "Table" },
   list: { label: "List" },
+  tabs: { label: "Tabbed Breakdown" },
+  drill: { label: "Drill-down" },
 };
 export const CHART_TYPE_ORDER = Object.keys(CHART_TYPES) as ChartType[];
 
@@ -136,7 +138,15 @@ export function againstWords(range: RangeKey): string {
 }
 
 /** A filter's choices. "all" is always first and always means "everything this person may see". */
-export type FilterDef = { key: string; label: string; options: { value: string; label: string }[] };
+export type FilterDef = {
+  key: string;
+  label: string;
+  options: { value: string; label: string }[];
+  /** Only for these metrics of its source — the builder offers it for nothing else. */
+  metrics?: string[];
+};
+/** Whether a filter is for this metric. */
+export const filterFor = (f: FilterDef, metric: string) => !f.metrics || f.metrics.includes(metric);
 
 /** Filters whose options come from the workspace — its departments — filled in by the server. */
 export const DEPARTMENT_FILTER = "dept";
@@ -194,6 +204,11 @@ export const SOURCES: Record<SourceKey, SourceDef> = {
       source: { label: "Leads by Source", description: "Where new leads came from", types: ["donut", "pie", "bar", "hbar"] },
       recent: { label: "Recent Leads", description: "Latest leads with status and owner", types: ["table"] },
       open: { label: "Open Leads", description: "Leads not yet won or lost", types: ["number"] },
+      // Owner, 29 Nov 2026: conversion, by salesperson, and the leads overview in tabs.
+      conversion: { label: "Lead Conversion Rate", description: "Leads won of those won or lost in the period", types: ["number"] },
+      conversionTrend: { label: "Lead Conversion Trend", description: "Leads won of those won or lost, month by month, the last 12 months", types: ["line", "bar"], fixed: true },
+      byOwner: { label: "Conversion by Salesperson", description: "Each person's leads closed, won, win rate and value won in the period", types: ["table", "hbar"] },
+      overview: { label: "Leads Overview", description: "Leads by status, source and quality, a tab each", types: ["tabs"] },
     },
   },
   attendance: {
@@ -204,6 +219,8 @@ export const SOURCES: Record<SourceKey, SourceDef> = {
     metrics: {
       overview: { label: "Attendance Overview", description: "Present, late, absent and on-leave headcount", types: ["area", "line", "bar"] },
       rate: { label: "Attendance Rate", description: "Share of working days attended", types: ["number"] },
+      // Owner, 29 Nov 2026 (People overview phase 3): the overview's own rule — src/lib/hr/overview.ts whereToday.
+      today: { label: "Who's In Today", description: "In the office, from home, half day, on leave, absent and not in yet — today", types: ["donut", "pie", "hbar", "number"], fixed: true },
     },
   },
   team: {
@@ -223,6 +240,8 @@ export const SOURCES: Record<SourceKey, SourceDef> = {
     metrics: {
       byType: { label: "Pending Approvals by Type", description: "Requests waiting on your decision", types: ["donut", "pie", "hbar"] },
       pending: { label: "Pending Approvals", description: "Total requests waiting on your decision", types: ["number"] },
+      // Owner, 29 Nov 2026 (People overview phase 3).
+      leave: { label: "Leave Waiting for Me", description: "Leave requests waiting on your decision, oldest first", types: ["table"], fixed: true },
     },
   },
   activity: {
@@ -241,11 +260,23 @@ export const SOURCES: Record<SourceKey, SourceDef> = {
     label: "Customers",
     href: "/companies",
     openLabel: "Open Companies",
-    filters: [],
+    filters: [
+      {
+        key: "measure",
+        label: "Measure",
+        metrics: ["locations"],
+        options: [
+          { value: "all", label: "Customers" },
+          { value: "revenue", label: "Invoiced this financial year" },
+        ],
+      },
+    ],
     metrics: {
       funnel: { label: "Companies by Stage", description: "Prospects, leads, awaiting order and customers", types: ["hbar", "bar", "donut", "pie"], fixed: true },
       companies: { label: "Companies", description: "Every company you can see, with how many are at each stage", types: ["number"], fixed: true },
       customers: { label: "Customers", description: "Companies that have bought at least once", types: ["number"], fixed: true },
+      // Owner, 29 Nov 2026: by country, then state, then city — clicked down.
+      locations: { label: "Top Customer Locations", description: "Customers by country, then state, then city", types: ["drill"], fixed: true },
     },
   },
   quotations: {
@@ -297,6 +328,8 @@ export const SOURCES: Record<SourceKey, SourceDef> = {
       topExpenses: { label: "Top Expenses", description: "Where the money went this fiscal year", types: ["hbar", "bar", "donut", "pie"], fixed: true },
       receivables: { label: "Total Receivables", description: "Unpaid invoices, and how much of it is overdue", types: ["number", "donut", "pie"], fixed: true },
       payables: { label: "Total Payables", description: "Unpaid bills, and how much of it is overdue", types: ["number", "donut", "pie"], fixed: true },
+      // Owner, 29 Nov 2026: the last 12 months, and the next three from their trend.
+      forecast: { label: "Revenue Forecast", description: "Income month by month, and the next three months forecast from its trend", types: ["area"], fixed: true },
     },
   },
   renewals: {
@@ -307,6 +340,8 @@ export const SOURCES: Record<SourceKey, SourceDef> = {
     metrics: {
       due: { label: "Renewals Due", description: "Expiring in the next 30 days, and already expired", types: ["number", "donut", "pie"], fixed: true },
       upcoming: { label: "Upcoming Renewals", description: "The next renewals to expire, in 30 days", types: ["table"], fixed: true },
+      // Owner, 29 Nov 2026: subscriptions renewed of those that ended, by company size.
+      retention: { label: "Retention Rate", description: "Subscriptions renewed of those that ended, month by month, by company size", types: ["bar", "line"], fixed: true },
     },
   },
   support: {
@@ -364,6 +399,12 @@ export const DEFAULT_CHARTS: ChartSpec[] = [
   chart("d8", "leads", "source", "donut"),
   chart("d9", "leads", "recent", "table"),
 ];
+
+/**
+ * What HR, and anybody with people under them, opens with besides (owner, 29 Nov 2026 — People overview phase 3): who's
+ * in today, and the leave waiting for them. In front of the design's charts on a dashboard never customised.
+ */
+export const PEOPLE_CHARTS: ChartSpec[] = [chart("p1", "attendance", "today", "donut"), chart("p2", "approvals", "leave", "table", 2)];
 
 /**
  * The older cards the design's own charts and headline figures already show — "My open tasks" and "Latest
@@ -496,6 +537,10 @@ export type SeriesData = {
   series: { name: string; values: number[] }[];
   /** Rupees rather than a count — drawn short (₹2.6 Cr) on the chart. */
   money?: boolean;
+  /** A share out of 100, drawn with "%" and a scale to 100. */
+  percent?: boolean;
+  /** The figure above the chart — "95% · +12 pts vs the month before". */
+  headline?: { value: string; delta: string | null; tone: Tone };
 };
 export type CategoryData = {
   kind: "category";
@@ -536,7 +581,45 @@ export type LeadTableData = {
   rows: { id: string; href: string; name: string; company: string; status: string; owner: string; date: string }[];
 };
 export type TeamData = { kind: "team"; rows: { name: string; initials: string; done: number; onTime: number }[] };
-export type ChartData = SeriesData | CategoryData | NumberData | TaskListData | ActivityListData | LeadTableData | TeamData | RowsData;
+/** One card, a tab for each split — the bar across the top and a row each (owner, 29 Nov 2026: Leads overview). */
+export type TabsData = {
+  kind: "tabs";
+  tabs: {
+    key: string;
+    label: string;
+    /** What the tab counts, in a line: "Leads created in the period". */
+    about: string;
+    items: { label: string; value: number; note?: string; href?: string }[];
+    empty: string;
+  }[];
+};
+/** A place and what is there, with the places inside it — clicked down from country to state to city. */
+export type TreeNode = { label: string; value: number; children?: TreeNode[] };
+export type TreeData = { kind: "tree"; levels: string[]; money?: boolean; unitWord: string; items: TreeNode[]; empty: string };
+/** Each person's leads closed and won — a table, or their win rates as bars. */
+export type PeopleData = {
+  kind: "people";
+  rows: { name: string; closed: number; won: number; rate: number | null; value: number; days: number | null }[];
+  /** Fewer closed than this, and no rate is given: one lead won of one is no record. */
+  fewest: number;
+  empty: string;
+};
+/** Months of income, and the months ahead with the likely range around the forecast. */
+export type ForecastData = {
+  kind: "forecast";
+  keys: string[];
+  actual: (number | null)[];
+  forecast: (number | null)[];
+  /** The likely range (one spread either side) and the wide one (two). */
+  low: (number | null)[];
+  high: (number | null)[];
+  lowWide: (number | null)[];
+  highWide: (number | null)[];
+  headline: { value: string; delta: string | null; tone: Tone };
+  note: string;
+  empty: string | null;
+};
+export type ChartData = SeriesData | CategoryData | NumberData | TaskListData | ActivityListData | LeadTableData | TeamData | RowsData | TabsData | TreeData | PeopleData | ForecastData;
 
 /**
  * The workspace's money, short: ₹2.61 Cr, ₹58.6 L, ₹97.1k, ₹640 — the way the older finance cards read

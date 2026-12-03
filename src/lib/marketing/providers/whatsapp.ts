@@ -6,6 +6,7 @@ import {
   type MessageProvider,
   type ProviderConfig,
 } from "@/lib/marketing/providers/types";
+import { templateLanguage } from "@/lib/inbox/templates";
 
 /**
  * WhatsApp, through Meta's Cloud API.
@@ -74,6 +75,8 @@ export const whatsappCloudProvider: MessageProvider = {
     if (!templateName) {
       return { ok: false, retryable: false, error: "No approved template name on this message." };
     }
+    // Sent in the language Meta approved it in, when the template is in Settings › Customer inbox's list.
+    const approvedIn = await templateLanguage(templateName);
     const variables = message.html
       .split("\n")
       .map((v) => v.trim())
@@ -89,7 +92,7 @@ export const whatsappCloudProvider: MessageProvider = {
           type: "template",
           template: {
             name: templateName,
-            language: { code: language },
+            language: { code: approvedIn ?? language },
             components:
               variables.length > 0
                 ? [{ type: "body", parameters: variables.map((text) => ({ type: "text", text })) }]

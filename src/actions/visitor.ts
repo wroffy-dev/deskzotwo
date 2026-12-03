@@ -18,6 +18,7 @@ import { isUsableCompany, normaliseCompany } from "@/lib/visitors/company-name";
 import type { ActionResult } from "@/actions/company";
 import { clip, clipOrNull, TEXT_MAX } from "@/lib/text/bounded";
 import { workspaceClock } from "@/lib/time/workspace";
+import { exitsOf } from "@/lib/visitors/leaving";
 
 /**
  * The visitor book, and the tablets that write it.
@@ -38,21 +39,71 @@ async function access(userId: string) {
   return { view, manage };
 }
 
-export async function listVisitors(filters?: { onDate?: string; status?: "IN" | "OUT" | "ALL" }) {
+export type VisitorTab = "IN" | "OUT" | "ALL";
+const VISITOR_PAGE_SIZES = [24, 48, 96] as const;
+
+/**
+ * The visitor book, a page at a time (owner, 30 Nov 2026: "pagination on visitor screen, no option to filter date wise
+ * on which date who all visitors were there in company").
+ *
+ *   · `from`/`to` (yyyy-mm-dd, the workspace's days): who came in on those days. Without them: In the building is
+ *     everybody still in, whenever they came; Signed out and All are the last seven days.
+ *   · `status`: IN — still in; OUT — signed out, or closed off as never signed out; ALL.
+ *   · `q`: a name, company or host's name, a phone (4 digits or more), or a badge number.
+ *
+ * The three tabs' counts come back with the page, under the same dates and search.
+ */
+export async function listVisitors(filters?: { from?: string; to?: string; onDate?: string; status?: string; q?: string; page?: number; pageSize?: number }) {
   const user = await requireModuleAccess("visitors");
   const { view } = await access(user.id);
   if (!view) return null;
 
-  // One day on the workspace's clock, or the last week.
-  const day = filters?.onDate ? (await workspaceClock()).dayRange(filters.onDate, filters.onDate) : null;
-  const from = day?.gte ?? new Date(Date.now() - 7 * 86400000);
-  const to = day?.lt ?? new Date(Date.now() + 86400000);
+  const clock = await workspaceClock();
+  const fromKey = filters?.from || filters?.onDate || null;
+  const toKey = filters?.to || filters?.onDate || null;
+  const range = fromKey || toKey ? clock.dayRange(fromKey, toKey) : null;
+  const lastWeek = { gte: new Date(Date.now() - 7 * 86400000), lt: new Date(Date.now() + 86400000) };
+  const status: VisitorTab = filters?.status === "OUT" || filters?.status === "ALL" ? filters.status : "IN";
+
+  const q = (filters?.q ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const digits = q.replace(/\D/g, "");
+  const search: Prisma.VisitorEntryWhereInput = q
+    ? {
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { company: { contains: q, mode: "insensitive" } },
+          { host: { is: { name: { contains: q, mode: "insensitive" } } } },
+          ...(digits.length >= 4 ? [{ phone: { contains: digits.slice(-10) } }] : []),
+          ...(digits && digits.length <= 4 && digits === q ? [{ badgeNo: Number(digits) }] : []),
+        ],
+      }
+    : {};
+  // Whom each tab counts: the days asked for — or, without any, everybody still in for In the building and the last week
+  // for the others.
+  const inTab: Prisma.VisitorEntryWhereInput = { status: "IN", ...(range ? { checkedInAt: range } : {}), ...search };
+  const outTab: Prisma.VisitorEntryWhereInput = { status: { in: ["OUT", "ABANDONED"] }, checkedInAt: range ?? lastWeek, ...search };
+  // An AND, not a spread: the search is an OR of its own, and spread in it replaced this one.
+  const allTab: Prisma.VisitorEntryWhereInput = range ? { checkedInAt: range, ...search } : { AND: [{ OR: [{ status: "IN" }, { checkedInAt: lastWeek }] }, search] };
+  const where = status === "IN" ? inTab : status === "OUT" ? outTab : allTab;
+
+  const pageSize = (VISITOR_PAGE_SIZES as readonly number[]).includes(Number(filters?.pageSize)) ? Number(filters!.pageSize) : VISITOR_PAGE_SIZES[0];
+  const [countIn, countOut, countAll, stale, inNow] = await Promise.all([
+    db.visitorEntry.count({ where: inTab }),
+    db.visitorEntry.count({ where: outTab }),
+    db.visitorEntry.count({ where: allTab }),
+    // Still in from an earlier day on the workspace's calendar — what "Close them off" closes.
+    db.visitorEntry.count({ where: { status: "IN", checkedInAt: { lt: clock.startOfDay(clock.today()) ?? new Date() } } }),
+    // Everybody in the building now, whatever is filtered — the number a fire marshal wants.
+    db.visitorEntry.count({ where: { status: "IN" } }),
+  ]);
+  const total = status === "IN" ? countIn : status === "OUT" ? countOut : countAll;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Math.trunc(Number(filters?.page) || 1)), totalPages);
 
   const entries = await db.visitorEntry.findMany({
-    where: {
-      checkedInAt: { gte: from, lt: to },
-      ...(filters?.status && filters.status !== "ALL" ? { status: filters.status } : {}),
-    },
+    where,
+    skip: (page - 1) * pageSize,
+    take: pageSize,
     orderBy: { checkedInAt: "desc" },
     select: {
       id: true, purpose: true, name: true, phone: true, company: true, email: true, note: true,
@@ -63,8 +114,23 @@ export async function listVisitors(filters?: { onDate?: string; status?: "IN" | 
       companions: { select: { id: true, name: true } },
     },
   });
+  // How the visitor signed themselves out, where they did (src/lib/visitors/leaving.ts) — read on its own.
+  const selfOut = await exitsOf(entries.filter((e) => e.status === "OUT").map((e) => e.id));
   // A photo kept in the storage box comes back as the data URL the book shows; one the box has lost isn't drawn.
-  return toPlain(await Promise.all(entries.map(async (e) => ({ ...e, photoDataUrl: await dataUrlOrNull(e.photoDataUrl) }))));
+  const rows = await Promise.all(entries.map(async (e) => ({ ...e, photoDataUrl: await dataUrlOrNull(e.photoDataUrl), selfOut: selfOut.get(e.id) ?? null })));
+  return toPlain({
+    rows,
+    status,
+    q,
+    range: range ? { from: fromKey, to: toKey } : null,
+    counts: { IN: countIn, OUT: countOut, ALL: countAll },
+    stale,
+    inNow,
+    page,
+    pageSize,
+    total,
+    totalPages,
+  });
 }
 
 /** Who is in the building right now — the list a fire marshal wants. */
@@ -97,6 +163,27 @@ export async function checkOut(id: string): Promise<ActionResult<null>> {
     where: { id },
     data: { checkedOutAt: new Date(), status: "OUT", closedById: user.id },
   });
+  revalidatePath("/visitors");
+  return { ok: true, data: null };
+}
+
+/** How long a sign-out can be taken back — a mis-click at reception, not a second visit. */
+const UNDO_MS = 5 * 60_000;
+
+/**
+ * A sign-out taken back (owner, 30 Nov 2026 — reception signs people out from the visitor cards): only by whoever signed
+ * them out, within five minutes. The visitor is in the building again, as if never signed out.
+ */
+export async function undoCheckOut(id: string): Promise<ActionResult<null>> {
+  const user = await requireModuleAccess("visitors");
+  const { view } = await access(user.id);
+  if (!view) return { ok: false, error: "You can't see the visitor book." };
+  const entry = await db.visitorEntry.findUnique({ where: { id: String(id ?? "") }, select: { name: true, status: true, checkedOutAt: true, closedById: true } });
+  if (!entry || entry.status !== "OUT" || !entry.checkedOutAt) return { ok: false, error: "There's no sign-out to take back." };
+  if (entry.closedById !== user.id || Date.now() - entry.checkedOutAt.getTime() > UNDO_MS) {
+    return { ok: false, error: `${entry.name}'s sign-out can't be taken back now.` };
+  }
+  await db.visitorEntry.update({ where: { id: String(id) }, data: { checkedOutAt: null, status: "IN", closedById: null } });
   revalidatePath("/visitors");
   return { ok: true, data: null };
 }
@@ -541,4 +628,30 @@ export async function mergeVisitorCompanies(fromId: string, intoId: string): Pro
   });
   revalidatePath("/visitors/companies");
   return { ok: true, data: { moved } };
+}
+
+/**
+ * Who is still in the building that this badge number, name or phone matches — for reception's Enter on the visitor
+ * book (owner, 30 Nov 2026), across every page, not only the one on screen. At most five.
+ */
+export async function visitorsInMatching(query: string): Promise<{ id: string; name: string }[] | null> {
+  const user = await requireModuleAccess("visitors");
+  if (!(await access(user.id)).view) return null;
+  const q = String(query ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!q) return [];
+  const digits = q.replace(/\D/g, "");
+  const rows = await db.visitorEntry.findMany({
+    where: {
+      status: "IN",
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        ...(digits.length >= 4 ? [{ phone: { contains: digits.slice(-10) } }] : []),
+        ...(digits && digits.length <= 4 && digits === q ? [{ badgeNo: Number(digits) }] : []),
+      ],
+    },
+    orderBy: { checkedInAt: "desc" },
+    take: 5,
+    select: { id: true, name: true },
+  });
+  return rows;
 }

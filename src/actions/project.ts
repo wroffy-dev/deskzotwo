@@ -88,6 +88,7 @@ export type ProjectFilters = {
   status?: ProjectStatus;
   health?: ProjectHealth;
   managerId?: string;
+  typeId?: string;
   q?: string;
   /**
    * Ignore `projects.viewAll` and return only the projects this person is actually on.
@@ -112,6 +113,7 @@ export async function listProjects(filters?: ProjectFilters) {
       ...(filters?.status ? [{ status: filters.status }] : []),
       ...(filters?.health ? [{ health: filters.health }] : []),
       ...(filters?.managerId ? [{ managerId: filters.managerId }] : []),
+      ...(filters?.typeId ? [{ typeId: filters.typeId }] : []),
       ...(filters?.q
         ? [
             {
@@ -164,7 +166,7 @@ export async function getProject(id: string) {
       stakeholders: {
         orderBy: { createdAt: "asc" },
         include: {
-          user: { select: { id: true, name: true, email: true, phone: true } },
+          user: { select: { id: true, name: true, email: true, phone: true, photoUpdatedAt: true } },
           contact: { select: { id: true, name: true, email: true, phone: true, designation: true } },
         },
       },
@@ -926,4 +928,204 @@ export async function projectFormOptions(companyId?: string) {
   ]);
   const companies = current && !reached.some((c) => c.id === current.id) ? [current, ...reached] : reached;
   return toPlain({ types, users, contacts, companies });
+}
+
+// ─── The board (owner, 29 Nov 2026) ─────────────────────────────────────────────
+
+export type ProjectCard = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  status: ProjectStatus;
+  health: ProjectHealth;
+  company: string;
+  type: string | null;
+  manager: { id: string; name: string } | null;
+  targetEndDate: string | null;
+  actualEndDate: string | null;
+  tasks: { done: number; total: number };
+  people: { id: string; name: string; photoUpdatedAt: string | null }[];
+  updates: number;
+  documents: number;
+  /** For the list (owner, 29 Nov 2026 — "the same info as the board"): the contract value. */
+  value: number | null;
+};
+
+export type ProjectBoardFilters = { q?: string; status?: ProjectStatus; health?: ProjectHealth; managerId?: string; typeId?: string; mineOnly?: boolean };
+
+/**
+ * Every project this person may open, as the board's cards (owner, 29 Nov 2026 — Projects › Board): the customer, a line
+ * of what it is, tasks done of all, the people on it, its updates and documents, and when it's promised — by the same
+ * project rule as the list (`listProjects`), so the board never holds a card the list would hide.
+ */
+/** The board's and the timeline's projects: the project rule, then the filters. */
+async function boardWhere(viewerId: string, filters?: ProjectBoardFilters): Promise<Prisma.ProjectWhereInput> {
+  return {
+    AND: [
+      await projectAccess(viewerId, "view"),
+      ...(filters?.mineOnly ? [visibleProjectsWhere(viewerId, false)] : []),
+      ...(filters?.status ? [{ status: filters.status }] : []),
+      ...(filters?.health ? [{ health: filters.health }] : []),
+      ...(filters?.managerId ? [{ managerId: filters.managerId }] : []),
+      ...(filters?.typeId ? [{ typeId: filters.typeId }] : []),
+      ...(filters?.q
+        ? [
+            {
+              OR: [
+                { name: { contains: filters.q, mode: "insensitive" as const } },
+                { code: { contains: filters.q, mode: "insensitive" as const } },
+                { company: { name: { contains: filters.q, mode: "insensitive" as const } } },
+              ],
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+export async function listProjectCards(filters?: ProjectBoardFilters): Promise<{ cards: ProjectCard[]; canManage: boolean }> {
+  const user = await requireModuleUser("projects");
+  if (!(await viewerHas("projects.view"))) return { cards: [], canManage: false };
+  const where = await boardWhere(user.id, filters);
+  const [rows, canManage] = await Promise.all([
+    db.project.findMany({
+      where,
+      orderBy: [{ targetEndDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
+      take: 1000,
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        description: true,
+        status: true,
+        health: true,
+        targetEndDate: true,
+        actualEndDate: true,
+        value: true,
+        company: { select: { name: true } },
+        type: { select: { name: true } },
+        manager: { select: { id: true, name: true } },
+        stakeholders: { where: { userId: { not: null } }, orderBy: { role: "asc" }, take: 6, select: { user: { select: { id: true, name: true, photoUpdatedAt: true } } } },
+        _count: { select: { updates: true, documents: true, tasks: true } },
+      },
+    }),
+    hasEffectivePermission(user.id, "projects.manage"),
+  ]);
+  const done = rows.length
+    ? await db.task.groupBy({ by: ["projectId"], where: { projectId: { in: rows.map((r) => r.id) }, done: true }, _count: { _all: true } })
+    : [];
+  const doneOf = new Map(done.map((d) => [d.projectId, d._count._all]));
+  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+  return {
+    canManage,
+    cards: rows.map((r) => ({
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      description: r.description,
+      status: r.status,
+      health: r.health,
+      company: r.company.name,
+      type: r.type?.name ?? null,
+      manager: r.manager,
+      targetEndDate: day(r.targetEndDate),
+      actualEndDate: day(r.actualEndDate),
+      tasks: { done: doneOf.get(r.id) ?? 0, total: r._count.tasks },
+      people: r.stakeholders.flatMap((s) => (s.user ? [{ id: s.user.id, name: s.user.name, photoUpdatedAt: s.user.photoUpdatedAt ? s.user.photoUpdatedAt.toISOString() : null }] : [])),
+      updates: r._count.updates,
+      documents: r._count.documents,
+      value: r.value === null ? null : Number(r.value),
+    })),
+  };
+}
+
+/**
+ * A project moved to another stage from the board (owner, 29 Nov 2026): who may edit projects, on one they may change —
+ * as the project's own form — its people told, and the change in the audit log. Completed sets the day it ended where
+ * none was set; moved back off Completed the same day (the board's Undo), that day goes again.
+ */
+export async function moveProject(id: string, status: ProjectStatus): Promise<ActionResult<{ from: ProjectStatus }>> {
+  const user = await requireModuleAccess("projects");
+  const { manage } = await access(user.id);
+  if (!manage) return { ok: false, error: "You can't change projects." };
+  if (!(status in projectStatusLabels)) return { ok: false, error: "That isn't a stage." };
+  const existing = typeof id === "string" ? await readable(id, user.id) : null;
+  if (!existing) return { ok: false, error: "That project doesn't exist, or you're not on it." };
+  const before = await db.project.findUniqueOrThrow({ where: { id }, select: { status: true, actualEndDate: true } });
+  if (before.status === status) return { ok: true, data: { from: status } };
+  const today = new Date(`${(await workspaceClock()).today()}T00:00:00.000Z`);
+  const ended =
+    status === "COMPLETED" && !before.actualEndDate
+      ? { actualEndDate: today }
+      : before.status === "COMPLETED" && before.actualEndDate?.getTime() === today.getTime()
+        ? { actualEndDate: null }
+        : {};
+  await db.project.update({ where: { id }, data: { status, ...ended } });
+  await announceStatus(id, status, user.id);
+  await recordAudit({
+    userId: user.id,
+    action: "UPDATE",
+    entityType: "Project",
+    entityId: id,
+    entityLabel: `${existing.code} — ${existing.name}: moved from ${projectStatusLabels[before.status]} to ${projectStatusLabels[status]}`,
+  });
+  revalidatePath("/projects");
+  revalidatePath(`/projects/${id}`);
+  return { ok: true, data: { from: before.status } };
+}
+
+export type TimelineProject = {
+  id: string;
+  code: string;
+  name: string;
+  status: ProjectStatus;
+  health: ProjectHealth;
+  company: string;
+  manager: { id: string; name: string } | null;
+  start: string | null;
+  target: string | null;
+  ended: string | null;
+  milestones: { id: string; name: string; due: string; done: boolean }[];
+};
+
+/**
+ * Projects › Timeline (owner, 29 Nov 2026 — phase 2 of the board): each project's start, promised and actual end, and
+ * its milestones with a day — by the same project rule and filters as the board.
+ */
+export async function listProjectTimeline(filters?: ProjectBoardFilters): Promise<TimelineProject[]> {
+  const user = await requireModuleUser("projects");
+  if (!(await viewerHas("projects.view"))) return [];
+  const rows = await db.project.findMany({
+    where: await boardWhere(user.id, filters),
+    orderBy: [{ startDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
+    take: 1000,
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true,
+      health: true,
+      startDate: true,
+      targetEndDate: true,
+      actualEndDate: true,
+      company: { select: { name: true } },
+      manager: { select: { id: true, name: true } },
+      milestones: { where: { dueDate: { not: null } }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true, dueDate: true, completedAt: true } },
+    },
+  });
+  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+  return rows.map((r) => ({
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    status: r.status,
+    health: r.health,
+    company: r.company.name,
+    manager: r.manager,
+    start: day(r.startDate),
+    target: day(r.targetEndDate),
+    ended: day(r.actualEndDate),
+    milestones: r.milestones.map((m) => ({ id: m.id, name: m.name, due: day(m.dueDate)!, done: !!m.completedAt })),
+  }));
 }

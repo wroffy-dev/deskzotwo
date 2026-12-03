@@ -112,8 +112,8 @@ export function platformKeyConfigured(): boolean {
 /** "partner-totp": a partner portal user's authenticator secret (src/lib/partners/session.ts). */
 /** "ai-account": a Deskzo AI provider account's key (src/lib/ai/accounts.ts). */
 /** "bundle-passphrase": a Backup & Restore bundle's passphrase on its way to the worker, seconds long (src/lib/bundle/jobs.ts). */
-/** "db-server": a database server's provisioner address (src/lib/platform/db-servers.ts). */
-export type PlatformSealPurpose = "reference-sync-key" | "warm-db-url" | "staff-totp" | "platform-setting" | "cms-totp" | "partner-totp" | "mail-connection" | "ai-account" | "bundle-passphrase" | "db-server";
+/** "db-server": a database server's provisioner address (src/lib/platform/db-servers.ts). "whatsapp-connect": a WhatsApp Business app connection (src/lib/inbox/meta-app.ts). */
+export type PlatformSealPurpose = "reference-sync-key" | "warm-db-url" | "staff-totp" | "platform-setting" | "cms-totp" | "partner-totp" | "mail-connection" | "ai-account" | "bundle-passphrase" | "db-server" | "whatsapp-connect";
 
 /**
  * Sealing for something that belongs to no workspace — the data.gov.in key that refreshes the shared

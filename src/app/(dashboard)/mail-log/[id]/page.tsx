@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { getMailMessage } from "@/actions/mail-log";
 import { viewerHas } from "@/actions/permission";
@@ -50,9 +50,9 @@ export default async function MailMessagePage({ params }: { params: Promise<{ id
       m.companyProduct ? (
         <span key="w">
           {m.source.replace(formatOrderId(m.companyProduct.orderSeq), "")}
-          <Link href={orderPath(m.companyProduct.orderSeq)} className="text-text hover:underline">
+          <RecordLink href={orderPath(m.companyProduct.orderSeq)} className="text-text hover:underline">
             {formatOrderId(m.companyProduct.orderSeq)}
-          </Link>
+          </RecordLink>
         </span>
       ) : (
         m.source

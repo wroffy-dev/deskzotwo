@@ -6,6 +6,7 @@ import { SearchParamInput } from "@/components/ui/search-param-input";
 import { Pagination } from "@/components/ui/pagination";
 import { PAGE_SIZES, resolvePage, resolvePageSize, totalPages } from "@/lib/pagination";
 import { DuplicateWorkbookButton } from "@/components/workspace/duplicate-button";
+import { DeleteWorkbookButton } from "@/components/workspace/delete-button";
 import { getListBoard } from "@/actions/smart-list-board";
 import { SmartListBoard } from "@/components/smart-lists/smart-list-board";
 import { ExportRowsButton, ImportRowsButton, SaveAsTemplateButton } from "@/components/smart-lists/own-rows-tools";
@@ -69,10 +70,10 @@ export async function OwnRowList({
         ← Smart Lists
       </Link>
 
-      <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
+      <div className="mt-1 flex flex-wrap items-start justify-between gap-3 max-md:flex-nowrap">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-text">{workbook.name}</h1>
-          {workbook.description && <p className="mt-1 max-w-3xl text-sm text-muted">{workbook.description}</p>}
+          {workbook.description && <p className="mt-1 max-w-3xl text-sm text-muted max-md:hidden">{workbook.description}</p>}
           <p className="mt-1 text-xs text-subtle">
             {result.total.toLocaleString("en-IN")} row{result.total === 1 ? "" : "s"}
             {query.q || current.rules.length ? " found" : ""} · built by {workbook.owner.name}
@@ -80,7 +81,33 @@ export async function OwnRowList({
             {workbook.shared && shape.canFill === false && " · view only for you"}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 md:hidden">
+          {/* On a phone (owner, 29 Nov 2026): the rest under ⋯, so the list starts near the top. */}
+          <details className="relative md:hidden">
+            <summary aria-label="More" className="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-muted [&::-webkit-details-marker]:hidden">
+              ⋯
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex w-60 flex-col items-stretch gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-lg [&_button]:w-full [&_a]:w-full">
+              {shape.canEdit && <ImportRowsButton workbookId={workbook.id} />}
+              {shape.canEdit && <FormsButton workbookId={workbook.id} properties={shape.properties} waiting={waiting} startOnAnswers={false} />}
+              {shape.canEdit && <RepeatsButton workbookId={workbook.id} count={repeats} today={clock.today()} />}
+              {shape.canEdit && <SaveAsTemplateButton workbookId={workbook.id} listName={workbook.name} />}
+              {shape.canEdit && <AccessButton workbookId={workbook.id} />}
+              <ExportRowsButton workbookId={workbook.id} />
+              <DuplicateWorkbookButton id={workbook.id} />
+              {workbook.canDelete && <DeleteWorkbookButton id={workbook.id} name={workbook.name} ownRows />}
+            </div>
+          </details>
+          {workbook.canEdit && (
+            <Link href={`/smart-lists/${workbook.id}/edit`}>
+              <Button variant="secondary" size="sm">
+                <Pencil className="mr-1 h-3.5 w-3.5" />
+                Edit
+              </Button>
+            </Link>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 max-md:hidden">
           {shape.canEdit && <ImportRowsButton workbookId={workbook.id} />}
           {/* Forms that add rows, and the list kept as a template (Smart Lists phase 3). */}
           {shape.canEdit && <FormsButton workbookId={workbook.id} properties={shape.properties} waiting={waiting} startOnAnswers={query.answers === "1"} />}
@@ -90,6 +117,7 @@ export async function OwnRowList({
           {shape.canEdit && <AccessButton workbookId={workbook.id} />}
           <ExportRowsButton workbookId={workbook.id} />
           <DuplicateWorkbookButton id={workbook.id} />
+          {workbook.canDelete && <DeleteWorkbookButton id={workbook.id} name={workbook.name} ownRows />}
           {workbook.canEdit && (
             <Link href={`/smart-lists/${workbook.id}/edit`}>
               <Button variant="secondary">

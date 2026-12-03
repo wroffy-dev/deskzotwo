@@ -17,6 +17,18 @@ import { toKey } from "@/lib/hr/calendar";
 import { leaveStatusTone } from "@/lib/validation/hr";
 
 type MyRequest = Awaited<ReturnType<typeof myLeaveRequests>>[number];
+
+const APPLY_EVENT = "deskzo:apply-leave";
+
+/** "+ Apply" beside the page title on a phone (owner, 29 Nov 2026): it opens the form below. */
+export function ApplyLeaveButton({ className }: { className?: string }) {
+  return (
+    <Button size="sm" className={className} onClick={() => window.dispatchEvent(new Event(APPLY_EVENT))}>
+      <CalendarPlus className="mr-1 h-3.5 w-3.5" aria-hidden />
+      Apply
+    </Button>
+  );
+}
 type Queue = Awaited<ReturnType<typeof leaveApprovalQueue>>;
 type Upcoming = Awaited<ReturnType<typeof upcomingLeave>>;
 
@@ -36,15 +48,21 @@ export function LeaveWorkspace({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        {/* On a phone, the balances slide as chips (owner, 29 Nov 2026). */}
+        <div className="flex flex-wrap gap-2 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1">
           {balances.map((b) => (
-            <Card key={b.typeId} className="px-3 py-2">
-              <div className="text-[11px] uppercase tracking-wide text-subtle">
+            <Card key={b.typeId} className="px-3 py-2 max-md:shrink-0 max-md:rounded-full max-md:px-3 max-md:py-1">
+              <div className="whitespace-nowrap text-xs md:hidden">
+                <span className="font-semibold text-text">{b.code}</span>{" "}
+                <span className="text-muted">{b.paid ? `${b.available} left` : "unpaid"}</span>
+                {b.pending > 0 && <span className="text-warning"> · {b.pending} pending</span>}
+              </div>
+              <div className="text-[11px] uppercase tracking-wide text-subtle max-md:hidden">
                 {b.code}
                 {!b.paid && " · unpaid"}
               </div>
-              <div className="mt-0.5 text-lg font-semibold text-text">{b.paid ? b.available : "—"}</div>
-              <div className="text-[11px] text-muted">
+              <div className="mt-0.5 text-lg font-semibold text-text max-md:hidden">{b.paid ? b.available : "—"}</div>
+              <div className="text-[11px] text-muted max-md:hidden">
                 {b.paid ? `of ${b.opening + b.credited + b.adjustment} left` : "no balance, costs pay"}
                 {b.pending > 0 && ` · ${b.pending} pending`}
               </div>
@@ -150,6 +168,12 @@ function ApplyDialog({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Opened from the page header's "+ Apply" on a phone.
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(APPLY_EVENT, show);
+    return () => window.removeEventListener(APPLY_EVENT, show);
+  }, []);
 
   const [typeId, setTypeId] = useState(leaveTypes[0]?.id ?? "");
   const [fromDate, setFromDate] = useState("");
@@ -198,7 +222,8 @@ function ApplyDialog({
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>
+      {/* On a phone the page header's "+ Apply" opens this instead. */}
+      <Button onClick={() => setOpen(true)} className="max-md:hidden">
         <CalendarPlus className="mr-1.5 h-3.5 w-3.5" />
         Apply for leave
       </Button>

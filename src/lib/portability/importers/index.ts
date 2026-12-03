@@ -14,6 +14,7 @@ import { ledgerImporter } from "./ledger";
 import { peopleImporter } from "./people";
 import { hiringImporter } from "./hiring";
 import { usersImporter } from "./users";
+import { elsewhereImporter } from "./elsewhere";
 
 /**
  * Which importer serves which area.
@@ -39,6 +40,7 @@ export const IMPORTERS: Record<string, Importer> = {
   resellers: companiesImporter,
   "commission-parties": companiesImporter,
   contacts: contactsImporter,
+  "installed-elsewhere": elsewhereImporter,
   leads: leadsImporter,
   items: itemsImporter,
   tickets: ticketsImporter,

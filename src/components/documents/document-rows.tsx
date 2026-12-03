@@ -180,7 +180,37 @@ export function DocumentRows({
         </Button>
       </BulkBar>
 
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+      {/*
+        On a phone (owner, 29 Nov 2026: "optimize these mobile view"), a card a document: its number and status, who it's
+        for, the date and the amount — the table showed three columns of eight and scrolled sideways for the rest.
+      */}
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+        {documents.map((doc) => {
+          const needsSignOff = (approvalRequiredIds ? approvalRequiredIds.includes(doc.id) : approvalEnabled) && doc.approvalStatus && doc.approvalStatus !== "APPROVED";
+          return (
+            <li key={doc.id} className="relative px-4 py-3 active:bg-surface-sunken">
+              <div className="flex items-start justify-between gap-3">
+                <Link href={`/documents/${doc.id}`} className="min-w-0 font-mono text-[13px] font-medium text-brand after:absolute after:inset-0">
+                  {isDraftNumber(doc.docNumber) ? "Draft" : doc.docNumber}
+                </Link>
+                <span className="whitespace-nowrap text-right text-[15px] font-semibold tabular-nums text-text">{formatCurrency(doc.total, doc.currency)}</span>
+              </div>
+              <p className="mt-0.5 truncate text-sm text-text">{doc.company.name}</p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                <Badge tone={statusTone[doc.status]}>{tradeDocumentStatusLabels[doc.status]}</Badge>
+                {needsSignOff && <Badge tone={approvalStatusTone[doc.approvalStatus!]}>{approvalStatusLabels[doc.approvalStatus!]}</Badge>}
+                {eInvoiced && doc.irn && <Badge tone="green">IRN</Badge>}
+                {eInvoiced && !doc.irn && doc.einvoiceStatus === "FAILED" && <Badge tone="red">e-Invoice failed</Badge>}
+                <span>{formatCalendarDay(doc.issueDate)}</span>
+                {(isSales ? doc.salesperson?.name : doc.createdBy.name) && <span>· {isSales ? doc.salesperson?.name : doc.createdBy.name}</span>}
+              </div>
+            </li>
+          );
+        })}
+        {documents.length === 0 && <li className="px-4 py-10 text-center text-subtle">Nothing here yet.</li>}
+      </ul>
+
+      <div className="hidden overflow-x-auto rounded-xl border border-line bg-surface xl:block">
         <ColumnsTable columns={cols} className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>{cols.arrange(<>

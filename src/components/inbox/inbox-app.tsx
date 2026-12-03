@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
-import { ArrowLeft, Ban, Bot, Building2, Check, CheckCheck, Clock, Globe, Info, Languages, Link2, Mail, MapPin, MessageSquareMore, Monitor, Paperclip, Phone, Search, StickyNote, Ticket, UserPlus, X } from "lucide-react";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
+import { ArrowLeft, Ban, Bot, Building2, Check, CheckCheck, Clock, Globe, Info, Languages, Link2, Mail, MapPin, MessageSquareMore, Monitor, MoreHorizontal, Paperclip, Phone, Search, Settings, StickyNote, Ticket, UserPlus, X } from "lucide-react";
 import {
   inboxAssign,
   inboxBlock,
@@ -19,6 +19,7 @@ import {
   inboxPeek,
   inboxSetAvailability,
   inboxSetStatus,
+  inboxSnooze,
   inboxSetTags,
   inboxTags,
   inboxTyping,
@@ -29,6 +30,7 @@ import { useChatLive } from "@/components/chat/chat-live";
 import { ConversationActivity, VisitorDetail, VisitorList } from "@/components/inbox/visitors-tab";
 import { useClock } from "@/components/time/clock-provider";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/menu";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { companyPath, ticketPath } from "@/lib/record-links";
@@ -36,6 +38,8 @@ import type { InboxDetail, InboxMessage, InboxPeek, InboxRow, InboxView } from "
 import type { SavedReply } from "@/lib/inbox/team";
 import { SENDABLE_TYPES, TEAM_LIMITS, fillReply, matchReplies, normaliseTags } from "@/lib/inbox/team-rules";
 import { cn } from "@/lib/utils";
+import { ApprovedTemplateList, useApprovedTemplates } from "@/components/inbox/approved-template-list";
+import { fillTemplate } from "@/lib/inbox/start-shared";
 
 /**
  * The Customer inbox's screen (src/lib/inbox): the conversations on the left — mine, nobody's yet, every
@@ -60,7 +64,17 @@ const VIEWS: { value: InboxView; label: string }[] = [
   { value: "mine", label: "Mine" },
   { value: "unassigned", label: "Unassigned" },
   { value: "open", label: "All open" },
+  { value: "snoozed", label: "Snoozed" },
   { value: "closed", label: "Closed" },
+];
+
+/** How long a conversation is snoozed for — out of the open lists until then, or until the customer writes. */
+const SNOOZE_FOR: { hours: number; label: string }[] = [
+  { hours: 1, label: "For an hour" },
+  { hours: 4, label: "For 4 hours" },
+  { hours: 24, label: "For a day" },
+  { hours: 72, label: "For 3 days" },
+  { hours: 168, label: "For a week" },
 ];
 
 /** "2nd", "3rd", "11th". */
@@ -170,6 +184,8 @@ export function InboxApp({
   const [selected, setSelected] = useState<string | null>(initialDetail?.id ?? null);
   const [draft, setDraft] = useState("");
   const [template, setTemplate] = useState({ name: "", values: "" });
+  // The approved templates, for the composer after 24 hours (Settings › Customer inbox › WhatsApp templates).
+  const approved = useApprovedTemplates();
   const [ticketTitle, setTicketTitle] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -373,9 +389,11 @@ export function InboxApp({
 
   // ─── The list ──────────────────────────────────────────────────────────────────────────────────
   const list = (
-    <section aria-label="Conversations" className={cn("flex min-h-0 flex-col border-line md:w-80 md:shrink-0 md:border-r", (tab === "visitors" ? visitorId : detail) && "hidden md:flex")}>
+    <section aria-label="Conversations" className={cn("flex min-h-0 min-w-0 flex-col border-line max-md:w-full md:w-80 md:shrink-0 md:border-r", (tab === "visitors" ? visitorId : detail) && "hidden md:flex")}>
       <div className="space-y-2 border-b border-line p-3">
         <div className="flex items-center justify-between gap-2">
+          {/* On a phone the page has no other title (owner, 29 Nov 2026). */}
+          <h2 className="mr-auto text-base font-semibold text-text md:hidden">Inbox</h2>
           <button
             type="button"
             aria-pressed={availability === "ONLINE"}
@@ -394,12 +412,13 @@ export function InboxApp({
             {availability === "ONLINE" ? "Available" : "Away"}
           </button>
           {canManageSettings && (
-            <Link href="/settings/inbox" className="text-xs text-muted hover:text-text">
-              Settings
+            <Link href="/settings/inbox" className="text-xs text-muted hover:text-text max-md:grid max-md:h-7 max-md:w-7 max-md:place-items-center max-md:rounded-full max-md:border max-md:border-line" aria-label="Inbox settings">
+              <Settings aria-hidden="true" className="h-3.5 w-3.5 md:hidden" />
+              <span className="max-md:hidden">Settings</span>
             </Link>
           )}
         </div>
-        <div role="tablist" aria-label="Which conversations" className="flex gap-0.5 overflow-x-auto rounded-base bg-surface-sunken p-1">
+        <div role="tablist" aria-label="Which conversations" className="flex gap-0.5 overflow-x-auto rounded-base bg-surface-sunken p-1 max-md:-mx-3 max-md:gap-1.5 max-md:bg-transparent max-md:px-3 max-md:py-0.5">
           {VIEWS.map((v) => (
             <button
               key={v.value}
@@ -410,7 +429,7 @@ export function InboxApp({
                 setTab("conversations");
                 setView(v.value);
               }}
-              className={cn("flex-auto whitespace-nowrap rounded px-1 py-1 text-xs font-medium", tab === "conversations" && view === v.value ? "bg-surface text-text shadow-sm" : "text-muted hover:text-text")}
+              className={cn("flex-auto whitespace-nowrap rounded px-1 py-1 text-xs font-medium max-md:flex-none max-md:rounded-full max-md:border max-md:px-3", tab === "conversations" && view === v.value ? "bg-surface text-text shadow-sm max-md:border-brand max-md:bg-brand-subtle max-md:text-brand max-md:shadow-none" : "text-muted hover:text-text max-md:border-line")}
             >
               {v.label}
             </button>
@@ -421,7 +440,7 @@ export function InboxApp({
               role="tab"
               aria-selected={tab === "visitors"}
               onClick={() => setTab("visitors")}
-              className={cn("flex-auto whitespace-nowrap rounded px-1 py-1 text-xs font-medium", tab === "visitors" ? "bg-surface text-text shadow-sm" : "text-muted hover:text-text")}
+              className={cn("flex-auto whitespace-nowrap rounded px-1 py-1 text-xs font-medium max-md:flex-none max-md:rounded-full max-md:border max-md:px-3", tab === "visitors" ? "bg-surface text-text shadow-sm max-md:border-brand max-md:bg-brand-subtle max-md:text-brand max-md:shadow-none" : "text-muted hover:text-text max-md:border-line")}
             >
               Visitors
             </button>
@@ -555,6 +574,7 @@ export function InboxApp({
             <span className={cn("mb-0.5 flex items-center gap-1 text-[11px]", m.author === "BOT" ? "text-muted" : "text-brand-contrast/80")}>
               {m.author === "BOT" ? <Bot aria-hidden="true" className="h-3 w-3" /> : null}
               {m.author === "BOT" ? (detail?.channel.assistantName ?? "Bot") : (m.userName ?? "Us")}
+              {m.fromPhoneApp && <span title="Sent from the WhatsApp Business app on the phone"> · from the WhatsApp app</span>}
             </span>
           )}
           <p className="whitespace-pre-wrap break-words">{m.body}</p>
@@ -584,6 +604,7 @@ export function InboxApp({
           <p className="truncate text-xs text-muted">
             {detail.ref} · {detail.channelName}
             {detail.status === "CLOSED" ? " · closed" : ""}
+            {detail.status === "OPEN" && detail.snoozedUntil ? ` · snoozed until ${time(detail.snoozedUntil)}` : ""}
           </p>
         </div>
         <button
@@ -595,6 +616,65 @@ export function InboxApp({
         >
           <Info aria-hidden="true" className="h-4 w-4" />
         </button>
+        {/* On a phone (owner, 29 Nov 2026), Snooze and Close under ⋯, so the customer's name keeps its room. */}
+        <span className="md:hidden">
+          <Menu label="More for this conversation" icon={MoreHorizontal} width={220}>
+            {(close) => (
+              <>
+                {detail.status === "OPEN" && detail.snoozedUntil && (
+                  <MenuItem disabled={pending} onClick={() => (close(), act(() => inboxSnooze(detail.id, null)))}>
+                    <Clock className="h-3.5 w-3.5" /> Wake it
+                  </MenuItem>
+                )}
+                {detail.status === "OPEN" && !detail.snoozedUntil && (
+                  <>
+                    <MenuLabel>Snooze</MenuLabel>
+                    {SNOOZE_FOR.map((s) => (
+                      <MenuItem key={s.hours} disabled={pending} onClick={() => (close(), act(() => inboxSnooze(detail.id, s.hours)))}>
+                        <Clock className="h-3.5 w-3.5" /> {s.label}
+                      </MenuItem>
+                    ))}
+                    <MenuSeparator />
+                  </>
+                )}
+                {detail.status === "OPEN" ? (
+                  <MenuItem disabled={pending} onClick={() => (close(), act(() => inboxSetStatus(detail.id, "CLOSED")))}>
+                    <Check className="h-3.5 w-3.5" /> Close it
+                  </MenuItem>
+                ) : (
+                  <MenuItem disabled={pending} onClick={() => (close(), act(() => inboxSetStatus(detail.id, "OPEN")))}>
+                    <MessageSquareMore className="h-3.5 w-3.5" /> Reopen it
+                  </MenuItem>
+                )}
+              </>
+            )}
+          </Menu>
+        </span>
+        <span className="contents max-md:hidden">
+        {detail.status === "OPEN" &&
+          (detail.snoozedUntil ? (
+            <Button size="sm" variant="ghost" disabled={pending} title={`Snoozed until ${time(detail.snoozedUntil)}`} onClick={() => act(() => inboxSnooze(detail.id, null))}>
+              <Clock aria-hidden="true" className="h-4 w-4" /> Wake
+            </Button>
+          ) : (
+            <Select
+              aria-label="Snooze it"
+              className="h-8 w-auto py-0 text-xs"
+              disabled={pending}
+              value=""
+              onChange={(e) => {
+                const hours = Number(e.target.value);
+                if (hours) act(() => inboxSnooze(detail.id, hours));
+              }}
+            >
+              <option value="">Snooze…</option>
+              {SNOOZE_FOR.map((s) => (
+                <option key={s.hours} value={s.hours}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          ))}
         {detail.status === "OPEN" ? (
           <Button size="sm" variant="secondary" disabled={pending} onClick={() => act(() => inboxSetStatus(detail.id, "CLOSED"))}>
             Close
@@ -604,6 +684,7 @@ export function InboxApp({
             Reopen
           </Button>
         )}
+        </span>
       </header>
       {others.length > 0 && (
         <p role="status" className="border-b border-line bg-warning-bg px-3 py-1.5 text-xs font-medium text-warning">
@@ -771,16 +852,27 @@ export function InboxApp({
           <div className="grid gap-2 sm:grid-cols-[12rem_1fr_auto] sm:items-end">
             <div>
               <Label htmlFor="inbox-template">Template name</Label>
-              <Input id="inbox-template" className="mt-1" value={template.name} onChange={(e) => setTemplate((t) => ({ ...t, name: e.target.value }))} placeholder="order_update" />
+              <Input id="inbox-template" list="inbox-approved-templates" className="mt-1" value={template.name} onChange={(e) => setTemplate((t) => ({ ...t, name: e.target.value }))} placeholder="order_update" />
+              <ApprovedTemplateList id="inbox-approved-templates" />
             </div>
             <div>
-              <Label htmlFor="inbox-template-values">Its values, one a line</Label>
+              <Label htmlFor="inbox-template-values">
+                {(() => {
+                  const chosen = approved.find((a) => a.name === template.name.trim());
+                  return chosen ? (chosen.blanks ? `Its ${chosen.blanks} value${chosen.blanks === 1 ? "" : "s"}, one a line` : "No values to fill") : "Its values, one a line";
+                })()}
+              </Label>
               <Textarea id="inbox-template-values" className="mt-1 min-h-0" rows={2} value={template.values} onChange={(e) => setTemplate((t) => ({ ...t, values: e.target.value }))} />
             </div>
             <Button type="submit" disabled={pending || !template.name.trim()}>
               Send template
             </Button>
           </div>
+          {approved.find((a) => a.name === template.name.trim()) && (
+            <p className="whitespace-pre-line rounded-md bg-surface-sunken p-2 text-xs text-muted">
+              {fillTemplate(approved.find((a) => a.name === template.name.trim())!.body, template.values.split("\n"))}
+            </p>
+          )}
         </form>
       )}
     </section>
@@ -1085,9 +1177,9 @@ export function InboxApp({
             )}
             {detail.lead && (
               <li>
-                <Link href={`/leads/${detail.lead.reference}`} className="font-medium text-brand hover:underline">
+                <RecordLink href={`/leads/${detail.lead.reference}`} className="font-medium text-brand hover:underline">
                   Lead {detail.lead.reference}
-                </Link>
+                </RecordLink>
               </li>
             )}
             {detail.ticket && (
@@ -1159,7 +1251,7 @@ export function InboxApp({
   );
 
   return (
-    <div className="relative flex h-[calc(100dvh-7.5rem)] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-surface">
+    <div className="relative flex h-[calc(100dvh-7.5rem)] min-h-[28rem] overflow-hidden rounded-xl border border-line bg-surface max-md:-mx-4 max-md:-mb-[calc(5rem+env(safe-area-inset-bottom))] max-md:-mt-6 max-md:h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] max-md:min-h-0 max-md:rounded-none max-md:border-0">
       {list}
       {tab === "visitors" ? (
         <VisitorDetail

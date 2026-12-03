@@ -47,10 +47,13 @@ export function ProjectForm({
   options,
   existing,
   defaultCompanyId,
+  defaultStatus,
 }: {
   options: Options;
   existing?: Existing;
   defaultCompanyId?: string;
+  /** The board column "+" was pressed on (owner, 29 Nov 2026). */
+  defaultStatus?: ProjectStatus;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -60,7 +63,7 @@ export function ProjectForm({
   const [typeId, setTypeId] = useState(existing?.typeId ?? "");
   const [name, setName] = useState(existing?.name ?? "");
   const [description, setDescription] = useState(existing?.description ?? "");
-  const [status, setStatus] = useState<ProjectStatus>(existing?.status ?? "PROPOSED");
+  const [status, setStatus] = useState<ProjectStatus>(existing?.status ?? defaultStatus ?? "PROPOSED");
   const [health, setHealth] = useState<ProjectHealth>(existing?.health ?? "ON_TRACK");
   const [startDate, setStartDate] = useState(day(existing?.startDate));
   const [targetEndDate, setTargetEndDate] = useState(day(existing?.targetEndDate));

@@ -16,6 +16,10 @@ import { notMigratedYet } from "@/lib/not-migrated";
 import { workspaceClock } from "@/lib/time/workspace";
 import type { ActionResult } from "@/actions/company";
 import { SOUND_FOR_TYPE, chimes, parseReminderSounds, type ReminderSounds } from "@/lib/reminder-sounds";
+import { z } from "zod";
+import { desktopChoicesOf, desktopPopsFor, saveDesktopChoices, type DesktopPop } from "@/lib/notifications/desktop";
+import { parseDesktopChoices, type DesktopChoices } from "@/lib/notifications/desktop-rules";
+import { DONE_DAYS, NEEDS_YOU_DAYS, STILL_WAITING_MS, digestPicks, ensureMorningSummary, groupKeyOf, isMention, needsYou, snoozedIds } from "@/lib/notifications/triage";
 
 export async function getNotifications(params?: { unreadOnly?: boolean; limit?: number }) {
   const user = await requireModuleUser("notifications");
@@ -42,12 +46,19 @@ async function soundsOf(userId: string): Promise<ReminderSounds> {
  * last asked, if it should chime (owner, 8 Oct 2026). `since` is when the bell asked before — on the
  * first ask, when the page opened — so a reminder from yesterday never chimes on today's first load.
  */
-export async function notificationPulse(since?: string): Promise<{ count: number; chime: { id: string; type: NotificationType } | null }> {
+export async function notificationPulse(since?: string): Promise<{
+  count: number;
+  chime: { id: string; type: NotificationType } | null;
+  /** What should pop up on the desktop, by the person's choices (src/lib/notifications/desktop.ts) — the browser decides whether it may. */
+  desktop: { pops: DesktopPop[]; sound: boolean };
+}> {
   const user = await requireModuleUser("notifications");
   await syncSystemNotifications(user.id);
   const after = since ? new Date(since) : null;
-  const [count, newest, sounds] = await Promise.all([
-    db.notification.count({ where: { userId: user.id, read: false } }),
+  // The count is what needs them (owner, 29 Nov 2026 — src/lib/notifications/triage.ts), not every unread update.
+  const [open, snoozed, newest, sounds] = await Promise.all([
+    db.notification.findMany({ where: { userId: user.id, archivedAt: null, createdAt: { gte: new Date(Date.now() - NEEDS_YOU_DAYS * 86_400_000) } }, select: { id: true, type: true, title: true }, take: 500 }),
+    snoozedIds(user.id),
     after && !Number.isNaN(after.getTime())
       ? db.notification.findFirst({
           where: { userId: user.id, read: false, type: { in: Object.keys(SOUND_FOR_TYPE) as NotificationType[] }, createdAt: { gt: after } },
@@ -57,7 +68,26 @@ export async function notificationPulse(since?: string): Promise<{ count: number
       : null,
     soundsOf(user.id),
   ]);
-  return { count, chime: newest && chimes(sounds, newest.type) ? newest : null };
+  const count = open.filter((n) => !snoozed.has(n.id) && needsYou(n.type, n.title)).length;
+  const desktop = after && !Number.isNaN(after.getTime()) ? await desktopPopsFor(user.id, after) : { pops: [], sound: false };
+  return { count, chime: newest && chimes(sounds, newest.type) ? newest : null, desktop };
+}
+
+/** The desktop notifications this person wants (owner, 2 Dec 2026): Notifications › Preferences, and the chat list's banner. */
+export async function getDesktopChoices(): Promise<DesktopChoices> {
+  const user = await requireModuleAccess("notifications");
+  return desktopChoicesOf(user.id);
+}
+
+export async function saveMyDesktopChoices(input: unknown): Promise<ActionResult<DesktopChoices>> {
+  const user = await requireModuleAccess("notifications");
+  const refused = await refuseWhileViewingAs();
+  if (refused) return { ok: false, error: refused };
+  const choices = parseDesktopChoices(input);
+  if (!choices) return { ok: false, error: "Those choices didn't come through. Try again." };
+  await saveDesktopChoices(user.id, choices);
+  revalidatePath("/notifications");
+  return { ok: true, data: choices };
 }
 
 export async function getReminderSounds(): Promise<ReminderSounds> {
@@ -81,6 +111,125 @@ export async function markNotificationRead(id: string): Promise<ActionResult<nul
   }
   await db.notification.update({ where: { id }, data: { read: true, readAt: new Date() } });
   return { ok: true, data: null };
+}
+
+/**
+ * The bell (owner, 29 Nov 2026 — src/lib/notifications/triage.ts): Needs you, Updates and Done, each newest first, the
+ * same notice again folded into one row with how many it holds. Snoozed ones wait out of sight; the morning summary is
+ * made here once it's due.
+ */
+export type BellItem = {
+  id: string;
+  /** Every notification the row stands for — the newest first. Done or snoozed, they go together. */
+  ids: string[];
+  type: NotificationType;
+  title: string;
+  message: string | null;
+  link: string | null;
+  read: boolean;
+  createdAt: string;
+  /** How many the row folds together. */
+  count: number;
+  /** Older than two days and still waiting. */
+  stillWaiting: boolean;
+  mention: boolean;
+};
+export type BellPanel = { needs: BellItem[]; updates: BellItem[]; done: BellItem[]; count: number };
+
+function fold(rows: { id: string; type: NotificationType; title: string; message: string | null; link: string | null; read: boolean; createdAt: Date }[], now: number): BellItem[] {
+  const groups = new Map<string, BellItem>();
+  for (const r of rows) {
+    const key = groupKeyOf(r);
+    const had = groups.get(key);
+    if (had) {
+      had.ids.push(r.id);
+      had.count++;
+      had.read = had.read && r.read;
+      continue;
+    }
+    groups.set(key, {
+      id: r.id,
+      ids: [r.id],
+      type: r.type,
+      title: r.title,
+      message: r.message,
+      link: r.link,
+      read: r.read,
+      createdAt: r.createdAt.toISOString(),
+      count: 1,
+      stillWaiting: false,
+      mention: isMention(r.type, r.title),
+    });
+  }
+  return [...groups.values()].map((g) => ({ ...g, stillWaiting: now - new Date(g.createdAt).getTime() > STILL_WAITING_MS }));
+}
+
+export async function bellPanel(): Promise<BellPanel> {
+  const user = await requireModuleUser("notifications");
+  await syncSystemNotifications(user.id);
+  await ensureMorningSummary(user.id).catch((err) => console.error("[notifications] morning summary", err));
+  const now = Date.now();
+  const select = { id: true, type: true, title: true, message: true, link: true, read: true, createdAt: true } as const;
+  const [open, done, snoozed] = await Promise.all([
+    db.notification.findMany({ where: { userId: user.id, archivedAt: null, createdAt: { gte: new Date(now - DONE_DAYS * 86_400_000) } }, orderBy: { createdAt: "desc" }, take: 300, select }),
+    db.notification.findMany({ where: { userId: user.id, archivedAt: { gte: new Date(now - DONE_DAYS * 86_400_000) } }, orderBy: { archivedAt: "desc" }, take: 30, select }),
+    snoozedIds(user.id),
+  ]);
+  const shown = open.filter((n) => !snoozed.has(n.id));
+  const needsCutoff = now - NEEDS_YOU_DAYS * 86_400_000;
+  const needRows = shown.filter((n) => needsYou(n.type, n.title) && n.createdAt.getTime() >= needsCutoff);
+  const needIds = new Set(needRows.map((n) => n.id));
+  const needs = fold(needRows, now);
+  const updates = fold(shown.filter((n) => !needIds.has(n.id)), now)
+    .map((u) => ({ ...u, stillWaiting: false }))
+    .slice(0, 40);
+  return { needs, updates, done: fold(done, now).map((d) => ({ ...d, stillWaiting: false })), count: needs.reduce((sum, n) => sum + n.count, 0) };
+}
+
+const idsSchema = z.array(z.string().min(1).max(100)).min(1).max(200);
+
+/** Dealt with: out of Needs you and Updates, into Done — the archive, as the history page has it. */
+export async function markNotificationsDone(input: { ids: string[] }): Promise<ActionResult<{ done: number }>> {
+  const user = await requireModuleUser("notifications");
+  const ids = idsSchema.safeParse(input?.ids);
+  if (!ids.success) return { ok: false, error: "Nothing to mark done." };
+  const at = new Date();
+  const { count } = await db.notification.updateMany({ where: { userId: user.id, id: { in: ids.data } }, data: { archivedAt: at, read: true, readAt: at } });
+  await db.notificationSnooze.deleteMany({ where: { userId: user.id, notificationId: { in: ids.data } } }).catch(() => undefined);
+  return { ok: true, data: { done: count } };
+}
+
+/** Back from Done. */
+export async function markNotificationsNotDone(input: { ids: string[] }): Promise<ActionResult<{ restored: number }>> {
+  const user = await requireModuleUser("notifications");
+  const ids = idsSchema.safeParse(input?.ids);
+  if (!ids.success) return { ok: false, error: "Nothing to bring back." };
+  const { count } = await db.notification.updateMany({ where: { userId: user.id, id: { in: ids.data } }, data: { archivedAt: null } });
+  return { ok: true, data: { restored: count } };
+}
+
+/** Out of sight until later: an hour, tomorrow at nine, or next Monday at nine — on the workspace's clock. */
+export async function snoozeNotifications(input: { ids: string[]; until: "hour" | "tomorrow" | "week" }): Promise<ActionResult<{ until: string }>> {
+  const user = await requireModuleUser("notifications");
+  const ids = idsSchema.safeParse(input?.ids);
+  if (!ids.success || !["hour", "tomorrow", "week"].includes(input?.until)) return { ok: false, error: "Choose when to bring it back." };
+  const clock = await workspaceClock();
+  const now = new Date();
+  const p = clock.parts(now);
+  let until: Date;
+  if (input.until === "hour") until = new Date(now.getTime() + 3_600_000);
+  else {
+    const weekday = new Date(Date.UTC(p.year, p.month, p.day)).getUTCDay();
+    const add = input.until === "tomorrow" ? 1 : (8 - weekday) % 7 || 7;
+    const d = new Date(Date.UTC(p.year, p.month, p.day + add));
+    until = clock.at(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 9, 0);
+  }
+  const mine = await db.notification.findMany({ where: { userId: user.id, id: { in: ids.data } }, select: { id: true } });
+  if (!mine.length) return { ok: false, error: "That notification isn't there any more." };
+  await db.$transaction(async (tx) => {
+    for (const n of mine) await tx.notificationSnooze.upsert({ where: { notificationId: n.id }, create: { notificationId: n.id, userId: user.id, until }, update: { until } });
+  });
+  return { ok: true, data: { until: until.toISOString() } };
 }
 
 export async function markAllNotificationsRead(): Promise<ActionResult<null>> {
@@ -228,7 +377,7 @@ export async function emptyNotificationArchive(): Promise<ActionResult<{ deleted
 }
 
 /** `emailed`: whether the workspace emails it — its admins' choice for everyone, shown, not changed, here. */
-export type PreferenceRow = { type: NotificationType; inApp: boolean; emailed: boolean; alwaysOn: boolean };
+export type PreferenceRow = { type: NotificationType; inApp: boolean; emailed: boolean; alwaysOn: boolean; /** In the morning summary rather than as it happens. */ digest: boolean };
 
 /**
  * What this person has chosen, merged over the defaults.
@@ -238,9 +387,10 @@ export type PreferenceRow = { type: NotificationType; inApp: boolean; emailed: b
  */
 export async function notificationPreferences(): Promise<ActionResult<PreferenceRow[]>> {
   const user = await requireModuleAccess("notifications");
-  const [stored, emailed] = await Promise.all([
+  const [stored, emailed, picks] = await Promise.all([
     db.notificationPreference.findMany({ where: { userId: user.id }, select: { type: true, inApp: true, email: true } }),
     emailedTypes(),
+    digestPicks(user.id),
   ]);
   const byType = new Map(stored.map((s) => [s.type, s]));
 
@@ -251,8 +401,28 @@ export async function notificationPreferences(): Promise<ActionResult<Preference
       inApp: wants(d.type, "inApp", byType.get(d.type)),
       emailed: emailed.has(d.type),
       alwaysOn: d.alwaysOn === true,
+      digest: picks.has(d.type),
     })),
   };
+}
+
+/** A kind in the morning summary rather than as it happens (owner, 29 Nov 2026 — src/lib/notifications/triage.ts). */
+export async function setNotificationDigest(input: { type: string; digest: boolean }): Promise<ActionResult<{ type: NotificationType; digest: boolean }>> {
+  const user = await requireModuleAccess("notifications");
+  const refused = await refuseWhileViewingAs();
+  if (refused) return { ok: false, error: refused };
+  const definition = NOTIFICATION_CATALOGUE.find((d) => d.type === input?.type);
+  if (!definition || typeof input.digest !== "boolean") return { ok: false, error: "Unknown notification." };
+  if (definition.alwaysOn || definition.type === "NOTIFICATION_DIGEST") return { ok: false, error: "That one always comes as it happens." };
+  try {
+    if (input.digest) await db.notificationDigestPick.upsert({ where: { userId_type: { userId: user.id, type: definition.type } }, create: { userId: user.id, type: definition.type }, update: {} });
+    else await db.notificationDigestPick.deleteMany({ where: { userId: user.id, type: definition.type } });
+  } catch (err) {
+    if (notMigratedYet(err)) return { ok: false, error: "This workspace is still being updated. Try again in a minute." };
+    throw err;
+  }
+  revalidatePath("/notifications");
+  return { ok: true, data: { type: definition.type, digest: input.digest } };
 }
 
 /** The bell only: whether a kind is emailed is the workspace's choice (Settings › Email notifications). */

@@ -57,7 +57,7 @@ export function PayrollRuns({ runs }: { runs: Run[] }) {
               aria-label="Month"
               value={String(month)}
               onChange={(e) => setMonth(Number(e.target.value))}
-              className="w-40"
+              className="w-40 max-md:w-auto max-md:flex-1"
             >
               {MONTH_NAMES.map((m, i) => (
                 <option key={m} value={i + 1}>
@@ -69,7 +69,7 @@ export function PayrollRuns({ runs }: { runs: Run[] }) {
               aria-label="Year"
               value={String(year)}
               onChange={(e) => setYear(Number(e.target.value))}
-              className="w-28"
+              className="w-28 max-md:w-24"
             >
               {[year - 1, year, year + 1].map((y) => (
                 <option key={y} value={y}>
@@ -77,13 +77,13 @@ export function PayrollRuns({ runs }: { runs: Run[] }) {
                 </option>
               ))}
             </Select>
-            <Button disabled={pending} onClick={run}>
+            <Button disabled={pending} onClick={run} className="max-md:w-full">
               <Play className="mr-1.5 h-3.5 w-3.5" />
               {pending ? "Calculating…" : "Calculate"}
             </Button>
           </div>
 
-          <p className="text-xs text-subtle">
+          <p className="text-xs text-subtle max-md:hidden">
             Reads each person&apos;s salary structure and their unpaid days from attendance. Safe to re-run while the
             month is a draft — locking is what makes it final.
           </p>
@@ -106,7 +106,25 @@ export function PayrollRuns({ runs }: { runs: Run[] }) {
 
       <Card className="overflow-hidden p-0">
         <CardHeader className="text-sm font-medium text-text">Runs</CardHeader>
-        <table className="w-full text-sm">
+        {/* On a phone (owner, 29 Nov 2026), a card a month instead of the table that slid. */}
+        <ul className="divide-y divide-line md:hidden">
+          {runs.map((r) => (
+            <li key={r.id}>
+              <Link href={`/people/payroll/${r.id}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-text">{monthLabel(r.month, r.year)}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {r._count.payslips} payslip{r._count.payslips === 1 ? "" : "s"}
+                    {r.paidAt ? ` · paid ${indiaClock.date(r.paidAt)}` : r.lockedAt ? ` · locked ${indiaClock.date(r.lockedAt)}` : ""}
+                  </span>
+                </span>
+                <Badge tone={STATUS_TONE[r.status]}>{r.status}</Badge>
+              </Link>
+            </li>
+          ))}
+          {runs.length === 0 && <li className="px-4 py-8 text-center text-sm text-subtle">No payroll has been run yet.</li>}
+        </ul>
+        <table className="w-full text-sm max-md:hidden">
           <thead className="border-y border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>
               <th className="px-4 py-2.5">Month</th>

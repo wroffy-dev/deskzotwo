@@ -17,7 +17,40 @@ type Asset = Awaited<ReturnType<typeof listAssets>>[number];
 export function AssetTable({ assets, emptyHint }: { assets: Asset[]; emptyHint?: string }) {
   return (
     <Card className="overflow-hidden p-0">
-      <div className="overflow-x-auto">
+      {/* Below xl (owner, 29 Nov 2026), a card an asset: tag and type, status, name, whose, who has it, and cover when it runs short. */}
+      <ul className="divide-y divide-line xl:hidden">
+        {assets.map((a) => {
+          const cover = coverState(a);
+          const short = cover.key === "EXPIRED" || (cover.daysLeft !== null && cover.daysLeft >= 0 && cover.daysLeft <= 30);
+          return (
+            <li key={a.id}>
+              <Link href={`/assets/${a.id}`} className="block px-4 py-3">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
+                    <span className="font-mono text-brand">{a.assetTag}</span>
+                    {a.kind === "SOFTWARE_LICENCE" ? <Package className="h-3.5 w-3.5 shrink-0" /> : <Laptop className="h-3.5 w-3.5 shrink-0" />}
+                    <span className="truncate">{a.typeName ?? assetKindLabels[a.kind]}</span>
+                  </span>
+                  <Badge tone={statusTone[a.status]}>{statusLabels[a.status]}</Badge>
+                </span>
+                <span className="mt-0.5 block truncate text-sm font-medium text-text">{a.name}</span>
+                <span className="mt-0.5 block truncate text-xs text-muted">
+                  {ownershipLabels[a.ownership]}
+                  {a.ownerCompany && ` · ${a.ownerCompany.name}`} · {a.custodian?.name ?? a.holder?.name ?? a.siteCompany?.name ?? "held by nobody"}
+                </span>
+                {short && (
+                  <span className="mt-0.5 block text-xs text-warning">
+                    {cover.label}
+                    {cover.daysLeft !== null && cover.daysLeft >= 0 ? ` · ${cover.daysLeft} days left` : ""}
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+        {assets.length === 0 && <li className="px-4 py-10 text-center text-sm text-subtle">{emptyHint ?? "Nothing here yet."}</li>}
+      </ul>
+      <div className="overflow-x-auto max-xl:hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>

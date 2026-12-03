@@ -153,6 +153,7 @@ model Tenant {
 
   domains          TenantDomain[]
   deviceRoutes     BiometricDeviceRoute[]
+  whatsappRoutes   WhatsAppNumberRoute[]
   auditLog         PlatformAuditLog[]
   provisioningJobs ProvisioningJob[]
   handoffTickets   PlatformHandoffTicket[]
@@ -248,6 +249,20 @@ model BiometricDeviceRoute {
 
   @@index([tenantId])
   @@map("biometric_device_routes")
+}
+
+/// Which workspace a WhatsApp number belongs to, by Meta's phone number ID — for the numbers connected through Deskzo's
+/// own Meta app (a WhatsApp Business app number, Meta's "coexistence"), whose calls all come to one address.
+model WhatsAppNumberRoute {
+  phoneNumberId String    @id
+  wabaId        String
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+  lastSeenAt    DateTime?
+
+  @@index([tenantId])
+  @@map("whatsapp_number_routes")
 }
 
 enum PlatformActorKind {

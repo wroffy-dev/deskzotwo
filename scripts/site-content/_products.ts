@@ -38,6 +38,7 @@ export const MODULES: Record<string, ModuleInfo> = {
   feedback: { label: "Customer feedback", icon: "check", blurb: "A one-time link asks the customer to rate the person who helped and the product, on a scale of one to five.", page: "/product/helpdesk" },
   orders: { label: "Orders", icon: "file-text", blurb: "Sales punches the order, accounts approves the payment terms and purchasing sources it, with the margin on every order.", page: "/product/subscriptions-renewals" },
   renewals: { label: "Renewals", icon: "calendar", blurb: "Every subscription's expiry, what is due in the next 30 days, 60 days or 90 days, and a stage for each renewal.", page: "/product/subscriptions-renewals" },
+  inbox: { label: "Customer inbox", icon: "bot", blurb: "WhatsApp and website chat in one team inbox, with a bot that answers from your own words and hands over to a person.", page: null },
   marketing: { label: "Marketing automation", icon: "megaphone", blurb: "Campaigns and triggered journeys built from your records, with every send checked against consent first.", page: "/product/marketing" },
   forms: { label: "Forms & events", icon: "calendar", blurb: "Enquiry forms, assessments and events with RSVPs, seat limits and an attendance register.", page: "/product/marketing" },
   booking: { label: "Booking pages", icon: "calendar", blurb: "Pages where customers pick a time your team is free; the meeting goes into the host's calendar with the invitation, and a deal is opened.", page: null },

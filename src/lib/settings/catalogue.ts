@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Gauge,
   Wallet,
   DatabaseZap,
   CopyMinus,
@@ -497,6 +498,15 @@ export const SETTINGS: SettingsSection[] = [
             permission: "settings.manage",
           },
           {
+            // Owner, 28 Nov 2026: the DPDP toolkit — the privacy notice to the people in the CRM, and their consents (src/lib/privacy).
+            key: "privacy",
+            label: "Privacy (DPDP)",
+            description: "Your privacy notice to the people in your CRM, who answers their concerns, sending it to existing contacts, and the consent register.",
+            href: "/settings/privacy",
+            icon: ScrollText,
+            permission: "settings.manage",
+          },
+          {
             // Owner, 11 Nov 2026: the ready-written emails and WhatsApp messages people send by hand (src/lib/quick-messages).
             key: "message-templates",
             label: "Message templates",
@@ -563,6 +573,15 @@ export const SETTINGS: SettingsSection[] = [
             module: "inbox",
           },
           {
+            // Owner, 28 Nov 2026: documents, pay-now links and reminders on WhatsApp, each switched on here (src/lib/whatsapp-uses).
+            key: "whatsapp-messages",
+            label: "WhatsApp messages",
+            description: "Quotes, proformas and invoices sent on WhatsApp from their page, the pay-now link, and renewal, payment and appointment reminders — each off until you switch it on.",
+            href: "/settings/whatsapp-messages",
+            icon: MessageSquareMore,
+            permission: "settings.manage",
+          },
+          {
             // Owner, 26 Oct 2026: what happens to a subscription nobody renewed (src/lib/renewal-lapse.ts).
             key: "renewals",
             label: "Renewals",
@@ -617,6 +636,16 @@ export const SETTINGS: SettingsSection[] = [
             permission: "pipeline.manage",
             // Lead stages and pipelines, and an order's own steps — each half where its module is.
             module: ["leads", "orders"],
+          },
+          {
+            // Owner, 28 Nov 2026: what counts in a lead's score, what it learned from won and lost leads, and whether it works (src/lib/leads/score.ts).
+            key: "lead-scoring",
+            label: "Lead scoring",
+            description: "What counts in each lead's score, what your own won and lost leads have taught it, and how often hot leads are really won.",
+            href: "/settings/lead-scoring",
+            icon: Gauge,
+            permission: "settings.manage",
+            module: "leads",
           },
           {
             key: "lead-assignment",

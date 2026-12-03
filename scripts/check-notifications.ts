@@ -29,6 +29,8 @@ import {
   wants,
 } from "../src/lib/notifications/catalogue";
 import { notifyUser } from "../src/lib/notify";
+import { desktopChoicesOf, desktopPopsFor, saveDesktopChoices } from "../src/lib/notifications/desktop";
+import { DEFAULT_DESKTOP_CHOICES, desktopGroupOf, parseDesktopChoices, withinOfficeHours } from "../src/lib/notifications/desktop-rules";
 
 /** The action layer resolves a session; only "who is asking" is substituted. */
 const internals = Module as unknown as { _load(r: string, parent: unknown, m: boolean): unknown };
@@ -286,8 +288,35 @@ async function main() {
       await notifyUser({ userId: user.id, type: "TASK_ASSIGNED", title: "After reset" });
       ok("  and a previously muted type arrives again", (await count("TASK_ASSIGNED")) >= 1);
     }
+
+    section("Desktop notifications (owner, 2 Dec 2026)");
+    {
+      ok("every bell group but the morning summary has a desktop group", NOTIFICATION_CATALOGUE.every((d) => d.type === "NOTIFICATION_DIGEST" || desktopGroupOf(d.type) !== null));
+      ok("  a chat mention is chat's", desktopGroupOf("CHAT_MENTION") === "chat");
+      ok("garbage choices are refused", parseDesktopChoices({ off: "people", sound: true, officeHoursOnly: false }) === null);
+      ok("  an unknown group is dropped", JSON.stringify(parseDesktopChoices({ off: ["people", "nope", "people"], sound: false, officeHoursOnly: true })?.off) === JSON.stringify(["people"]));
+      ok("office hours: inside", withinOfficeHours(10 * 60, { startMinute: 9 * 60, endMinute: 18 * 60 }));
+      ok("  outside", !withinOfficeHours(20 * 60, { startMinute: 9 * 60, endMinute: 18 * 60 }));
+      ok("  a night shift that runs past midnight", withinOfficeHours(60, { startMinute: 22 * 60, endMinute: 6 * 60 }));
+      ok("  no hours set means any time", withinOfficeHours(3 * 60, null));
+
+      ok("nobody has chosen yet: everything on, with a sound", JSON.stringify(await desktopChoicesOf(user.id)) === JSON.stringify(DEFAULT_DESKTOP_CHOICES));
+      await saveDesktopChoices(user.id, { off: ["people"], sound: false, officeHoursOnly: false });
+      const since = new Date(Date.now() - 1000);
+      await notifyUser({ userId: user.id, type: "TASK_ASSIGNED", title: "Desktop: a task for you" });
+      await notifyUser({ userId: user.id, type: "LEAVE_REQUESTED", title: "Desktop: a leave request" });
+      await notifyUser({ userId: user.id, type: "CHAT_MENTION", title: "Desktop: a chat mention" });
+      const { pops, sound } = await desktopPopsFor(user.id, since);
+      const titles = pops.map((p) => p.title);
+      ok("a task pops up", titles.includes("Desktop: a task for you"), titles.join(" | "));
+      ok("  a group turned off doesn't", !titles.includes("Desktop: a leave request"));
+      ok("  a chat mention doesn't — chat's own line shows it", !titles.includes("Desktop: a chat mention"));
+      ok("  and the sound follows the choice", sound === false);
+      ok("only what came after the last ask", (await desktopPopsFor(user.id, new Date())).pops.length === 0);
+    }
   } finally {
     await db.notificationPreference.deleteMany({ where: { userId: user.id } });
+    await db.desktopAlertChoice.deleteMany({ where: { userId: user.id } });
     await db.notification.deleteMany({ where: { userId: user.id } });
     await db.user.delete({ where: { id: user.id } });
     actor = null;

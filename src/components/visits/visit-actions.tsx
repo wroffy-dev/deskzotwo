@@ -53,7 +53,58 @@ export function VisitActions({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      {/* On a phone (owner, 29 Nov 2026): the next step and + Expense fixed above the tab bar, the rest under ⋯. */}
+      <div
+        className="fixed inset-x-0 z-30 flex items-center gap-2 border-t border-line bg-surface px-4 py-2 md:hidden"
+        style={{ bottom: "calc(3.5rem + env(safe-area-inset-bottom))" }}
+      >
+        {status === "PLANNED" && (
+          <Button className="flex-1" onClick={() => run(() => checkInVisit(id))} disabled={pending}>
+            Check in
+          </Button>
+        )}
+        {status === "CHECKED_IN" && (
+          <Button className="flex-1" onClick={() => setWriteUpOpen(true)} disabled={pending}>
+            {slot(w, "Complete visit", "visit", "Complete {one:lower}")}
+          </Button>
+        )}
+        <Button variant="secondary" className={open ? undefined : "flex-1"} onClick={() => router.push(`/expenses/new?visitId=${id}`)} disabled={pending}>
+          + Expense
+        </Button>
+        {open && (
+          <details className="relative">
+            <summary aria-label="More" className="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-muted [&::-webkit-details-marker]:hidden">
+              ⋯
+            </summary>
+            <div className="absolute bottom-full right-0 z-20 mb-1 flex w-52 flex-col items-stretch gap-1 rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+              {status === "PLANNED" && (
+                <Button variant="ghost" onClick={() => setWriteUpOpen(true)} disabled={pending}>
+                  {slot(w, "Complete visit", "visit", "Complete {one:lower}")}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => router.push(`/visits/${id}/edit`)} disabled={pending}>
+                Edit
+              </Button>
+              <Button variant="ghost" onClick={() => setCancelOpen(true)} disabled={pending}>
+                Cancel / no show
+              </Button>
+              {status === "PLANNED" && (
+                <Button
+                  variant="ghost"
+                  className="text-danger hover:bg-danger-bg hover:text-danger"
+                  disabled={pending}
+                  onClick={async () => {
+                    if (await confirmAction(slot(w, "Delete this planned visit?", "visit", "Delete this planned {one:lower}?"))) run(() => deleteVisit(id), () => router.push("/visits"));
+                  }}
+                >
+                  Delete
+                </Button>
+              )}
+            </div>
+          </details>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 max-md:hidden">
         {status === "PLANNED" && (
           <Button onClick={() => run(() => checkInVisit(id))} disabled={pending}>
             Check in

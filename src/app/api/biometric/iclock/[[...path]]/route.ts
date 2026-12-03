@@ -12,6 +12,7 @@ import { moduleAvailableForTenant } from "@/lib/modules-access";
 import { lockoutState, recordFailure } from "@/lib/security/lockout";
 import { readTextWithin } from "@/lib/http/body";
 import { deviceKeyAccepted, deviceKeyHashOf } from "@/lib/hr/device-key";
+import { clearRefusal, noteRefusal } from "@/lib/hr/device-refusals";
 import type { Tenant } from "@/lib/tenancy/state";
 
 /**
@@ -78,6 +79,16 @@ const shown = (serial: string | null) => (serial ? serial.replace(/[^A-Za-z0-9_-
 const guessKey = (request: Request) => `iclock-miss|${clientIpFrom(request.headers) ?? "unknown"}`;
 const NOT_REGISTERED = () => text("Device not registered", 401);
 
+/** A refusal noted for a terminal is cleared once it gets through — asked at most every ten minutes a terminal. */
+const cleared = new Map<string, number>();
+async function clearAfterGoodCall(deviceId: string) {
+  const now = Date.now();
+  if (now - (cleared.get(deviceId) ?? 0) < 10 * 60_000) return;
+  cleared.set(deviceId, now);
+  if (cleared.size > 5_000) cleared.clear();
+  await clearRefusal(deviceId);
+}
+
 /** Punches stamped further ahead than this are a wrong clock or a forgery, and are left out (SEC-06). */
 const FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
 
@@ -110,12 +121,23 @@ function addressAllowed(allowedIps: string[], request: Request): { ok: true } | 
   return listed ? { ok: true } : { ok: false, caller };
 }
 
-/** Resolves and stamps the calling terminal, or explains why it is not welcome. */
+/**
+ * Resolves and stamps the calling terminal, or explains why it is not welcome.
+ *
+ * The lockout on guessing (`guessKey`) is asked only of a caller that hasn't proved itself (owner, 30 Nov 2026: Wroffy's
+ * four terminals went silent together on 27 Nov). It is counted by address, and an address can be shared — a Cloudflare
+ * edge, when the server isn't told to read through it, or "unknown" with no proxy set up at all — so a stranger's wrong
+ * serials locked every terminal behind it out, registered or not. A terminal that called at its own secret address, or
+ * from inside its own address list, has proved more than any guess could, and gets through; one that proves nothing
+ * (accepted from any address) still meets the lockout, so serials can't be tried past it. Each refusal of a terminal it
+ * knows is noted for Biometric's screen (src/lib/hr/device-refusals.ts) — the reason and the address it came from.
+ */
 async function authenticateDevice(serial: string | null, request: Request, key: string | null) {
   if (!serial) return { error: text("Missing SN", 400) };
-  if (lockoutState([guessKey(request)]).lockedOut) return { error: NOT_REGISTERED() };
+  const lockedOut = lockoutState([guessKey(request)]).lockedOut;
 
   const device = await db.biometricDevice.findUnique({ where: { serialNumber: serial } });
+  if (!device && lockedOut) return { error: NOT_REGISTERED() };
   if (!device) {
     // Logged rather than ignored: the first thing somebody does is plug the terminal in and wonder
     // why nothing arrives, and the answer is almost always "its serial isn't registered yet".
@@ -125,9 +147,12 @@ async function authenticateDevice(serial: string | null, request: Request, key: 
   }
   // A terminal given its own secret address answers only there (SEC-06) — asked before anything else is said about
   // it, so without the key nobody learns the serial is real, or that the terminal is switched off.
-  if (!(await deviceKeyAccepted(await deviceKeyHashOf(device.id), key))) {
+  const keyHash = await deviceKeyHashOf(device.id);
+  if (!(await deviceKeyAccepted(keyHash, key))) {
+    if (lockedOut) return { error: NOT_REGISTERED() };
     console.warn(`[biometric] refused terminal serial=${shown(serial)}: ${key ? "the wrong" : "no"} key in its address`);
     recordFailure([guessKey(request)]);
+    await noteRefusal(device.id, key ? "KEY_WRONG" : "KEY_MISSING", clientIpFrom(request.headers));
     return { error: NOT_REGISTERED() };
   }
   // Removed from Biometric (owner, 2 Nov 2026): refused as one switched off is, its punches kept.
@@ -139,7 +164,14 @@ async function authenticateDevice(serial: string | null, request: Request, key: 
   if (!from.ok) {
     console.warn(`[biometric] refused terminal serial=${shown(serial)} from ${from.caller ?? "an unknown address"}: not in its address list`);
     // The same answer an unknown serial gets (SEC-06): from outside its list, nobody learns the serial is real.
-    recordFailure([guessKey(request)]);
+    if (!lockedOut) recordFailure([guessKey(request)]);
+    await noteRefusal(device.id, from.caller ? "ADDRESS" : "NO_ADDRESS", from.caller);
+    return { error: NOT_REGISTERED() };
+  }
+  // Proved by its secret address or its address list: past the lockout. Otherwise the lockout holds, as for a guess.
+  const proved = !!keyHash || device.allowedIps.length > 0;
+  if (lockedOut && !proved) {
+    await noteRefusal(device.id, "LOCKED_OUT", clientIpFrom(request.headers));
     return { error: NOT_REGISTERED() };
   }
   return { device };
@@ -205,6 +237,7 @@ async function handleGet(request: Request, context: Context) {
   if (result.error) return result.error;
   const device = result.device;
 
+  await clearAfterGoodCall(device.id);
   await db.biometricDevice.update({
     where: { id: device.id },
     data: {
@@ -253,9 +286,11 @@ async function handlePost(request: Request, context: Context) {
   // A terminal on its own secret address has already proved itself (SEC-06): the key is what the serial couldn't be.
   if (device.allowedIps.length === 0 && !device.acceptAnyAddress && !(await deviceKeyHashOf(device.id))) {
     console.warn(`[biometric] refused an upload from ${shown(serial)}: it has no address list, and accepting it from any address is off`);
+    await noteRefusal(device.id, "UPLOAD_NOT_ALLOWED", clientIpFrom(request.headers));
     return text("Uploads from this terminal need a secret address, an address list, or accepting it from any address turned on, in Biometric", 403);
   }
 
+  await clearAfterGoodCall(device.id);
   // Read with a ceiling the sender can't talk its way past (SEC-27): a chunked body declares no length.
   const body = await readTextWithin(request, MAX_BODY_BYTES);
   if (body === null) {

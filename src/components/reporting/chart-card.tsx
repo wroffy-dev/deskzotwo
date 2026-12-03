@@ -72,6 +72,8 @@ export function ChartCard({
         dropHint === "into" && "border-brand ring-2 ring-brand/40",
         dragging && "opacity-40",
         score ? "p-4" : "p-4 sm:p-5",
+        // On a phone (owner, 29 Nov 2026), headline figures two to a row.
+        score && "max-md:col-span-6 max-md:p-3",
       )}
     >
       {(dropHint === "before" || dropHint === "after") && (

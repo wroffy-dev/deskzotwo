@@ -29,6 +29,7 @@ const analytics = product("analytics");
 const vault = product("vault");
 const cards = product("cards");
 const signatures = product("signatures");
+const inbox = product("inbox");
 
 /** "Deskzo CRM: leads, pipeline, calls…" — the name, then the tagline as the rest of the sentence. */
 function headline(p: Product): string {
@@ -629,6 +630,61 @@ const pipelinePage = productLinePage({
   cta: { heading: `Start your pipeline in ${pipeline.name}`, body: `Import your companies and contacts from a spreadsheet and set up your first pipeline. ${trial}` },
 });
 
+// ─── Deskzo Inbox ────────────────────────────────────────────────────────────────────────────────
+// WhatsApp and website chat sold on their own (owner, 27 Nov 2026 — docs/notes/deskzo-inbox-product-plan.md).
+
+const inboxPage = productLinePage({
+  slug: inbox.path.slice(1),
+  name: inbox.name,
+  seo: {
+    title: `${inbox.name}: WhatsApp and website chat for your team`,
+    description: `${inbox.name} puts WhatsApp and website chat in one team inbox, with a bot, approved WhatsApp templates, broadcasts, and the customer's record beside every chat.`,
+    keywords: [inbox.name, "WhatsApp Business API inbox", "WhatsApp team inbox", "website chat"],
+  },
+  eyebrow: PRODUCT_GROUP_TITLES.sell,
+  h1: headline(inbox),
+  lead: "Every WhatsApp message and website chat in one inbox the whole team answers, with a bot that replies from your own words and hands over to a person. Templates go to Meta for approval from here, and you pay Meta's own price for messages, with nothing added on top.",
+  heroPreview: "tickets",
+  answer: {
+    question: `What is ${inbox.name}?`,
+    answer: `${inbox.name} is the {siteName} product for answering customers on WhatsApp and on your website. Conversations from your WhatsApp numbers and your website's chat bubble arrive in one list, go to whoever's turn it is, and are linked to the company and contact they come from.`,
+    more: [
+      "Keep using the WhatsApp Business app on your phone with the same number, or connect numbers your reps use for themselves. Write a template, send it to Meta for approval, and use it to start a chat, follow up after 24 hours or send a broadcast whose delivered and read counts come back to the campaign.",
+    ],
+  },
+  contents: { heading: `What's in ${inbox.name}`, intro: contentsIntro(inbox), items: moduleCards(inbox) },
+  how: [
+    {
+      heading: "How a chat becomes a customer",
+      intro: "From the first message to a deal, without copying anything across.",
+      steps: [
+        "A customer writes on WhatsApp or in the chat bubble on your website, and the bot answers what it can from your set answers.",
+        "When they need a person, the chat goes to whoever's turn it is in office hours, or the bot says when the team is back.",
+        "The chat is linked to the company and contact on file, or a lead is made for somebody new.",
+        "After 24 hours, an approved template picks the conversation up again, and a campaign reaches everybody who said yes.",
+      ],
+    },
+  ],
+  worksWith: {
+    heading: `What ${inbox.name} works with`,
+    intro: "Other products that read the same companies and contacts, in the same workspace.",
+    links: [
+      pair(pipeline, "Deals on a board for the people your chats bring in, with follow-ups and booking pages."),
+      pair(crm, "The full sales CRM: leads, calls, field visits, targets and incentives."),
+      pair(desk, "Helpdesk tickets with SLAs, for a chat that needs more than a reply."),
+    ],
+  },
+  faqHeading: `Questions about ${inbox.name}`,
+  faq: [
+    ["Can we keep the WhatsApp Business app on our phone?", "Yes. A number connected from the WhatsApp Business app keeps working on the phone, and what you send from the phone appears in the inbox as the team's reply."],
+    ["Do you add anything to Meta's message charges?", "No. Your WhatsApp Business account pays Meta directly, at Meta's own rates, with a payment method you add in WhatsApp Manager."],
+    ["Why do we need templates?", "WhatsApp lets a business start a chat, or write after 24 hours, only with a template Meta has approved. You write them here and send them to Meta; most are approved within minutes to a day."],
+    [`What happens when we outgrow ${inbox.name}?`, `Move up to ${pipeline.name}, ${crm.name} or ${one.name} in the same workspace, and every chat, company and contact stays where it is.`],
+  ],
+  related: ["/product/marketing", "/product/helpdesk", "/pricing"],
+  cta: { heading: `Answer your customers in ${inbox.name}`, body: `Connect your WhatsApp number and add the chat bubble to your website. ${trial}` },
+});
+
 // ─── Deskzo Analytics ────────────────────────────────────────────────────────────────────────────
 
 const analyticsPage = productLinePage({
@@ -909,7 +965,7 @@ const signaturesPage = productLinePage({
   cta: { heading: `Put ${signatures.name} on every email`, body: `Design the company's signature and connect your mail suite. ${trial}` },
 });
 
-export const PRODUCT_LINE_PAGES: SeedPage[] = [onePage, crmPage, booksPage, peoplePage, deskPage, inventoryPage, subscriptionsPage, projectsPage, campaignsPage, pipelinePage, analyticsPage, vaultPage, cardsPage, signaturesPage];
+export const PRODUCT_LINE_PAGES: SeedPage[] = [onePage, crmPage, booksPage, peoplePage, deskPage, inventoryPage, subscriptionsPage, projectsPage, campaignsPage, pipelinePage, inboxPage, analyticsPage, vaultPage, cardsPage, signaturesPage];
 
 // Every product in products.ts has its page here, at its own path: a product added there and not here fails the seed.
 const missing = PRODUCTS.filter((p) => !PRODUCT_LINE_PAGES.some((page) => `/${page.slug}` === p.path));

@@ -8,6 +8,8 @@ import { db } from "@/lib/db";
 import { requireModuleUser } from "@/lib/modules-access";
 import { can } from "@/lib/authz/resolve";
 import { recordAudit } from "@/lib/audit";
+import { saveShowStagePath } from "@/lib/leads/stage-path";
+import { notMigratedYet } from "@/lib/not-migrated";
 import { definitionsFor } from "@/lib/custom-fields/server";
 import { inPipelineWhere, inStageWhere, leadStages, type Pipeline } from "@/lib/pipeline/server";
 import {
@@ -735,5 +737,23 @@ export async function deleteOrderStep(id: string): Promise<ActionResult<null>> {
   await db.orderStep.delete({ where: { id } });
   await recordAudit({ userId: user.id, action: "DELETE", entityType: "OrderStep", entityId: id, entityLabel: `Order step ${step.label}` });
   refreshOrders();
+  return { ok: true, data: null };
+}
+
+/** The stage path under a lead's title, on or off for the whole workspace (owner, 28 Nov 2026 — src/lib/leads/stage-path.ts). */
+export async function saveLeadStagePath(input: unknown): Promise<ActionResult<null>> {
+  const user = await manager();
+  if (!user) return { ok: false, error: NOT_ALLOWED };
+  const parsed = z.object({ showPath: z.boolean() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Check the switch." };
+  try {
+    await saveShowStagePath(user.id, parsed.data.showPath);
+  } catch (err) {
+    if (notMigratedYet(err)) return { ok: false, error: NOT_READY };
+    throw err;
+  }
+  await recordAudit({ userId: user.id, action: "UPDATE", entityType: "LeadStagePath", entityId: "global", entityLabel: `Stage path on leads — ${parsed.data.showPath ? "shown" : "hidden"}` });
+  revalidatePath("/settings/pipeline");
+  revalidatePath("/leads", "layout");
   return { ok: true, data: null };
 }

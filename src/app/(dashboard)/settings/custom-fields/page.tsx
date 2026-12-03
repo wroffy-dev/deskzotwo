@@ -15,6 +15,7 @@ export default async function Page() {
       description="Add the fields your business needs to companies, contacts, leads, orders and products — a batch number, a tower and floor, a licence expiry. They appear on the forms, on each record and as list columns; a required field must be filled in before a record is saved, and a restricted one is seen only by people allowed to see restricted fields. Retiring a field hides it but keeps every value."
     >
       <CustomFieldsManager
+        brands={data?.brands ?? []}
         entities={(data?.entities ?? []).map((e) => ({
           entity: e.entity,
           label: e.label,
@@ -31,6 +32,7 @@ export default async function Page() {
             restricted: f.restricted,
             showInList: f.showInList,
             showInPortal: f.showInPortal,
+            brandIds: f.brandIds ?? [],
             archived: f.archived,
             inUse: f.inUse,
           })),

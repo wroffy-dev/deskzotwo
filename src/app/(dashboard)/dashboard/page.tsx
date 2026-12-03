@@ -131,6 +131,9 @@ async function UpdatesTab({ canManage }: { canManage: boolean }) {
  * widgets that stand in for them (src/lib/dashboard/charts.ts asWidgets). Every figure is read here,
  * through the rule its own list follows (src/lib/dashboard/data.ts).
  */
+/** How many widgets come with the page; the board loads the rest (src/components/dashboard/dashboard-board.tsx). */
+const FIRST_WIDGETS = 6;
+
 async function BoardTab({ userId, range }: { userId: string; range: RangeKey }) {
   const ctx = await dashboardContext(userId);
   const [layout, presets, catalog, clock] = await Promise.all([getDashboardLayout(), getDashboardPresetOptions(), chartCatalog(ctx), workspaceClock()]);
@@ -138,9 +141,19 @@ async function BoardTab({ userId, range }: { userId: string; range: RangeKey }) 
   const specs = layout.entries.map(decodeChart).filter((s): s is ChartSpec => s !== null && catalog.sources.includes(s.source));
   const entries = [LAYOUT_MARKER, ...specs.map(encodeChart)];
 
+  // The first widgets come with the page, three at a time; the rest the board asks for once it shows (owner, 29 Nov 2026 —
+  // "dashboard is slow"): a workspace has two database connections, and two dozen widgets asking at once queued past
+  // the ten seconds a query waits for one, failing the whole page.
+  const first = specs.slice(0, FIRST_WIDGETS);
   const [kpis, chartResults] = await Promise.all([
     kpiCards(ctx, range),
-    Promise.all(specs.map(async (spec) => [resultKey(spec, range), await widgetData(ctx, spec, range)] as const)),
+    (async () => {
+      const out: (readonly [string, Awaited<ReturnType<typeof widgetData>>])[] = [];
+      for (let i = 0; i < first.length; i += 3) {
+        out.push(...(await Promise.all(first.slice(i, i + 3).map(async (spec) => [resultKey(spec, range), await widgetData(ctx, spec, range)] as const))));
+      }
+      return out;
+    })(),
   ]);
 
   return (

@@ -47,6 +47,15 @@ export const dynamic = "force-dynamic";
  */
 const appViewScript = `(function(){try{var u=navigator.userAgent;if(u.indexOf("; wv)")>-1||(/iPhone|iPad|iPod/.test(u)&&u.indexOf("AppleWebKit")>-1&&u.indexOf("Safari")<0))document.documentElement.setAttribute("data-app-view","");}catch(e){}})();`;
 
+/**
+ * No zooming in the installed app (owner, 2 Dec 2026): a home-screen app (display-mode standalone, or an iPhone's
+ * navigator.standalone) and the Deskzo phone app's web view feel like an app, not a page that wobbles when a thumb
+ * double-taps or pinches. The viewport gets maximum-scale=1 (Android keeps to it), and an iPhone, which ignores that,
+ * has its pinch gesture stopped. In a browser the website still zooms; html[data-no-zoom] also stops double-tap zoom
+ * (src/app/globals.css). Typing boxes are 16px on phones so an iPhone doesn't zoom into them either.
+ */
+const noZoomScript = `(function(){try{var n=navigator,u=n.userAgent;var app=window.matchMedia("(display-mode: standalone)").matches||n.standalone===true||u.indexOf("; wv)")>-1||(/iPhone|iPad|iPod/.test(u)&&u.indexOf("AppleWebKit")>-1&&u.indexOf("Safari")<0);if(!app)return;document.documentElement.setAttribute("data-no-zoom","");var fix=function(){var m=document.querySelector('meta[name="viewport"]');if(m&&m.content.indexOf("maximum-scale")<0)m.content+=", maximum-scale=1, user-scalable=no";};fix();document.addEventListener("DOMContentLoaded",fix);var stop=function(e){e.preventDefault();};document.addEventListener("gesturestart",stop,{passive:false});document.addEventListener("touchmove",function(e){if(e.scale!==undefined&&e.scale!==1)e.preventDefault();},{passive:false});}catch(e){}})();`;
+
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // The workspace's clock on its own addresses — sign-in, public, print and TV pages included — and India's
   // elsewhere; the console, partner and CMS layouts hand down the console's instead (src/lib/time).
@@ -63,6 +72,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <style dangerouslySetInnerHTML={{ __html: brandingCss(branding) }} />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: appViewScript }} />
+        <script dangerouslySetInnerHTML={{ __html: noZoomScript }} />
       </head>
       <body className="flex min-h-full flex-col bg-bg text-text">
         {/* Its country pack, for amounts and forms in the browser (src/lib/country-pack.ts); India's elsewhere. */}

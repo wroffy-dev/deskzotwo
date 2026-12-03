@@ -23,9 +23,11 @@ function ok(label: string, pass: boolean, detail = "") {
 }
 
 const root = join(__dirname, "..");
+// Line endings as the repository keeps them: a Windows checkout has CRLF, which the patterns below never meant to
+// test (owner, 2 Dec 2026: seven checks failed on Windows alone).
 const read = (file: string) => {
   try {
-    return readFileSync(join(root, file), "utf8");
+    return readFileSync(join(root, file), "utf8").replace(/\r\n/g, "\n");
   } catch {
     return "";
   }
@@ -58,9 +60,14 @@ const auth = read("src/lib/auth.ts");
 const signOutEvent = auth.slice(auth.indexOf("signOut: async (message"), auth.indexOf("signOut: async (message") + 1200);
 ok("signing out calls endSignIn with the token's sid", /if \(token\?\.sid\) await endSignIn\(token\.sid\);/.test(signOutEvent));
 
-ok("a session lasts a day unused, set explicitly", /SESSION_MAX_AGE_SECONDS = 24 \* 60 \* 60/.test(read("src/lib/session-lifetime.ts")) && /maxAge: SESSION_MAX_AGE_SECONDS/.test(read("src/lib/auth-session.ts")));
+ok("a session lasts 96 hours unused, set explicitly (owner, 2 Dec 2026)", /SESSION_MAX_AGE_SECONDS = 96 \* 60 \* 60/.test(read("src/lib/session-lifetime.ts")) && /maxAge: SESSION_MAX_AGE_SECONDS/.test(read("src/lib/auth-session.ts")));
 ok("the retention purge keeps an open sign-in a session could still be using", /lastSeenAt: \{ lt: idleBefore \}/.test(read("src/lib/security/retention.ts")) && /SESSION_MAX_AGE_SECONDS/.test(read("src/lib/security/retention.ts")));
-ok("a restore ends every sign-in the backup brought back", /db\.signIn\.updateMany\(\{ where: \{ endedAt: null \}, data: \{ endedAt: new Date\(\) \} \}\)/.test(read("scripts/restore-worker.ts")));
+// Since Backup & Restore (#84) the step lives in src/lib/backup/restore-steps.ts, as one UPDATE, and the worker calls it.
+ok(
+  "a restore ends every sign-in the backup brought back",
+  /await endEverySignIn\(db\)/.test(read("scripts/restore-worker.ts")) &&
+    /UPDATE "sign_ins" SET "endedAt" = now\(\) WHERE "endedAt" IS NULL/.test(read("src/lib/backup/restore-steps.ts")),
+);
 
 console.log(failures === 0 ? "\nAll session-revocation checks passed.\n" : `\n${failures} check(s) failed.\n`);
 process.exit(failures === 0 ? 0 : 1);

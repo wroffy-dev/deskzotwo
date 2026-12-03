@@ -6,6 +6,9 @@ import { companiesByDomain, emailDomain } from "@/lib/support-mail/domain-match"
 import { isFreeMailbox } from "@/lib/email-verification";
 import { addressOf, isMailReader, websiteDomain, type MailReader } from "@/lib/mail-reading/agents";
 import { grantsRead, readMailbox, type ReadMail } from "@/lib/mail-reading/providers";
+import { readContactFrom, skipList } from "@/lib/email-contacts/server";
+import { readDeliveryNotice } from "@/lib/email-followups/notices";
+import { followUpConfig } from "@/lib/email-followups/settings";
 
 /**
  * Reading people's connected mailboxes for the AI teammates (owner, 23 Nov 2026: "lets give agent access to read mails !
@@ -202,12 +205,21 @@ export async function readOne(userId: string, since: Date): Promise<{ ok: true; 
   if (!page.ok) return { ok: false, error: page.error };
   const mailbox = access.connection.mailbox.toLowerCase();
   const ours = await ourDomains(mailbox);
+  // "Contacts from email" reads every email received here, a stranger's too — for the signature alone (src/lib/email-contacts).
+  const readsContacts = (await db.mailReadGrant.count({ where: { userId, agent: "contacts" } })) > 0;
+  const skips = readsContacts ? await skipList() : [];
+  // Bounces and "has left" auto-replies (src/lib/email-followups/notices.ts) — from mail servers and people's auto-replies,
+  // so read here, before the check for a known party that would pass them by.
+  const readsNotices = (await db.mailReadGrant.count({ where: { userId, agent: "followups" } })) > 0 && (await followUpConfig()).bouncesOn;
   let kept = 0;
   let skipped = 0;
   let last = since;
   for (const m of page.mails) {
     if (m.sentAt > last) last = m.sentAt;
     if (!m.providerId || Number.isNaN(m.sentAt.getTime())) continue;
+    // A signature that can't be read never stops the mailbox being read.
+    if (readsContacts && m.fromEmail !== mailbox) await readContactFrom(m, { userId, mailbox, ours, skips }).catch(() => "none");
+    if (readsNotices && m.fromEmail !== mailbox) await readDeliveryNotice(m, { userId, mailbox, ours });
     const party = await partyOf(m, mailbox, ours);
     if (!party) {
       skipped += 1;

@@ -194,6 +194,12 @@ export async function templateColumnsFor(area: string, actorUserId: string): Pro
   return [...importer.templateColumns, ...(custom?.headers ?? [])];
 }
 
+/** The area's example row, if it has one (`Importer.templateExample`), as cells under `columns`. */
+export function templateExampleFor(area: string, columns: string[]): string[] | null {
+  const example = getImporter(area)?.templateExample;
+  return example ? columns.map((c) => example[c] ?? "") : null;
+}
+
 /**
  * The actor is required rather than optional, because some rows can only be judged against who is
  * asking. A role a person may not grant is not an unusable row in general — it is unusable *by

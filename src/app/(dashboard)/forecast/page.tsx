@@ -1,6 +1,6 @@
 import { workspacePack } from "@/lib/country-pack";
 import Link, { type LinkProps } from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { isModuleEnabled } from "@/actions/module";
 import { getCommits, getForecast } from "@/actions/forecast";
 import { ModuleDisabledNotice } from "@/components/settings/module-disabled-notice";
@@ -531,9 +531,9 @@ function DealList({
             {deals.slice(0, 50).map((deal) => (
               <li key={deal.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-sm">
                 <div className="min-w-0">
-                  <Link href={leadPath(deal.ref)} className="font-medium text-text hover:underline">
+                  <RecordLink href={leadPath(deal.ref)} className="font-medium text-text hover:underline">
                     {deal.title}
-                  </Link>
+                  </RecordLink>
                   <div className="text-xs text-muted">
                     {deal.company.name} · {STAGE_LABEL[deal.stage as keyof typeof STAGE_LABEL] ?? deal.stage} · closes {clock.date(deal.closeDate)}
                     {deal.owner && ` · ${deal.owner.name}`}

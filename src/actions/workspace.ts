@@ -20,6 +20,7 @@ import type { ActionResult } from "@/actions/company";
 import { clip, clipOrNull, withinSize, TEXT_MAX } from "@/lib/text/bounded";
 import { syncSmartListAudiences } from "@/lib/marketing/smart-list-audience";
 import { listMembersWhere, smartListsReady } from "@/lib/smart-lists/membership";
+import { followOf, followRefusal, saveFollow } from "@/lib/smart-lists/follow";
 import { copyRowList, ownRowsReady } from "@/lib/smart-lists/own-rows";
 import { cleanQuery, effectiveSort } from "@/lib/smart-lists/view-query";
 import { companyPageByColumn, companyQueryWhere } from "@/lib/smart-lists/view-query-server";
@@ -160,7 +161,9 @@ export async function saveWorkbook(input: {
   description?: string;
   filters: WorkbookFilters;
   shared?: boolean;
-}): Promise<ActionResult<{ id: string }>> {
+  /** Live or fixed, and whether its builder is told when companies join (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts). Absent leaves it. */
+  follow?: { fixed: boolean; notifyNew: boolean };
+}): Promise<ActionResult<{ id: string; note?: string }>> {
   const user = await requireModuleAccess("workspace");
 
   // Typed text is capped before it is stored (owner, 15 Nov 2026 — input bounds).
@@ -178,6 +181,12 @@ export async function saveWorkbook(input: {
     }
   }
 
+  // Fixed, or told of new companies: refused before anything is saved, where it can't be kept.
+  if (input.follow && typeof input.follow === "object") {
+    const refusal = await followRefusal(user.id, { fixed: input.follow.fixed === true, notifyNew: input.follow.notifyNew === true }, (input.filters ?? {}) as WorkbookFilters);
+    if (refusal) return { ok: false, error: refusal };
+  }
+
   const data = {
     name,
     description: clipOrNull(input.description, TEXT_MAX.paragraph),
@@ -192,6 +201,13 @@ export async function saveWorkbook(input: {
     : await db.workbook.create({ data: { ...data, ownerUserId: user.id }, select: { id: true } });
   // Marketing audiences that follow this list take its filters again (owner, 16 Nov 2026).
   if (input.id) await syncSmartListAudiences(saved.id, data.filters);
+  // Live or fixed (owner, 30 Nov 2026): a fixed list pins what matches now, for the one saving it.
+  let note: string | undefined;
+  if (input.follow && typeof input.follow === "object") {
+    const followed = await saveFollow(saved.id, { fixed: input.follow.fixed === true, notifyNew: input.follow.notifyNew === true }, user.id, data.filters as WorkbookFilters);
+    if (!followed.ok) note = followed.error;
+    else if (input.follow.fixed === true) note = `Fixed: ${followed.pinned.toLocaleString("en-IN")} ${followed.pinned === 1 ? "company" : "companies"} added to it now.`;
+  }
 
   await recordAudit({
     userId: user.id,
@@ -201,7 +217,7 @@ export async function saveWorkbook(input: {
     entityLabel: name,
   });
   revalidatePath("/smart-lists");
-  return { ok: true, data: saved };
+  return { ok: true, data: { ...saved, note } };
 }
 
 export async function deleteWorkbook(id: string): Promise<ActionResult<null>> {
@@ -294,6 +310,10 @@ export async function getWorkbook(id: string) {
     filters: (workbook.filters ?? {}) as WorkbookFilters,
     canEdit: rights.shape,
     canFill: rights.fill,
+    // Delete on its page (owner, 30 Nov 2026) — deleteWorkbook's rule: its owner, or whoever manages every list.
+    canDelete: workbook.ownerUserId === user.id || (await hasEffectivePermission(user.id, "workspace.manageAny")),
+    // Live or fixed, told of new companies, a calling activity that keeps adding (src/lib/smart-lists/follow.ts).
+    follow: await followOf(workbook.id),
   });
 }
 
@@ -313,19 +333,22 @@ export async function listWorkbooks() {
       dueAt: true,
       lastOpenedAt: true,
       updatedAt: true,
-      owner: { select: { name: true } },
+      // Faces on the Smart Lists page (owner, 29 Nov 2026): who built it and who it's assigned to.
+      owner: { select: { id: true, name: true, photoUpdatedAt: true } },
       _count: { select: { records: true } },
-      assignees: { select: { userId: true, user: { select: { id: true, name: true } } } },
+      assignees: { select: { userId: true, user: { select: { id: true, name: true, photoUpdatedAt: true } } } },
     },
   });
 
   // Only lists this person may see — a list open to chosen people only isn't listed for anybody else (Smart Lists phase 4).
   const rights = await rightsForMany(user.id, rows);
+  const manageAny = await hasEffectivePermission(user.id, "workspace.manageAny");
   return toPlain(
     rows.filter((w) => rights.get(w.id)?.view).map((w) => ({
       ...w,
       filterCount: countActiveFilters((w.filters ?? {}) as WorkbookFilters),
       mine: w.ownerUserId === user.id,
+      canDelete: manageAny || w.ownerUserId === user.id,
       assignedToMe: w.assignees.some((a) => a.userId === user.id),
     })),
   );
@@ -401,6 +424,12 @@ export async function workbookFilterOptions() {
     items,
     // Installed elsewhere's categories (Settings › Lists), as id/name so a saved list's chip reads the name.
     elsewhereCategories: (await elsewhereCategoryOptions()).map((c) => ({ id: c.key, name: c.name })),
+    // Who customers bought things from elsewhere, as written down — the Bought from filter's list (owner, 30 Nov 2026).
+    elsewhereSellers: (
+      await db.installedElsewhere.findMany({ where: { boughtFrom: { not: null } }, distinct: ["boughtFrom"], orderBy: { boughtFrom: "asc" }, select: { boughtFrom: true }, take: 500 })
+    )
+      .map((r) => r.boughtFrom!)
+      .filter(Boolean),
   };
 }
 

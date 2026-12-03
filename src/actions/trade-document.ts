@@ -42,6 +42,7 @@ import { DOCUMENT_PERMISSIONS, type DocAction } from "@/lib/documents/permission
 import { billingProgress } from "@/lib/documents/progress-billing";
 import { acceptQuote, proformaInvoiceRefusal } from "@/lib/orders/from-quote";
 import { applyProformaAdvances } from "@/lib/receivables/proforma-advance";
+import { applyChargePayment, draftProformaCharges } from "@/lib/collect/charges";
 import { syncOrdersWithPurchaseOrder } from "@/lib/orders/vendor-po";
 import { orderPath } from "@/lib/record-links";
 import {
@@ -630,7 +631,12 @@ export async function issueTradeDocument(input: unknown): Promise<ActionResult<{
     } catch (err) {
       console.error("[proforma-advance] applying the proforma's advance failed", err);
     }
+    // Gateway charges paid online with that proforma's links: drafted now as debit notes against this invoice (owner,
+    // 30 Nov 2026 — src/lib/collect/charges.ts). Never stops the issue.
+    await draftProformaCharges(id).catch((err) => console.error("[collect] drafting the proforma's gateway charges failed", err));
   }
+  // A debit note for a pay-now link's gateway charge takes the money already received for it (src/lib/collect/charges.ts).
+  if (existing.docType === "DEBIT_NOTE") await applyChargePayment(id, user.id);
 
   // A proforma issued by somebody else — accounts, usually — is ready for its salesperson to send to the
   // client (owner, 8 Oct 2026): told in the app and by email (src/lib/email.ts).

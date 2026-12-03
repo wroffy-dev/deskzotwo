@@ -86,6 +86,8 @@ function partyExporter(area: string): Exporter {
       PAN: cell("pan", shown.present("pan", c.panNumber)),
       "Payment terms": area === "vendors" ? paymentTermsLabels[c.paymentTerms] : "",
       "Vendor code": c.vendorCode ?? "",
+      // Read back by the import, which adds any the company hasn't and takes none away (owner, 29 Nov 2026).
+      Tags: c.tags.join(", "),
       Contacts: c._count.contacts,
       Orders: c._count.products,
       "Added on": c.createdAt,

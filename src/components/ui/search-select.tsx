@@ -133,7 +133,7 @@ export const SearchSelect = forwardRef<HTMLSelectElement, SearchSelectProps>(fun
   const trimmed = query.trim().toLowerCase();
   const results = trimmed
     ? rows
-        .filter((o) => o.label.toLowerCase().includes(trimmed))
+        .filter((o) => o.label.toLowerCase().includes(trimmed) || !!o.group?.toLowerCase().includes(trimmed))
         .map((o, i) => ({ o, i, r: rank(o.label, trimmed) }))
         .sort((a, b) => a.r - b.r || a.i - b.i)
         .map(({ o }) => o)

@@ -33,6 +33,7 @@ const SOURCE_LABEL: Record<JournalSource, string> = {
   FX_REVALUATION: "Revaluation",
   WRITE_OFF: "Write-off",
   GROUP_TRANSFER: "Group transfer",
+  REFUND: "Refund",
   VOUCHER: "Voucher",
   INVENTORY: "Inventory",
 };
@@ -56,6 +57,7 @@ const SOURCE_TONE: Record<JournalSource, "default" | "green" | "blue" | "red" | 
   FX_REVALUATION: "blue",
   WRITE_OFF: "red",
   GROUP_TRANSFER: "blue",
+  REFUND: "amber",
   VOUCHER: "default",
   INVENTORY: "blue",
 };

@@ -63,6 +63,10 @@ export const INDIA_LAUNCH_PRICES: readonly PriceBookEntry[] = [
   { planKey: "deskzo-campaigns", month: 499, year: 4990, perSeat: true },
   // Deskzo Pipeline (owner, 14 Oct 2026): below Bigin Express (₹400 billed yearly) and well below CRM.
   { planKey: "deskzo-pipeline", month: 299, year: 2990, perSeat: true },
+  // Deskzo Inbox (owner, 27 Nov 2026 — docs/notes/deskzo-inbox-product-plan.md): WATI Growth ₹2,699 for 3 agents, Interakt
+  // ₹2,799, Gallabox ₹2,999 for 3, each also marking up Meta's message charges; here 3 people are ₹1,197 and Meta is paid
+  // directly. A starting point for staff to change in the console.
+  { planKey: "deskzo-inbox", month: 399, year: 3990, perSeat: true },
   // Zoho Analytics ₹960 an organisation for 2 users (about ₹480 each), extra users ₹200.
   { planKey: "deskzo-analytics", month: 249, year: 2490, perSeat: true },
   // Zoho Vault Standard ₹54, Professional ₹248 (sharing); Bitwarden Teams US$4.

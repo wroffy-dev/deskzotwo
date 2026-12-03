@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { listCommissionPartyEarnings } from "@/actions/commission-party";
 import { formatCurrency } from "@/lib/utils";
 import { formatOrderId } from "@/lib/order-id";
@@ -48,9 +47,9 @@ export async function CommissionPartyEarnings({ earnings }: { earnings: Earning[
                   </CompanyLink>
                 </td>
                 <td className="px-3 py-2">
-                  <Link href={orderPath(earning.order.orderSeq)} className="font-mono text-xs text-text hover:underline">
+                  <RecordLink href={orderPath(earning.order.orderSeq)} className="font-mono text-xs text-text hover:underline">
                     {formatOrderId(earning.order.orderSeq)}
-                  </Link>
+                  </RecordLink>
                   <div className="text-xs text-subtle">{earning.order.itemName}</div>
                 </td>
                 <td className="px-3 py-2 text-muted">{earning.payeeAccount?.label ?? "—"}</td>

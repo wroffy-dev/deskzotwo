@@ -157,7 +157,7 @@ function fakeSmtp(): Promise<{ port: number; close: () => void; mails: Wire[] }>
 function pure() {
   section("1. Which kinds can be emailed");
   const catalogued = new Set(NOTIFICATION_CATALOGUE.map((d) => d.type));
-  ok("emailed at first: a proforma on your deal and AI credits, as before — renewals (owner, 11 Nov 2026), a letter or document HR issues you (18 Nov 2026), and Arjun's Monday note (19 Nov 2026), and a Smart List's date reminder (20 Nov 2026), and a help desk's answer (25 Nov 2026)", [...EMAILED_BY_DEFAULT].sort().join() === "AI_CREDITS,COLLECTIONS_WEEKLY,DESK_REQUEST_UPDATE,LETTER_ISSUED,PROFORMA_ISSUED,RENEWAL_EXPIRING,SMART_LIST_REMINDER", [...EMAILED_BY_DEFAULT]);
+  ok("emailed at first: a proforma on your deal and AI credits, as before — renewals (owner, 11 Nov 2026), a letter or document HR issues you (18 Nov 2026), and Arjun's Monday note (19 Nov 2026), and a Smart List's date reminder (20 Nov 2026), and a help desk's answer (25 Nov 2026), and a biometric terminal offline (30 Nov 2026)", [...EMAILED_BY_DEFAULT].sort().join() === "AI_CREDITS,BIOMETRIC_TERMINAL,COLLECTIONS_WEEKLY,DESK_REQUEST_UPDATE,LETTER_ISSUED,PROFORMA_ISSUED,RENEWAL_EXPIRING,SMART_LIST_REMINDER", [...EMAILED_BY_DEFAULT]);
   ok("  and each can be switched", [...EMAILED_BY_DEFAULT].every(canBeEmailed));
 
   // The sweep in src/lib/notify.ts is the only code there that names its kinds; notifyUser is handed them.
@@ -375,7 +375,7 @@ async function main() {
     const off = await as(boss, () => actions.setNotificationEmail({ type: "AI_CREDITS", email: false }));
     ok("  and one of the first two off", off.ok && !(await settings.isEmailed("AI_CREDITS")));
     const now = await settings.emailedTypes();
-    ok("what the workspace emails now", [...now].sort().join() === "COLLECTIONS_WEEKLY,DESK_REQUEST_UPDATE,LETTER_ISSUED,PROFORMA_ISSUED,RENEWAL_EXPIRING,SMART_LIST_REMINDER,TASK_ASSIGNED", [...now]);
+    ok("what the workspace emails now", [...now].sort().join() === "BIOMETRIC_TERMINAL,COLLECTIONS_WEEKLY,DESK_REQUEST_UPDATE,LETTER_ISSUED,PROFORMA_ISSUED,RENEWAL_EXPIRING,SMART_LIST_REMINDER,TASK_ASSIGNED", [...now]);
     const screen = await as(boss, () => actions.notificationEmailChoices());
     ok("  the screen says so", screen.ok && screen.data.find((c) => c.type === "TASK_ASSIGNED")?.email === true && screen.data.find((c) => c.type === "AI_CREDITS")?.email === false && screen.data.find((c) => c.type === "AI_CREDITS")?.isDefault === false);
 
@@ -609,7 +609,7 @@ async function main() {
     section("9. Back to the defaults");
     const cleared = await as(boss, () => actions.resetNotificationEmails());
     ok("the admins' choices forgotten", cleared.ok && cleared.data.cleared >= 2 && (await db.notificationEmailType.count()) === 0, cleared.ok ? cleared.data.cleared : cleared.error);
-    ok("  and the ones emailed at first emailed again", [...(await settings.emailedTypes())].sort().join() === "AI_CREDITS,COLLECTIONS_WEEKLY,DESK_REQUEST_UPDATE,LETTER_ISSUED,PROFORMA_ISSUED,RENEWAL_EXPIRING,SMART_LIST_REMINDER");
+    ok("  and the ones emailed at first emailed again", [...(await settings.emailedTypes())].sort().join() === "AI_CREDITS,BIOMETRIC_TERMINAL,COLLECTIONS_WEEKLY,DESK_REQUEST_UPDATE,LETTER_ISSUED,PROFORMA_ISSUED,RENEWAL_EXPIRING,SMART_LIST_REMINDER");
     ok("  audited", (await db.auditLog.count({ where: { entityType: "NotificationEmailType", entityId: "all" } })) === 1);
     const memberReset = await as(member, () => actions.resetNotificationEmails());
     ok("  which only an admin can do", !memberReset.ok);

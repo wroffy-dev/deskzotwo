@@ -38,6 +38,8 @@ export async function GET(request: Request) {
     { header: "Customer ID", width: 14 },
     { header: "Account manager", width: 22 },
     { header: "Product", width: 36 },
+    { header: "Brand", width: 18 },
+    { header: "VIP / Tenant ID", width: 24 },
     { header: "Category", width: 18 },
     { header: "Quantity", width: 10 },
     { header: "Bought from", width: 26 },
@@ -53,6 +55,8 @@ export async function GET(request: Request) {
       formatCompanyId(r.company.companySeq),
       r.company.owner?.name ?? "",
       r.productName,
+      r.brand ?? "",
+      r.licenceId ?? "",
       r.category ? categoryLabel(r.category, categories) : "",
       r.quantity ?? null,
       r.boughtFrom ?? "",
@@ -67,8 +71,8 @@ export async function GET(request: Request) {
   sheet.getRow(1).font = { bold: true };
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } };
-  sheet.getColumn(8).numFmt = "dd mmm yyyy";
-  sheet.getColumn(9).numFmt = "#,##0";
+  sheet.getColumn(10).numFmt = "dd mmm yyyy";
+  sheet.getColumn(11).numFmt = "#,##0";
 
   await recordAudit({ userId: user.id, action: "CREATE", entityType: "Company", entityId: "installed-elsewhere", entityLabel: `Exported Installed elsewhere — ${data.rows.length} products` });
   const buf = await book.xlsx.writeBuffer();

@@ -288,6 +288,12 @@ export async function importMarketingList(input: {
   consentNote: string;
   topics: MarketingTopic[];
   leaveOutCustomers?: boolean;
+  /**
+   * Where the list came from (owner, 28 Nov 2026 — the DPDP toolkit, src/lib/privacy): people who opted in (an upload, as
+   * always), or the business's own customers and contacts with no opt-in on record — consent "by the privacy notice",
+   * which is owed to them.
+   */
+  consentSource?: "IMPORT" | "NOTICE";
 }): Promise<{ ok: true; data: ImportSummary } | { ok: false; error: string }> {
   const checked = await checkList(input.csvText, input.topics);
   if ("error" in checked) return { ok: false, error: checked.error };
@@ -406,7 +412,7 @@ export async function importMarketingList(input: {
         channel: "EMAIL" as const,
         topic,
         status: "SUBSCRIBED" as const,
-        source: "IMPORT" as const,
+        source: input.consentSource ?? ("IMPORT" as const),
         evidence: `On the list "${input.name}"${input.fileName ? ` (${input.fileName})` : ""}, uploaded ${today}: ${input.consentNote}`.slice(0, 1000),
         capturedById: input.userId,
       })),

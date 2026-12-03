@@ -19,6 +19,7 @@ export type AiFeature =
   | "inbox.answer"
   | "marketing.design"
   | "research.brief"
+  | "insights.news"
   | "research.plan"
   | "nurture.email"
   | "nurture.reply"
@@ -29,7 +30,9 @@ export type AiFeature =
   | "bills.read"
   | "receipts.read"
   | "bank.match"
-  | "tickets.draft";
+  | "tickets.draft"
+  | "tickets.summary"
+  | "tickets.guide";
 
 /**
  * Each feature that calls a model: what it is called, and what it sends — shown before it is used. `fallback`: the
@@ -55,6 +58,13 @@ export const AI_FEATURES: readonly { key: AiFeature; label: string; sends: strin
     key: "research.brief",
     label: "Research: a company's brief",
     sends: "The company's name and website, and what Refresh found about it in public sources. Nothing of your dealings with it.",
+    fallback: "copilot.chat",
+  },
+  // A customer's news on its Insights tab (owner, 30 Nov 2026), src/lib/customers/insights.ts.
+  {
+    key: "insights.news",
+    label: "Insights: news about a customer",
+    sends: "The company's name and website, and the headlines Google News found about it. Nothing of your dealings with it.",
     fallback: "copilot.chat",
   },
   // "Research & plan" on a lead or company (owner, 18 Nov 2026), src/lib/research/plan.ts.
@@ -125,7 +135,21 @@ export const AI_FEATURES: readonly { key: AiFeature; label: string; sends: strin
   {
     key: "tickets.draft",
     label: "Support: drafting a ticket's answer",
-    sends: "The customer's email (its subject and text), and passages of the AI Knowledge files shared with customers that match it. No other records.",
+    sends: "The ticket's subject, the customer's messages and the answers already sent them (never the team's internal comments), and passages of the AI Knowledge files shared with customers that match it. No other records.",
+    fallback: "copilot.chat",
+  },
+  // Kabir summing up a ticket's thread for its team (owner, 29 Nov 2026), src/lib/tickets/kabir.ts.
+  {
+    key: "tickets.summary",
+    label: "Support: summing up a ticket",
+    sends: "The ticket's subject and description, its emails both ways and the team's comments on it. No other records.",
+    fallback: "copilot.chat",
+  },
+  // Kabir writing a guide from a solved ticket (owner, 29 Nov 2026), src/lib/tickets/guide.ts.
+  {
+    key: "tickets.guide",
+    label: "Support: writing a guide from a solved ticket",
+    sends: "The ticket's subject, its messages both ways and the team's comments on it — with names, email addresses, phone numbers, amounts, GSTINs and PANs taken out first. No other records.",
     fallback: "copilot.chat",
   },
   // Priya, the HR desk (owner, 20 Nov 2026), src/lib/hr-desk.

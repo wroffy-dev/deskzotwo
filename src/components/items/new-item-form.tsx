@@ -16,7 +16,7 @@ import {
   type CustomFieldFormValues,
   type CustomFieldPerson,
 } from "@/components/custom-fields/custom-field-inputs";
-import type { CustomFieldDef } from "@/lib/custom-fields/rules";
+import { forBrand, type CustomFieldDef } from "@/lib/custom-fields/rules";
 import { itemPath } from "@/lib/record-links";
 import { HSN_REQUIRED_MESSAGE } from "@/lib/hsn";
 import { useWording } from "@/components/terms/wording-provider";
@@ -66,6 +66,8 @@ export function NewItemForm({
   // Typed as the schema reads it (a retired PERPETUAL is read as SERVICE), so narrowed here.
   const itemType = String(watch("type") ?? "GOOD");
   const brandId = watch("brandId");
+  // The product's own fields this brand has: one that belongs to some brands appears once one of them is chosen.
+  const brandFields = customFields.fields.filter((d) => forBrand(d, brandId || null));
   const hsnCode = watch("hsnCode");
   const category = watch("category");
   const trackInventory = watch("trackInventory");
@@ -85,7 +87,7 @@ export function NewItemForm({
       setError("hsnCode", { message: HSN_REQUIRED_MESSAGE }, { shouldFocus: true });
       return;
     }
-    const missing = missingRequired(customFields.fields, custom);
+    const missing = missingRequired(brandFields, custom);
     setCustomErrors(missing);
     if (Object.keys(missing).length > 0) return;
     const prices = currencyPricesForSave(currencyPrices);
@@ -127,12 +129,12 @@ export function NewItemForm({
 
       <CurrencyPricesCard value={currencyPrices} onChange={setCurrencyPrices} />
 
-      {customFields.fields.length > 0 && (
+      {brandFields.length > 0 && (
         <Card>
           <CardHeader className="text-sm font-medium text-text">More details</CardHeader>
           <CardContent>
             <CustomFieldInputs
-              fields={customFields.fields}
+              fields={brandFields}
               values={custom}
               people={customFields.people}
               errors={customErrors}

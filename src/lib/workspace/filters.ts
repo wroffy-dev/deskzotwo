@@ -15,6 +15,12 @@ import type { Clock } from "@/lib/time/zone";
  */
 export type WorkbookFilters = {
   // ── Who they are ────────────────────────────────────────────────────────────
+  /**
+   * Words in the company's name — "Hospital", "Clinic" — any of them, ignoring case (owner, 30 Nov 2026: "any company having
+   * Hospital in its name"). `nameExcludes` keeps out names with any of its words.
+   */
+  nameContains?: string[];
+  nameExcludes?: string[];
   relationshipType?: string[];
   stage?: string[];
   industryId?: string[];
@@ -63,12 +69,22 @@ export type WorkbookFilters = {
   elsewhereCategory?: string[];
   /** A product or seller named on its installed-elsewhere entries — "Sophos", "Redington"; any of them. */
   elsewhereText?: string[];
+  /** Who they bought it from — the reseller, distributor or maker as written down; any of them (owner, 30 Nov 2026). */
+  elsewhereBoughtFrom?: string[];
   /** Something bought elsewhere renewing within this many days — the window to win it in. */
   elsewhereRenewalWithinDays?: number;
 
   // ── Pipeline ────────────────────────────────────────────────────────────────
   leadStatus?: string[];
   hasOpenLead?: boolean;
+  /**
+   * Companies with a lead for one of these products, brands or product families — by the lead's requirement lines
+   * (owner, 30 Nov 2026: "lead of a product, or brand"). Any of them; with `leadForOpenOnly`, only a lead still open.
+   */
+  leadItemId?: string[];
+  leadBrandId?: string[];
+  leadProductFamilyId?: string[];
+  leadForOpenOnly?: boolean;
   /** Companies whose every lead was lost or disqualified — worth a second run at. */
   allLeadsLost?: boolean;
   neverHadLead?: boolean;
@@ -142,6 +158,11 @@ export function buildWhere(filters: WorkbookFilters, clock: Clock, options: { co
   if (has(filters.companyType)) and.push({ companyType: { in: filters.companyType as never } });
   if (has(filters.source)) and.push({ source: { in: filters.source as never } });
   // `hasSome`, not `hasEvery`: picking three tags means "any of these", which is how people read it.
+  // Words in the name (owner, 30 Nov 2026): any of them in, none of the excluded ones — at most 20 each, as typed.
+  const nameWords = (list: unknown) => (Array.isArray(list) ? list.filter((w): w is string => typeof w === "string").map((w) => w.trim().slice(0, 100)).filter(Boolean).slice(0, 20) : []);
+  const nameIn = nameWords(filters.nameContains);
+  if (nameIn.length) and.push({ OR: nameIn.map((w) => ({ name: { contains: w, mode: "insensitive" as const } })) });
+  for (const w of nameWords(filters.nameExcludes)) and.push({ NOT: { name: { contains: w, mode: "insensitive" as const } } });
   if (has(filters.tags)) and.push({ tags: { hasSome: filters.tags } });
 
   if (has(filters.city)) and.push({ locations: { some: { city: { in: filters.city, mode: "insensitive" } } } });
@@ -214,6 +235,9 @@ export function buildWhere(filters: WorkbookFilters, clock: Clock, options: { co
       });
     }
   }
+  if (has(filters.elsewhereBoughtFrom)) {
+    and.push({ installedElsewhere: { some: { OR: filters.elsewhereBoughtFrom.slice(0, 50).map((s) => ({ boughtFrom: { equals: s, mode: "insensitive" as const } })) } } });
+  }
   if (isNumber(filters.elsewhereRenewalWithinDays)) {
     // A @db.Date column: the workspace's today, and the last day of the window included.
     const today = clock.calendarDate(new Date());
@@ -223,6 +247,21 @@ export function buildWhere(filters: WorkbookFilters, clock: Clock, options: { co
   if (has(filters.leadStatus)) and.push({ leads: { some: { status: { in: filters.leadStatus as never } } } });
   if (filters.hasOpenLead) {
     and.push({ leads: { some: { status: { notIn: ["WON", "LOST", "DISQUALIFIED"] } } } });
+  }
+  // A lead for a product, brand or family (owner, 30 Nov 2026): one lead carrying it, open where asked.
+  const leadFor: Prisma.ItemWhereInput[] = [];
+  if (has(filters.leadItemId)) leadFor.push({ id: { in: filters.leadItemId } });
+  if (has(filters.leadBrandId)) leadFor.push({ brandId: { in: filters.leadBrandId } });
+  if (has(filters.leadProductFamilyId)) leadFor.push({ productFamilyId: { in: filters.leadProductFamilyId } });
+  if (leadFor.length) {
+    and.push({
+      leads: {
+        some: {
+          requirements: { some: { item: { OR: leadFor } } },
+          ...(filters.leadForOpenOnly ? { status: { notIn: ["WON", "LOST", "DISQUALIFIED"] as never } } : {}),
+        },
+      },
+    });
   }
   if (filters.allLeadsLost) {
     // At least one lead, and none of them still alive or won — a dead account worth reopening.
@@ -301,6 +340,8 @@ export function countActiveFilters(filters: WorkbookFilters) {
 
 /** Labels for the summary line on a saved workbook, so it reads without opening it. */
 export const filterLabels: Record<keyof WorkbookFilters, string> = {
+  nameContains: "Name has",
+  nameExcludes: "Name doesn't have",
   relationshipType: "Relationship",
   stage: "Stage",
   industryId: "Industry",
@@ -331,9 +372,14 @@ export const filterLabels: Record<keyof WorkbookFilters, string> = {
   renewalExpired: "Renewal expired",
   elsewhereCategory: "Uses elsewhere",
   elsewhereText: "Elsewhere product or seller",
+  elsewhereBoughtFrom: "Bought from",
   elsewhereRenewalWithinDays: "Outside renewal within (days)",
   leadStatus: "Lead status",
   hasOpenLead: "Has an open lead",
+  leadItemId: "Lead for product",
+  leadBrandId: "Lead for brand",
+  leadProductFamilyId: "Lead for product family",
+  leadForOpenOnly: "Only open leads for those",
   allLeadsLost: "Every lead lost",
   neverHadLead: "Never had a lead",
   noCallInDays: "Not called in",
@@ -370,6 +416,9 @@ const ID_FILTERS: Partial<Record<keyof WorkbookFilters, keyof FilterNameLookup>>
   itemId: "items",
   brandId: "brands",
   productFamilyId: "families",
+  leadItemId: "items",
+  leadBrandId: "brands",
+  leadProductFamilyId: "families",
   elsewhereCategory: "elsewhereCategories",
 };
 

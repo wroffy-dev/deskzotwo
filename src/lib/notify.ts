@@ -1,4 +1,5 @@
 import type { NotificationType, Prisma } from "@prisma/client";
+import { digestPicks, needsYou } from "@/lib/notifications/triage";
 import { db } from "@/lib/db";
 import { getWording } from "@/lib/terms/server";
 import { slot } from "@/lib/terms/dictionary";
@@ -64,6 +65,9 @@ export async function notifyUser(input: { userId: string; type: NotificationType
       select: { inApp: true, email: true },
     });
 
+    // A kind they chose for the morning summary (src/lib/notifications/triage.ts) arrives read: it waits for the summary,
+    // never rings the bell or a phone. One that needs them is never held back so.
+    const forSummary = !needsYou(input.type, input.title) && (await digestPicks(input.userId)).has(input.type);
     const notification = wants(input.type, "inApp", preference)
       ? await db.notification.create({
           data: {
@@ -72,6 +76,7 @@ export async function notifyUser(input: { userId: string; type: NotificationType
             title: input.title,
             message: input.message ?? null,
             link: input.link ?? null,
+            ...(forSummary ? { read: true, readAt: new Date() } : {}),
           },
         })
       : null;
@@ -85,7 +90,7 @@ export async function notifyUser(input: { userId: string; type: NotificationType
      * And on their phones (src/lib/app/push.ts): what the bell shows, as the bell shows it — so only when it rang,
      * never for a kind they muted. Its title and link, nothing more. Never throws.
      */
-    if (notification) {
+    if (notification && !forSummary) {
       await pushNoticeToPhones(input.userId, { id: notification.id, type: input.type, title: input.title, link: input.link ?? null }).catch((err) => console.error("[app] notice push failed", err));
     }
     return notification;

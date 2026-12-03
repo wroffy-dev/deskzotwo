@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { NotificationType } from "@prisma/client";
-import { getReminderSounds, listNotifications, notificationPreferences } from "@/actions/notification";
+import { getDesktopChoices, getReminderSounds, listNotifications, notificationPreferences } from "@/actions/notification";
+import { DesktopNotificationsCard } from "@/components/notifications/desktop-notifications-card";
 import { ReminderSoundsCard } from "@/components/notifications/reminder-sounds-card";
 import { notificationLabel } from "@/lib/notifications/catalogue";
 import { NotificationList } from "@/components/notifications/notification-list";
@@ -45,11 +46,14 @@ export default async function NotificationsPage({
   const view = TABS.some((t) => t.key === params.view) ? (params.view as (typeof TABS)[number]["key"]) : "inbox";
 
   if (view === "preferences") {
-    const [preferences, sounds] = await Promise.all([notificationPreferences(), getReminderSounds()]);
+    const [preferences, sounds, desktop] = await Promise.all([notificationPreferences(), getReminderSounds(), getDesktopChoices()]);
     return (
       <div>
         <Header view={view} unread={null} archived={null} />
         <div className="mt-5 space-y-6">
+          <div id="desktop" className="scroll-mt-20">
+            <DesktopNotificationsCard choices={desktop} />
+          </div>
           <ReminderSoundsCard sounds={sounds} />
           {preferences.ok ? (
             <NotificationPreferences preferences={preferences.data} />

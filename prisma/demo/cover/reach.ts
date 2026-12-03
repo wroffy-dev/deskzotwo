@@ -831,6 +831,7 @@ async function seedChannelConsents(w: World): Promise<Record<string, number>> {
     CAMPAIGN_LINK: "Replied YES to the WhatsApp opt-in link in a renewal email.",
     IMPORT: "",
     PREFERENCE_CENTRE: "",
+    NOTICE: "",
   };
   const withPhone = atCustomers.filter((c) => c.phone);
   // The person who signs is the one WhatsApp reaches, so most primaries were asked; others now and then.

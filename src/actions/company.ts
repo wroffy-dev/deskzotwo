@@ -25,6 +25,7 @@ import { lastActivityOfCompanies } from "@/lib/tables/list-extras";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { isModuleEnabled } from "@/actions/module";
 import { hasEffectivePermission } from "@/actions/permission";
+import { NAME_SEPARATOR, splitParamList } from "@/lib/filters/param-list";
 import { notifyUser } from "@/lib/notify";
 import { recordAudit } from "@/lib/audit";
 import { recordManagerChange } from "@/lib/quick-messages/notices";
@@ -1193,7 +1194,90 @@ type CompanyListParams = {
   createdTo?: string;
   /** The workspace's own fields filtered on, as the page read them from its URL (src/lib/custom-fields/filters.ts). */
   customFilters?: CustomFilterInputs;
+  /** More filters on the Companies list (owner, 30 Nov 2026): one tag, a city or state of any of its sites… */
+  tag?: string;
+  city?: string;
+  state?: string;
+  /** …and what it uses that it bought elsewhere: "any" or a category's key, a brand, a product, a renewal window. */
+  elsewhere?: string;
+  elsewhereBrand?: string;
+  elsewhereProduct?: string;
+  /** Who it was bought from — the reseller, distributor or maker, as written down (owner, 30 Nov 2026). */
+  elsewhereSeller?: string;
+  elsewhereFrom?: string;
+  elsewhereTo?: string;
 };
+
+const DAY_PARAM = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The Companies list's tag, place and installed-elsewhere filters, as AND terms. A city or state is dropped when this
+ * person's list masks it — a filter on a masked field would tell them where a company is (audit R3-21). The elsewhere
+ * filters meet on one row: "Adobe, renewing in March" is one thing it uses, not Adobe somewhere and a March renewal
+ * of something else.
+ */
+type MoreFilterParams = Pick<CompanyListParams, "tag" | "city" | "state" | "elsewhere" | "elsewhereBrand" | "elsewhereProduct" | "elsewhereSeller" | "elsewhereFrom" | "elsewhereTo"> & {
+  /** The Customer list's "Outside renewal within": something bought elsewhere renews within this many days. */
+  elsewhereRenewal?: string;
+};
+
+async function companyMoreTerms(userId: string, params: MoreFilterParams): Promise<Prisma.CompanyWhereInput[]> {
+  const out: Prisma.CompanyWhereInput[] = [];
+  if (params.tag) out.push({ tags: { has: params.tag } });
+  if (params.city || params.state) {
+    const PROBE = "Probe place name for the filter check";
+    const probe = (await companyMasker(userId, "list")).location({ city: PROBE, state: PROBE });
+    if (params.city && probe.city === PROBE) out.push({ locations: { some: { city: { equals: params.city, mode: "insensitive" } } } });
+    if (params.state && probe.state === PROBE) out.push({ locations: { some: { state: { equals: params.state, mode: "insensitive" } } } });
+  }
+  const used: Prisma.InstalledElsewhereWhereInput = {};
+  if (params.elsewhere && params.elsewhere !== "any") used.category = params.elsewhere;
+  if (params.elsewhereBrand) used.brand = { equals: params.elsewhereBrand, mode: "insensitive" };
+  // One product or several (owner, 2 Dec 2026), names joined by NAME_SEPARATOR: the item is any of them.
+  const products = splitParamList(params.elsewhereProduct, NAME_SEPARATOR);
+  if (products.length) used.OR = products.map((name) => ({ productName: { equals: name, mode: "insensitive" as const } }));
+  if (params.elsewhereSeller) used.boughtFrom = { equals: params.elsewhereSeller, mode: "insensitive" };
+  // A @db.Date column: the days as written, both ends included.
+  const from = params.elsewhereFrom && DAY_PARAM.test(params.elsewhereFrom) ? new Date(`${params.elsewhereFrom}T00:00:00.000Z`) : null;
+  const to = params.elsewhereTo && DAY_PARAM.test(params.elsewhereTo) ? new Date(`${params.elsewhereTo}T00:00:00.000Z`) : null;
+  const windows: Prisma.InstalledElsewhereWhereInput[] = [];
+  if (from || to) windows.push({ renewsOn: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } });
+  const within = Number(params.elsewhereRenewal);
+  if (Number.isFinite(within) && within > 0) {
+    // The workspace's today, and the window's last day included.
+    const today = (await workspaceClock()).calendarDate(new Date());
+    windows.push({ renewsOn: { gte: today, lte: new Date(today.getTime() + within * 86_400_000) } });
+  }
+  if (windows.length > 0) used.AND = windows;
+  if (params.elsewhere || Object.keys(used).length > 0) out.push({ installedElsewhere: { some: used } });
+  return out;
+}
+
+/**
+ * What the Companies list's More filters offer, read from the data so each one matches something: the tags in use,
+ * the cities and states of company sites (only to somebody who sees them in the clear in a list), and the brands and
+ * products written down as bought elsewhere.
+ */
+export async function companyMoreFilterOptions() {
+  const user = await requireUser();
+  const [tagRows, cities, states, brands, products, sellers, places] = await Promise.all([
+    db.company.findMany({ where: { tags: { isEmpty: false } }, select: { tags: true }, take: 2000 }),
+    db.companyLocation.findMany({ where: { city: { not: null } }, distinct: ["city"], orderBy: { city: "asc" }, select: { city: true }, take: 2000 }),
+    db.companyLocation.findMany({ where: { state: { not: null } }, distinct: ["state"], orderBy: { state: "asc" }, select: { state: true }, take: 500 }),
+    db.installedElsewhere.findMany({ where: { brand: { not: null } }, distinct: ["brand"], orderBy: { brand: "asc" }, select: { brand: true }, take: 500 }),
+    db.installedElsewhere.findMany({ distinct: ["productName"], orderBy: { productName: "asc" }, select: { productName: true }, take: 1000 }),
+    db.installedElsewhere.findMany({ where: { boughtFrom: { not: null } }, distinct: ["boughtFrom"], orderBy: { boughtFrom: "asc" }, select: { boughtFrom: true }, take: 500 }),
+    companyMasker(user.id, "list").then((m) => m.location({ city: "x", state: "x" })),
+  ]);
+  return {
+    tags: [...new Set(tagRows.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b)),
+    cities: places.city === "x" ? cities.map((c) => c.city!).filter(Boolean) : [],
+    states: places.state === "x" ? states.map((s) => s.state!).filter(Boolean) : [],
+    brands: brands.map((b) => b.brand!).filter(Boolean),
+    products: products.map((p) => p.productName).filter(Boolean),
+    sellers: sellers.map((s) => s.boughtFrom!).filter(Boolean),
+  };
+}
 
 /** What the workspace's own fields add to a company list: the search box's branches, and the field filters. */
 type CompanyCustom = { search: Prisma.CompanyWhereInput[]; filters: Prisma.CompanyWhereInput[] };
@@ -1379,7 +1463,15 @@ export async function listCompaniesPaged(params: CompanyListParams & ListSortPar
   const user = await requireUser();
   // One `where` for both queries below: a pager whose count outran its rows would offer page 9 of
   // a list that ends at page 2.
-  const where = { AND: [await companyListSide(params), companyListWhere(await workspaceClock(), params, await companyCustom(user.id, params)), await companyScope(user.id), ...(await hasOrdersTerm(params))] };
+  const where = {
+    AND: [
+      await companyListSide(params),
+      companyListWhere(await workspaceClock(), params, await companyCustom(user.id, params)),
+      await companyScope(user.id),
+      ...(await hasOrdersTerm(params)),
+      ...(await companyMoreTerms(user.id, params)),
+    ],
+  };
   const [rows, total] = await Promise.all([companyPage(user.id, where, params), db.company.count({ where })]);
   // Counted towards the read-volume check. Deliberately not awaited — see the contacts list for
   // why the alerting path must never be on the critical path of a page load.
@@ -1417,9 +1509,66 @@ type CustomerListParams = {
   elsewhere?: string;
   /** Something bought elsewhere renews within this many days. */
   elsewhereRenewal?: string;
+  /** As on the Companies list (owner, 30 Nov 2026): a tag, a city or state, and a brand, product and renewal window of
+   *  what it bought elsewhere — met by one installed item along with `elsewhere` and `elsewhereRenewal`. */
+  tag?: string;
+  city?: string;
+  state?: string;
+  elsewhereBrand?: string;
+  elsewhereProduct?: string;
+  /** Who it was bought from — the reseller, distributor or maker, as written down (owner, 30 Nov 2026). */
+  elsewhereSeller?: string;
+  elsewhereFrom?: string;
+  elsewhereTo?: string;
   /** Its history with us — lifetime value, last 12 months, live orders… (owner, 17 Nov 2026 — src/lib/customers/history-filters.ts). */
   history?: HistoryFilterParams;
+  /** What it bought from us (owner, 2 Dec 2026): an order, not cancelled, of this brand, and of one of these products (`a,b`). */
+  boughtBrand?: string;
+  bought?: string;
 };
+
+/**
+ * Customers who ordered a brand or any of some products from us (owner, 2 Dec 2026), as an AND term: an order not
+ * cancelled, the brand and the product met by the same order. Only for somebody who may see orders — the filter would
+ * otherwise tell them what a customer bought.
+ */
+async function boughtTerms(userId: string, params?: CustomerListParams): Promise<Prisma.CompanyWhereInput[]> {
+  const items = splitParamList(params?.bought);
+  if (!params?.boughtBrand && items.length === 0) return [];
+  if (!(await hasEffectivePermission(userId, "orders.view"))) return [];
+  return [
+    {
+      products: {
+        some: {
+          cancelledAt: null,
+          ...(items.length ? { itemId: { in: items } } : {}),
+          ...(params?.boughtBrand ? { item: { brandId: params.boughtBrand } } : {}),
+        },
+      },
+    },
+  ];
+}
+
+/** The brands and products customers have ordered, for that filter; null to somebody who may not see orders. */
+export async function customerBoughtFilterOptions(): Promise<{
+  brands: { id: string; name: string }[];
+  items: { id: string; name: string; brandId: string | null; brandName: string | null }[];
+} | null> {
+  const user = await requireUser();
+  if (!(await hasEffectivePermission(user.id, "orders.view"))) return null;
+  const ordered = await db.companyProduct.findMany({ where: { cancelledAt: null }, distinct: ["itemId"], select: { itemId: true }, take: 3000 });
+  const items = await db.item.findMany({
+    where: { id: { in: ordered.map((o) => o.itemId) } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, brand: { select: { id: true, name: true } } },
+  });
+  const brands = new Map<string, string>();
+  for (const i of items) if (i.brand) brands.set(i.brand.id, i.brand.name);
+  return {
+    brands: [...brands].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    items: items.map((i) => ({ id: i.id, name: i.name, brandId: i.brand?.id ?? null, brandName: i.brand?.name ?? null })),
+  };
+}
 
 /**
  * The standing filter, its own AND term: the list's own `products` condition must not be replaced. The loyalty tier
@@ -1428,13 +1577,7 @@ type CustomerListParams = {
 async function standingFilter(params?: CustomerListParams): Promise<Prisma.CompanyWhereInput[]> {
   const out: Prisma.CompanyWhereInput[] = [];
   if (isLoyaltyTier(params?.loyalty) && (await customerStatsHere())) out.push({ customerStats: { is: { tier: params.loyalty } } });
-  if (params?.elsewhere) out.push({ installedElsewhere: { some: params.elsewhere === "any" ? {} : { category: params.elsewhere } } });
-  const within = Number(params?.elsewhereRenewal);
-  if (Number.isFinite(within) && within > 0) {
-    // A @db.Date column: the workspace's today, and the window's last day included.
-    const today = (await workspaceClock()).calendarDate(new Date());
-    out.push({ installedElsewhere: { some: { renewsOn: { gte: today, lte: new Date(today.getTime() + within * 86_400_000) } } } });
-  }
+  // What it uses that it bought elsewhere is `companyMoreTerms`, added by the callers: all on one installed item.
   if (params?.history) out.push(...(await historyFilterWhere(params.history, await workspaceClock(), await customerStatsHere())));
   if (params?.standing !== "lapsed") return out;
   return [...out, lapsedCustomerWhere((await workspaceClock()).calendarDate(new Date()))];
@@ -1466,7 +1609,7 @@ function customerListWhere(clock: Clock, params?: CustomerListParams, custom: Co
 export async function listCustomers(params?: CustomerListParams) {
   const user = await requireUser();
   const rows = await db.company.findMany({
-    where: { AND: [await clientSide(), await boughtFromUsWhere(), customerListWhere(await workspaceClock(), params, await companyCustom(user.id, params)), await companyScope(user.id), ...(await standingFilter(params))] },
+    where: { AND: [await clientSide(), await boughtFromUsWhere(), customerListWhere(await workspaceClock(), params, await companyCustom(user.id, params)), await companyScope(user.id), ...(await standingFilter(params)), ...(params ? await companyMoreTerms(user.id, params) : [])] },
     orderBy: { createdAt: "desc" },
     include: companyListInclude,
     // Security audit, 13 Nov 2026 (SEC-29): as listCompanies — the screen reads listCustomersPaged.
@@ -1478,7 +1621,7 @@ export async function listCustomers(params?: CustomerListParams) {
 
 export async function listCustomersPaged(params: CustomerListParams & ListSortParams & { page: number; pageSize: number }) {
   const user = await requireUser();
-  const where = { AND: [await clientSide(), await boughtFromUsWhere(), customerListWhere(await workspaceClock(), params, await companyCustom(user.id, params)), await companyScope(user.id), ...(await standingFilter(params))] };
+  const where = { AND: [await clientSide(), await boughtFromUsWhere(), customerListWhere(await workspaceClock(), params, await companyCustom(user.id, params)), await companyScope(user.id), ...(await standingFilter(params)), ...(params ? await companyMoreTerms(user.id, params) : []), ...(await boughtTerms(user.id, params))] };
   const [rows, total] = await Promise.all([companyPage(user.id, where, params), db.company.count({ where })]);
   // A client component draws these rows: a credit limit is a Decimal, which it cannot be handed (toPlain). Field access
   // applied, as on the Companies list (owner, 5 Nov 2026 — Phase 3 masking fixes, audit H.4.2).

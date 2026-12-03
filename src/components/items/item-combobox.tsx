@@ -16,6 +16,8 @@ export type ItemComboOption = {
   taxRatePercent?: unknown;
   /** What the product's lines will be filed under — shown beside it, so a missing one shows before it's picked. */
   hsnCode?: string | null;
+  /** Its brand — which of the order's own fields it has (src/lib/custom-fields/rules.ts `forBrand`). */
+  brandId?: string | null;
 };
 
 /** Rows shown at once — and the most a `search` lookup returns, so a full page means "keep typing". */

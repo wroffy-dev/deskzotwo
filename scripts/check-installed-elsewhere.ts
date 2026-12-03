@@ -101,6 +101,19 @@ async function main() {
     const tab = await companyElsewhere(mine.id);
     ok("the customer's tab lists them, soonest renewal first, and may change them", !!tab && tab.canEdit && tab.rows[0]?.productName === "ZZ Sophos XGS 136", tab?.rows.map((r) => r.productName));
     ok("  another's customer's tab isn't shown", (await companyElsewhere(theirs.id)) === null);
+    // Brand and VIP / Tenant ID (owner, 29–30 Nov 2026), on the entry itself.
+    const adobe = await saveElsewhere({ companyId: mine.id, productName: "ZZ Photoshop", brand: "ZZ Adobe", licenceId: "ZZC3381DBA7746F9", quantity: 3, boughtFrom: "ZZ Rubik Infotech", renewsOn: dayKey(new Date(today.getTime() + 300 * DAY)), remindDays: 30 });
+    if (adobe.ok) made.push(adobe.data.id);
+    const adobeRow = (await companyElsewhere(mine.id))?.rows.find((r) => r.productName === "ZZ Photoshop");
+    ok("a brand and a VIP / Tenant ID saved and shown on the tab", adobeRow?.brand === "ZZ Adobe" && adobeRow?.licenceId === "ZZC3381DBA7746F9", adobeRow ? { brand: adobeRow.brand, licenceId: adobeRow.licenceId } : adobe);
+    ok("  the list finds an entry by its VIP / Tenant ID", (await listElsewhere({ q: "ZZC3381DBA" })).rows.some((r) => r.productName === "ZZ Photoshop" && r.licenceId === "ZZC3381DBA7746F9"));
+    const branded = await db.item.findFirst({ where: { active: true, brandId: { not: null } }, select: { name: true, brand: { select: { name: true } } } });
+    if (branded) {
+      const blankBrand = await saveElsewhere({ companyId: mine.id, productName: branded.name, boughtFrom: "ZZ brand fill", remindDays: null });
+      if (blankBrand.ok) made.push(blankBrand.data.id);
+      const filled = blankBrand.ok ? (await companyElsewhere(mine.id))?.rows.find((r) => r.id === blankBrand.data.id) : null;
+      ok("  a brand left blank on one of our items takes the item's", filled?.brand === branded.brand?.name, { filled: filled?.brand, item: branded.brand?.name });
+    }
 
     section("2. The list across customers");
     if (admin) {
@@ -139,6 +152,17 @@ async function main() {
     await saveElsewhere({ id: sophosId, companyId: mine.id, productName: "ZZ Sophos XGS 136", boughtFrom: "ZZ xyz reseller", renewsOn: dayKey(new Date(today.getTime() + 61 * DAY)), remindDays: null });
     await runElsewhereReminders();
     ok("  none when switched off", (await tasks()).length === 2);
+    // An import of thousands (owner, 30 Nov 2026): more due at once than one run takes. Each run raises the next ones,
+    // never those reminded already, so none is left behind.
+    const bulk = Array.from({ length: 520 }, (_, n) => ({ companyId: mine!.id, productName: `ZZ Bulk ${String(n).padStart(3, "0")}`, renewsOn: new Date(today.getTime() + 10 * DAY), remindDays: 30 }));
+    await db.installedElsewhere.createMany({ data: bulk });
+    const bulkTasks = () => db.task.count({ where: { companyId: mine!.id, createdAt: { gte: startedAt }, title: { startsWith: "Renewal elsewhere: ZZ Bulk " } } });
+    await runElsewhereReminders();
+    const afterOne = await bulkTasks();
+    await runElsewhereReminders();
+    await runElsewhereReminders();
+    ok("520 due at once: every one reminded over the runs, none twice", afterOne <= 500 && (await bulkTasks()) === 520, { afterOne, total: await bulkTasks() });
+    await db.installedElsewhere.deleteMany({ where: { companyId: mine.id, productName: { startsWith: "ZZ Bulk " } } });
 
     section("4. Make a lead");
     const prefill = await leadPrefillFromElsewhere(seller.id, mine.id, sophosId);
@@ -245,6 +269,7 @@ async function main() {
   } finally {
     await db.userPermission.deleteMany({ where: { permission: "data.exportCrm", reason: "check:installed-elsewhere" } });
     await db.task.deleteMany({ where: { createdAt: { gte: startedAt }, title: { startsWith: "Renewal elsewhere: ZZ " } } });
+    await db.notification.deleteMany({ where: { createdAt: { gte: startedAt }, message: { startsWith: "Renewal elsewhere: ZZ " } } });
     await db.installedElsewhere.deleteMany({ where: { OR: [{ id: { in: made } }, { productName: { startsWith: "ZZ " } }] } });
     await db.elsewhereCategoryOption.deleteMany({ where: { key: { startsWith: "ZZ_" } } });
     await db.auditLog.deleteMany({ where: { createdAt: { gte: startedAt }, entityType: "ElsewhereCategoryOption" } });

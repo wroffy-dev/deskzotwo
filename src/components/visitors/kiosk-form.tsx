@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Camera, Check, ChevronLeft, Plus, Trash2, UserRound } from "lucide-react";
+import { Camera, Check, ChevronLeft, Delete, LogOut, Plus, Trash2, UserRound } from "lucide-react";
 import type { VisitorPurpose } from "@prisma/client";
-import { checkIn, checkInWithInvite, lookupInvite, searchVisitorCompanies } from "@/actions/visitor-public";
+import { checkIn, checkInWithInvite, kioskFindLeaving, kioskSignOut, lookupInvite, searchVisitorCompanies } from "@/actions/visitor-public";
 import { emailRequiredFor, isUsableCompany, looksLikeEmail } from "@/lib/visitors/company-name";
 import { PhoneInput } from "@/components/ui/phone-input";
 
@@ -24,7 +24,7 @@ type Directory = {
  * It resets itself after a check-in. A kiosk still showing the last visitor's phone number to the
  * next person in the queue is the most obvious way this feature could leak something.
  */
-type Step = "purpose" | "code" | "expected" | "who" | "details" | "photo" | "companions" | "done";
+type Step = "purpose" | "code" | "expected" | "who" | "details" | "photo" | "companions" | "done" | "leave";
 
 export function KioskForm({ token, directory }: { token: string; directory: Directory }) {
   const [step, setStep] = useState<Step>("purpose");
@@ -132,6 +132,9 @@ export function KioskForm({ token, directory }: { token: string; directory: Dire
     });
   }
 
+  // "Leaving? Sign out" (owner, 30 Nov 2026 — src/lib/visitors/leaving.ts): its own few screens, back to the start after.
+  if (step === "leave") return <LeavingFlow token={token} kioskName={directory.kioskName} onExit={reset} />;
+
   if (step === "done" && result) {
     return (
       <Shell title="">
@@ -186,6 +189,21 @@ export function KioskForm({ token, directory }: { token: string; directory: Dire
               </Tap>
             ))}
           </div>
+          {/* Set apart from the reasons for coming in: somebody on their way out looks for it at the foot. */}
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setStep("leave");
+            }}
+            className="mt-4 flex w-full items-center gap-3 rounded-xl border-2 border-brand/40 bg-brand/5 px-6 py-5 text-left text-brand"
+          >
+            <LogOut aria-hidden="true" className="h-6 w-6 shrink-0" />
+            <span>
+              <span className="block text-lg font-medium">Leaving? Sign out</span>
+              <span className="block text-sm opacity-75">Tap here on your way out</span>
+            </span>
+          </button>
         </Question>
       )}
 
@@ -629,5 +647,136 @@ function CompanyField({
         <p className="mt-1 text-xs text-subtle">Not on the list — it&apos;ll be added.</p>
       )}
     </div>
+  );
+}
+
+type LeavingVisit = { entryId: string; shortName: string; firstName: string; badgeNo: number | null; checkedInAt: string | Date; hostShort: string | null; photo: string | null };
+
+/** "1:21 pm" — the tablet is in the building, so its own clock is the office's. */
+const timeOf = (at: string | Date) => new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+/**
+ * "Leaving? Sign out" (owner, 30 Nov 2026 — src/lib/visitors/leaving.ts): the badge number or phone on a large pad,
+ * "is this you?" with the photo taken at sign-in, then goodbye, and back to the start by itself. Nothing on these
+ * screens says more about anybody than their first name and initial.
+ */
+function LeavingFlow({ token, kioskName, onExit }: { token: string; kioskName: string; onExit: () => void }) {
+  const [stage, setStage] = useState<"find" | "confirm" | "done">("find");
+  const [number, setNumber] = useState("");
+  const [visit, setVisit] = useState<LeavingVisit | null>(null);
+  const [gone, setGone] = useState<{ firstName: string; at: string | Date } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  // Nobody is left looking at somebody's card: back to the start after a while on any screen, sooner once done.
+  useEffect(() => {
+    const timer = setTimeout(onExit, stage === "done" ? 8_000 : 60_000);
+    return () => clearTimeout(timer);
+  }, [stage, number, onExit]);
+
+  function find() {
+    setError(null);
+    startTransition(async () => {
+      const out = await kioskFindLeaving(token, number);
+      if (!out.ok) return setError(out.error);
+      setVisit(out.visit);
+      setStage("confirm");
+    });
+  }
+
+  function confirm() {
+    if (!visit) return;
+    setError(null);
+    startTransition(async () => {
+      const out = await kioskSignOut(token, number, visit.entryId);
+      if (!out.ok) return setError(out.error);
+      setGone({ firstName: out.firstName, at: out.at });
+      setStage("done");
+    });
+  }
+
+  if (stage === "done" && gone) {
+    return (
+      <Shell title="">
+        <div className="space-y-4 py-10 text-center">
+          <Check className="mx-auto h-16 w-16 text-success" />
+          <p className="text-3xl font-semibold text-text">Goodbye, {gone.firstName}</p>
+          <p className="text-lg text-muted">You&apos;re signed out at {timeOf(gone.at)}. Please leave your badge at the desk.</p>
+          <p className="text-sm text-subtle">Thank you for visiting. This screen will reset shortly.</p>
+          <Tap onClick={onExit} variant="ghost">
+            Done
+          </Tap>
+        </div>
+      </Shell>
+    );
+  }
+
+  if (stage === "confirm" && visit) {
+    return (
+      <Shell title={kioskName} onBack={() => { setError(null); setStage("find"); }}>
+        <Question title="Is this you?">
+          <div className="flex items-center gap-5 rounded-2xl border-2 border-line bg-surface p-5">
+            {visit.photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={visit.photo} alt="" className="h-24 w-24 rounded-xl object-cover" />
+            ) : (
+              <div className="flex h-24 w-24 items-center justify-center rounded-xl bg-surface-sunken">
+                <UserRound className="h-10 w-10 text-subtle" />
+              </div>
+            )}
+            <div className="space-y-1">
+              <p className="text-2xl font-semibold text-text">{visit.shortName}</p>
+              <p className="text-muted">
+                {visit.badgeNo ? `Badge #${visit.badgeNo} · ` : ""}in since {timeOf(visit.checkedInAt)}
+              </p>
+              {visit.hostShort && <p className="text-muted">Came to see {visit.hostShort}</p>}
+            </div>
+          </div>
+          {error && <p className="text-center text-danger">{error}</p>}
+          <Tap onClick={confirm} variant="primary" disabled={pending}>
+            {pending ? "Signing you out…" : "Yes, sign me out"}
+          </Tap>
+          <Tap onClick={() => { setVisit(null); setNumber(""); setError(null); setStage("find"); }} variant="outline">
+            That&apos;s not me
+          </Tap>
+        </Question>
+      </Shell>
+    );
+  }
+
+  const press = (d: string) => setNumber((n) => (n + d).slice(0, 15));
+  return (
+    <Shell title={kioskName} onBack={onExit}>
+      <Question title="Signing out" hint="Your visitor badge number, or the phone number you signed in with.">
+        <input
+          value={number}
+          autoFocus
+          inputMode="numeric"
+          onChange={(e) => setNumber(e.target.value.replace(/[^\d+ ]/g, "").slice(0, 15))}
+          onKeyDown={(e) => e.key === "Enter" && number.trim() && find()}
+          placeholder="12"
+          aria-label="Badge number or phone"
+          className="h-20 w-full rounded-xl border-2 border-line bg-surface text-center font-mono text-3xl tracking-[0.2em] text-text focus-visible:border-brand"
+        />
+        <div className="grid grid-cols-3 gap-3">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+            <button key={d} type="button" onClick={() => press(d)} className="rounded-xl border-2 border-line bg-surface py-4 text-2xl text-text active:border-brand">
+              {d}
+            </button>
+          ))}
+          <span />
+          <button type="button" onClick={() => press("0")} className="rounded-xl border-2 border-line bg-surface py-4 text-2xl text-text active:border-brand">
+            0
+          </button>
+          <button type="button" aria-label="Delete the last digit" onClick={() => setNumber((n) => n.slice(0, -1))} className="flex items-center justify-center rounded-xl border-2 border-line bg-surface py-4 text-text active:border-brand">
+            <Delete className="h-6 w-6" />
+          </button>
+        </div>
+        {error && <p className="text-center text-danger">{error}</p>}
+        <Tap onClick={find} variant="primary" disabled={pending || !number.replace(/\D/g, "")}>
+          {pending ? "Looking…" : "Find me"}
+        </Tap>
+      </Question>
+    </Shell>
   );
 }

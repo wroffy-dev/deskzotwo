@@ -15,10 +15,19 @@ import { TeammateAvatar, useTeammate } from "@/components/ai/teammate-avatar";
  * teammate's face, what they've done for this record, and their one button — the same action as the card further down,
  * as this person, with its checks. What it makes waits for a person; nothing is sent from here.
  */
-export function RecordTeam({ record, slots }: { record: { kind: "lead" | "company"; id: string }; slots: TeamSlot[] }) {
+export function RecordTeam({
+  record,
+  slots,
+  className = "mt-2 flex flex-wrap items-center gap-2",
+}: {
+  record: { kind: "lead" | "company"; id: string };
+  slots: TeamSlot[];
+  /** Its own row by default; a header that sets it beside other things passes its own (the lead's, 28 Nov 2026). */
+  className?: string;
+}) {
   if (!slots.length) return null;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2" aria-label="Your AI team on this record">
+    <div className={className} aria-label="Your AI team on this record">
       {slots.map((slot) => (
         <Slot key={slot.teammate} record={record} slot={slot} />
       ))}

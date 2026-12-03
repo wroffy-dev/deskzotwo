@@ -29,10 +29,11 @@ const EVERY_SOURCE: Record<JournalSource, true> = {
   FX_REVALUATION: true,
   WRITE_OFF: true,
   GROUP_TRANSFER: true,
+  REFUND: true,
 };
 const ALL_SOURCES = Object.keys(EVERY_SOURCE) as JournalSource[];
 /** Sources newer than some workspaces' databases: named to one only once its migration has run. */
-const NEWER_SOURCES: readonly JournalSource[] = ["DEBIT_NOTE", "FX_REVALUATION", "WRITE_OFF", "GROUP_TRANSFER"];
+const NEWER_SOURCES: readonly JournalSource[] = ["DEBIT_NOTE", "FX_REVALUATION", "WRITE_OFF", "GROUP_TRANSFER", "REFUND"];
 
 /**
  * Every source but a revaluation's (owner, 30 Oct 2026), as a where safe on a database not migrated yet: the

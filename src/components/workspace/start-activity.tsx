@@ -37,13 +37,15 @@ export function StartActivity({
   const [method, setMethod] = useState<CallerAllocationMethod>("ROUND_ROBIN");
   const [dueAt, setDueAt] = useState("");
   const [note, setNote] = useState("");
+  // Companies that match later join the queues too (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts).
+  const [keepAdding, setKeepAdding] = useState(false);
 
   const shares = allocationPreview(matchCount, callerIds.length, method);
 
   function start() {
     setError(null);
     startTransition(async () => {
-      const result = await startCallingActivity({ workbookId, callerIds, method, dueAt, note });
+      const result = await startCallingActivity({ workbookId, callerIds, method, dueAt, note, keepAdding });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -119,6 +121,17 @@ export function StartActivity({
               />
             </div>
           </div>
+
+          <label className="flex items-start gap-2 text-sm text-text">
+            <input type="checkbox" className="mt-1" checked={keepAdding} onChange={(e) => setKeepAdding(e.target.checked)} />
+            <span>
+              Keep adding new matches
+              <span className="block text-xs text-subtle">
+                A company that comes to match the list later joins a caller&apos;s queue within the hour — whoever has fewest left, or its own account
+                manager when sharing by owner — until the finish-by date.
+              </span>
+            </span>
+          </label>
 
           {error && <p className="text-sm text-danger">{error}</p>}
 

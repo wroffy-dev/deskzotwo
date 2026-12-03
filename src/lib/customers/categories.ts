@@ -71,13 +71,21 @@ export function categoryTree<T extends FlatCategory>(rows: T[]): CategoryTree<T>
 }
 
 /**
- * The choices for a list's category filter: each category (which takes in its sub-categories), each
- * sub-category on its own, and the customers in none.
+ * The choices for a list's category filter: the customers in none, each category without sub-categories, then
+ * each category with them as its own group — "All of Strategic" (which takes in its sub-categories) and each
+ * sub-category on its own (owner, 30 Nov 2026: one long run of "Strategic › Key account" lines was hard to read).
+ * `face` is what the filter's pill says once chosen.
  */
-export function categoryFilterOptions(tree: CategoryTree[]): { value: string; label: string }[] {
+export function categoryFilterOptions(tree: CategoryTree[]): { value: string; label: string; group?: string; face?: string }[] {
   return [
-    ...tree.flatMap((top) => [{ value: top.id, label: top.name }, ...top.children.map((c) => ({ value: c.id, label: `${top.name} › ${c.name}` }))]),
     { value: "none", label: "No category" },
+    ...tree.filter((top) => top.children.length === 0).map((top) => ({ value: top.id, label: top.name })),
+    ...tree
+      .filter((top) => top.children.length > 0)
+      .flatMap((top) => [
+        { value: top.id, label: `All of ${top.name}`, group: top.name, face: top.name },
+        ...top.children.map((c) => ({ value: c.id, label: c.name, group: top.name, face: `${top.name} › ${c.name}` })),
+      ]),
   ];
 }
 

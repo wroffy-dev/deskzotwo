@@ -2,7 +2,10 @@ import { getWording } from "@/lib/terms/server";
 import { slot } from "@/lib/terms/dictionary";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { listLeadBoard, listLeadsPaged } from "@/actions/lead";
+import { LeadKpiStrip } from "@/components/leads/lead-kpi-strip";
+import { countLeadsFor, leadKpisFor, leadPlaceFilterOptions, leadProductFilterOptions, listLeadBoard, listLeadsPaged } from "@/actions/lead";
+import { ChipParamFilter, FilterGroup } from "@/components/ui/filter-draft";
+import { BrandProductFilters, PlaceFilters } from "@/components/leads/lead-place-product-filters";
 import { companiesOutOfReach } from "@/lib/companies/out-of-reach";
 import { listAssignableUsers } from "@/actions/company";
 import { waitingEnquiries } from "@/actions/website-enquiries";
@@ -17,7 +20,7 @@ import { LeadSplitList } from "@/components/leads/lead-split-list";
 import { LeadDetail } from "@/components/leads/lead-detail";
 import { SplitListShell, SplitListEmpty, SplitListPage, resolveSelected } from "@/components/ui/split-list";
 import { getViewMode } from "@/actions/view-mode";
-import { ExportLeadsButton } from "@/components/leads/export-leads-button";
+import { LeadsMoreMenu } from "@/components/leads/leads-more-menu";
 import { ColumnPicker } from "@/components/ui/table-columns";
 import { SortControl } from "@/components/ui/sort-control";
 import { LEAD_SORTS } from "@/lib/tables/sort-options";
@@ -28,16 +31,16 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { PAGE_SIZES, resolvePage, resolvePageSize, totalPages } from "@/lib/pagination";
 import { leadStages, stagesOfLeads } from "@/lib/pipeline/server";
-import type { LeadSource, LeadStatus } from "@prisma/client";
 import { LEAD_SOURCE_LABELS, LEAD_SOURCE_VALUES } from "@/lib/leads/source";
 import { viewerReassignControls } from "@/lib/authz/reassign";
 import { requireUser } from "@/lib/session";
 import { hasEffectivePermission } from "@/actions/permission";
 import { listColumns } from "@/lib/custom-fields/server";
-import { customFilterParams, customFilterSetup, parseCustomFilters, type CustomFilterParams } from "@/lib/custom-fields/filters";
+import { customFilterParams, customFilterSetup, type CustomFilterParams } from "@/lib/custom-fields/filters";
 import { isModuleEnabled } from "@/actions/module";
 import { ModuleDisabledNotice } from "@/components/settings/module-disabled-notice";
-import { isQuoteFilter, QUOTE_FILTERS } from "@/lib/leads/quotes";
+import { QUOTE_FILTERS } from "@/lib/leads/quotes";
+import { leadListParamsFrom } from "@/lib/leads/list-params";
 import { leadQuotes, seesLeadQuotes } from "@/lib/leads/quote-status";
 import { ListFilter, Users } from "lucide-react";
 import { nurtureConfig } from "@/lib/nurture/server";
@@ -49,7 +52,7 @@ import { teammate } from "@/lib/ai/teammates-server";
  * the page size or the lead open in the split view. `status` has no control of its own here (links from
  * elsewhere set it), but it narrows the list, so clearing everything clears it too.
  */
-const LEAD_FILTER_PARAMS = ["q", "stage", "owner", "am", "source", "grade", "quote", "closeFrom", "closeTo", "status"] as const;
+const LEAD_FILTER_PARAMS = ["q", "stage", "owner", "am", "source", "grade", "quote", "closeFrom", "closeTo", "status", "brand", "item", "country", "state", "city", "added"] as const;
 
 /** The board sorts each column by the lead's own fields; what is worked out from other records only the list ranks. */
 const BOARD_SORTS = LEAD_SORTS.filter((o) => o.key !== "lastActivity" && o.key !== "nextFollowUp" && o.key !== "stageChanged");
@@ -74,6 +77,13 @@ export default async function LeadsPage({
     grade?: string;
     /** Has had a quotation sent, hasn't, or is missing one (src/lib/leads/quotes.ts). */
     quote?: string;
+    /** A brand, or one product, the lead asks for on its requirement lines (owner, 28 Nov 2026). */
+    brand?: string;
+    item?: string;
+    /** Where the lead's company is (owner, 28 Nov 2026). */
+    country?: string;
+    state?: string;
+    city?: string;
     sort?: string;
     dir?: string;
     page?: string;
@@ -101,30 +111,18 @@ export default async function LeadsPage({
   // Each lead's quotation (owner, 19 Oct 2026): a column, a filter and a card's badge — in a sales
   // pipeline, for somebody who may see sales documents.
   const quotesShown = shown.sales && (await seesLeadQuotes(user.id));
-  const filters = {
-    status: params.status as LeadStatus | undefined,
-    stage: params.stage || undefined,
-    pipeline: shown.key,
-    search: params.q,
-    ownerUserId: params.owner,
-    accountManagerId: params.am,
-    closeFrom: params.closeFrom,
-    closeTo: params.closeTo,
-    source: (LEAD_SOURCE_VALUES as readonly string[]).includes(params.source ?? "") ? (params.source as LeadSource) : undefined,
-    grade: (["HOT", "WARM", "COLD"] as const).find((g) => g === params.grade),
-    quote: quotesShown && isQuoteFilter(params.quote) ? params.quote : undefined,
-    sort: params.sort,
-    dir: params.dir,
-    customFilters: parseCustomFilters(params),
-  };
+  // Read as every reader of the list reads them (src/lib/leads/list-params.ts).
+  const filters = leadListParamsFrom(params as Record<string, string | undefined>, { pipeline: shown.key, quotes: quotesShown });
 
   // The list is paged; the board shows each column's first cards with its whole count, and "Show more"
   // (src/actions/lead.ts `listLeadBoard`) — every lead at once can't be drawn in a large workspace.
-  const [viewMode, listed, board, assignableUsers] = await Promise.all([
+  const [viewMode, listed, board, assignableUsers, productChoices, places] = await Promise.all([
     getViewMode("leads"),
     view === "list" ? listLeadsPaged({ ...filters, page, pageSize }) : null,
     view === "board" ? listLeadBoard(filters) : null,
     listAssignableUsers(),
+    leadProductFilterOptions(),
+    leadPlaceFilterOptions(),
   ]);
   const total = listed?.total ?? board?.total ?? 0;
 
@@ -163,6 +161,17 @@ export default async function LeadsPage({
   // The workspace's own words (Settings → Wording, src/lib/terms).
   const w = await getWording();
   const waiting = await waitingEnquiries().catch(() => 0);
+  // The last 30 days for the leads these filters match (owner, 29 Nov 2026) — on the list and the board, not the split
+  // view, whose pane needs the room. A card that narrows the list keeps every filter already on.
+  const split = view === "list" && viewMode === "split";
+  const kpis = split ? null : await leadKpisFor(filters).catch(() => null);
+  const narrowTo = (key: string, value: string) => {
+    const next = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1]));
+    next.delete("page");
+    next.delete("sel");
+    next.set(key, value);
+    return `/leads?${next.toString()}`;
+  };
 
   return (
     <SplitListPage active={view === "list" && viewMode === "split"}>
@@ -172,53 +181,92 @@ export default async function LeadsPage({
         parameter it always has, so the board, the table and the split list read the same choice.
       */}
       <ListHeader
+        oneRow
         title={slot(w, "Lead pipeline", "lead", "{one} pipeline")}
-        subtitle={inUse.length > 1 ? `${total} in ${shown.name}` : `${total} ${slot(w, "total leads", "lead", "total {many:lower}")}`}
+        subtitle={
+          <>
+            {inUse.length > 1 ? `${total} in ${shown.name}` : `${total} ${slot(w, "total leads", "lead", "total {many:lower}")}`}
+            {waiting > 0 && (
+              // Website enquiries held for review (src/lib/lead-capture/review.ts), for whoever decides them — under the count
+              // rather than a wide button among the actions, so the header stays one row (owner, 28 Nov 2026).
+              <>
+                {" · "}
+                <Link href="/leads/enquiries" title={`${waiting} website ${waiting === 1 ? "enquiry" : "enquiries"} waiting for review`} className="font-medium text-brand hover:underline">
+                  {waiting} to review
+                </Link>
+              </>
+            )}
+          </>
+        }
         search={<ToolbarSearch paramName="q" placeholder="Search" label={slot(w, "Search title or company", "company", "Search title or {one:lower}")} />}
         filters={
           <>
-            <SelectParamFilter variant="pill" icon={<ListFilter />} paramName="stage" label="Stage" options={activeStages.map((s) => ({ value: s.key, label: s.label }))} />
+            <SelectParamFilter searchable variant="pill" hideLabel icon={<ListFilter />} paramName="stage" label="Stage" allLabel="All stages" options={activeStages.map((s) => ({ value: s.key, label: s.label }))} />
             <SelectParamFilter searchable
               variant="pill"
+              hideLabel
               icon={<Users />}
               paramName="owner"
               label="Owner"
               allLabel="Everyone"
               options={[{ value: "unassigned", label: "Unassigned" }, ...assignableUsers.map((u) => ({ value: u.id, label: u.name }))]}
             />
-            <MoreFilters params={["am", "source", "grade", ...(quotesShown ? ["quote"] : []), ["closeFrom", "closeTo"]]} fields={fieldFilters}>
-              {/* Whose account the lead is on (owner, 30 Oct 2026) — the company's account manager, not the lead's owner. */}
-              <SelectParamFilter
-                variant="stacked"
-                paramName="am"
-                label="Account manager"
-                allLabel="Anyone"
-                options={[{ value: "unassigned", label: "Unassigned" }, ...assignableUsers.map((u) => ({ value: u.id, label: u.name }))]}
-              />
-              <SelectParamFilter variant="stacked" paramName="source" label="Source" options={LEAD_SOURCE_VALUES.map((s) => ({ value: s, label: LEAD_SOURCE_LABELS[s] }))} />
-              <SelectParamFilter
-                variant="stacked"
-                paramName="grade"
-                label="Score"
-                allLabel="Any"
-                options={[
-                  { value: "HOT", label: "Hot (70+)" },
-                  { value: "WARM", label: "Warm (40–69)" },
-                  { value: "COLD", label: "Cold (under 40)" },
-                ]}
-              />
-              {quotesShown && (
-                <SelectParamFilter variant="stacked" paramName="quote" label="Quotation" allLabel="Any" options={QUOTE_FILTERS.map((f) => ({ value: f.value, label: f.label }))} />
+            {/*
+              Grouped, with short choices as chips, and nothing applied until "Show N leads" (owner, 29 Nov 2026) — the
+              count from the address the choices would write (src/actions/lead.ts countLeadsFor).
+            */}
+            <MoreFilters
+              params={["brand", "item", "country", "state", "city", "am", "source", "grade", ...(quotesShown ? ["quote"] : []), ["closeFrom", "closeTo"]]}
+              fields={fieldFilters}
+              staged={{ count: countLeadsFor.bind(null, shown.key), one: slot(w, "lead", "lead", "{one:lower}"), many: slot(w, "leads", "lead", "{many:lower}") }}
+            >
+              <FilterGroup title="What they want" params={["brand", "item"]} open>
+                {/* By what the lead asks for — its requirement lines (owner, 28 Nov 2026). A new brand clears the product. */}
+                <BrandProductFilters brands={productChoices.brands} items={productChoices.items} />
+              </FilterGroup>
+              {places.length > 0 && (
+                <FilterGroup title="Where" params={["country", "state", "city"]}>
+                  {/* Where the company is — any of its locations (owner, 28 Nov 2026). A wider choice clears the narrower ones. */}
+                  <PlaceFilters places={places} />
+                </FilterGroup>
               )}
-              <DateRangePicker variant="stacked" fromParam="closeFrom" toParam="closeTo" label="Expected close" />
+              <FilterGroup title="Who" params={["am"]}>
+                {/* Whose account the lead is on (owner, 30 Oct 2026) — the company's account manager, not the lead's owner. */}
+                <SelectParamFilter
+                  searchable
+                  variant="stacked"
+                  paramName="am"
+                  label="Account manager"
+                  allLabel="Anyone"
+                  options={[{ value: "unassigned", label: "Unassigned" }, ...assignableUsers.map((u) => ({ value: u.id, label: u.name }))]}
+                />
+              </FilterGroup>
+              <FilterGroup title="Deal" params={["grade", "quote", "source", "closeFrom", "closeTo"]} open>
+                <ChipParamFilter
+                  paramName="grade"
+                  label="Score"
+                  options={[
+                    { value: "HOT", label: "Hot" },
+                    { value: "WARM", label: "Warm" },
+                    { value: "COLD", label: "Cold" },
+                  ]}
+                />
+                {quotesShown && <ChipParamFilter paramName="quote" label="Quotation" options={QUOTE_FILTERS.map((f) => ({ value: f.value, label: f.label }))} />}
+                <SelectParamFilter searchable variant="stacked" paramName="source" label="Source" allLabel="Any source" options={LEAD_SOURCE_VALUES.map((s) => ({ value: s, label: LEAD_SOURCE_LABELS[s] }))} />
+                <DateRangePicker variant="stacked" fromParam="closeFrom" toParam="closeTo" label="Expected close" />
+              </FilterGroup>
             </MoreFilters>
             <ClearFilters params={LEAD_FILTER_PARAMS} prefixes={[fieldFilters.prefix]} />
           </>
         }
         actions={
           <>
-            <SortControl options={view === "board" ? BOARD_SORTS : LEAD_SORTS} />
-            <ColumnPicker variant="toolbar" tableKey="leads" customColumns={customColumns.columns} />
+            <SortControl compact options={view === "board" ? BOARD_SORTS : LEAD_SORTS} />
+            {/* With the table, which is a laptop's; a phone or tablet lists cards (owner, 29 Nov 2026). */}
+            <span className="hidden xl:contents">
+              <ColumnPicker variant="toolbar" iconOnly tableKey="leads" customColumns={customColumns.columns} />
+            </span>
+            <span className="hidden md:contents">
             <ViewToggle
               view={view}
               mode={viewMode}
@@ -235,33 +283,31 @@ export default async function LeadsPage({
                 source: params.source,
                 grade: params.grade,
                 quote: params.quote,
+                brand: params.brand,
+                item: params.item,
+                country: params.country,
+                state: params.state,
+                city: params.city,
                 sort: params.sort,
                 dir: params.dir,
               }}
             />
-            <ExportLeadsButton />
-            {lookalikes && (
-              <Link href="/leads/lookalikes">
-                <Button size="sm" variant="secondary">Find lookalikes</Button>
-              </Link>
-            )}
-            {waiting > 0 && (
-              // Website enquiries held for review (src/lib/lead-capture/review.ts), for whoever decides them.
-              <Link href="/leads/enquiries">
-                <Button size="sm" variant="secondary">{waiting} website {waiting === 1 ? "enquiry" : "enquiries"} to review</Button>
-              </Link>
-            )}
-            {mayCreate && (
-              <Link href={inUse.length > 1 ? `/leads/new?pipeline=${encodeURIComponent(shown.key)}` : "/leads/new"}>
-                <Button size="sm">{slot(w, "New lead", "lead", "New {one:lower}")}</Button>
-              </Link>
-            )}
+            </span>
+            {/* Export and Find lookalikes behind "⋯", so the header is one row (owner, 28 Nov 2026). */}
+            <LeadsMoreMenu lookalikes={lookalikes} />
           </>
+        }
+        primary={
+          mayCreate ? (
+            <Link href={inUse.length > 1 ? `/leads/new?pipeline=${encodeURIComponent(shown.key)}` : "/leads/new"}>
+              <Button size="sm">{slot(w, "New lead", "lead", "New {one:lower}")}</Button>
+            </Link>
+          ) : undefined
         }
       />
 
       {inUse.length > 1 && (
-        <nav aria-label="Pipelines" className="mt-4 flex flex-wrap items-center gap-2">
+        <nav aria-label="Pipelines" className="-mx-4 mt-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0">
           {inUse.map((p) => (
             <Link
               key={p.id}
@@ -275,10 +321,12 @@ export default async function LeadsPage({
         </nav>
       )}
 
+      {kpis && <LeadKpiStrip kpis={kpis} hrefs={{ newLeads: narrowTo("added", "30"), qualified: narrowTo("status", "QUALIFIED"), hot: narrowTo("grade", "HOT") }} />}
+
       {view === "list" && viewMode === "split" ? (
         <SplitListShell
           countLabel={`${total} ${total === 1 ? slot(w, "lead", "lead", "{one:lower}") : slot(w, "leads", "lead", "{many:lower}")}`}
-          listPane={<LeadSplitList leads={leads} selectedId={selected} />}
+          listPane={<LeadSplitList leads={leads} selectedId={selected} stages={activeStages} />}
         >
           {selected ? <LeadDetail id={selected} /> : <SplitListEmpty message={slot(w, "No leads match these filters.", "lead", "No {many:lower} match these filters.")} />}
         </SplitListShell>

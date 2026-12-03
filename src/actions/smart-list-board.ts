@@ -20,6 +20,8 @@ import { checkRollup } from "@/lib/smart-lists/rollups";
 import { FORMULA_FORMATS, compileFormula, formulaOf, type Formula } from "@/lib/smart-lists/formulas";
 import { recomputeFormulas } from "@/lib/smart-lists/formula-server";
 import { emitValuesChanged } from "@/lib/automate/emit-smart-lists";
+import { BUILT_IN_COLUMNS, cleanSetup, setupFor, setupOf, type ColumnSetup } from "@/lib/smart-lists/columns";
+import { crmColumnsFor } from "@/lib/smart-lists/crm-values";
 import {
   LIMITS,
   cleanChecklist,
@@ -90,8 +92,8 @@ export type ListBoard = {
   values: Record<string, Record<string, unknown>>;
   /** Companies added by hand, among those asked about. */
   pinned: string[];
-  /** Who a Person column may name. */
-  people: { id: string; name: string }[];
+  /** Who a Person column may name — with the photo for their face. */
+  people: { id: string; name: string; photoUpdatedAt?: Date | string | null }[];
 };
 
 /** The list's columns, views and the values of `companyIds` — only those of them this person may see. */
@@ -107,7 +109,8 @@ export async function getListBoard(workbookId: string, companyIds: string[]): Pr
     db.workbookView.findMany({ where: { workbookId }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, name: true, kind: true, propertyId: true } }),
     // Only companies this person may see: an id asked for from anywhere else answers nothing.
     asked.length ? db.company.findMany({ where: { AND: [await companyScope(opened.userId), { id: { in: asked } }] }, select: { id: true } }) : Promise.resolve([]),
-    db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    // With their photo, so a Person column shows a face (owner, 29 Nov 2026).
+    db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, photoUpdatedAt: true } }),
   ]);
   const ids = seen.map((c) => c.id);
   const properties: BoardProperty[] = props.map((p) => ({
@@ -423,6 +426,60 @@ export async function deleteListView(id: string): Promise<ActionResult<null>> {
   if (!opened.canEdit) return { ok: false, error: SHAPE_ONLY };
   await db.workbookView.delete({ where: { id: view.id } });
   changed(view.workbookId);
+  return { ok: true, data: null };
+}
+
+// ─── Which columns a table shows (owner, 30 Nov 2026 — src/lib/smart-lists/columns.ts) ─────────────────────────────
+
+/** Each table's column setup: a saved view's by its id, the plain Table's by "". None on a workspace not migrated yet. */
+export async function listColumnSetups(workbookId: string): Promise<Record<string, ColumnSetup>> {
+  try {
+    const rows = await db.workbookColumnSetup.findMany({ where: { workbookId }, select: { viewId: true, columns: true } });
+    const out: Record<string, ColumnSetup> = {};
+    for (const r of rows) {
+      const s = setupOf(r.columns);
+      if (s) out[r.viewId ?? ""] = s;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Which columns a table shows and in what order — the plain Table (`viewId` null) or a saved table view — for whoever
+ * may shape the list. `shown`: the column keys in order; the rest of the list's are hidden. Null `shown`: back to all.
+ */
+export async function setListColumns(input: { workbookId: string; viewId?: string | null; shown: string[] | null }): Promise<ActionResult<null>> {
+  const opened = await openList(input?.workbookId);
+  if (!opened) return { ok: false, error: GONE };
+  if (!opened.canEdit) return { ok: false, error: SHAPE_ONLY };
+  if (!(await smartListsReady())) return { ok: false, error: NOT_YET };
+  const workbookId = opened.workbook.id;
+  let viewId: string | null = null;
+  if (input.viewId) {
+    const view = await db.workbookView.findFirst({ where: { id: input.viewId, workbookId }, select: { id: true, kind: true } });
+    if (!view) return { ok: false, error: "That view no longer exists." };
+    viewId = view.id;
+  }
+  const props = await db.workbookProperty.findMany({ where: { workbookId }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true } });
+  const own = opened.workbook.mode === "ROWS";
+  const base = [...(own ? [] : BUILT_IN_COLUMNS.map((c) => c.key)), ...props.map((p) => p.id)];
+  const crm = own ? [] : await crmColumnsFor(opened.userId);
+  try {
+    const existing = await db.workbookColumnSetup.findFirst({ where: { workbookId, viewId }, select: { id: true } });
+    if (input.shown === null) {
+      if (existing) await db.workbookColumnSetup.delete({ where: { id: existing.id } });
+    } else {
+      const setup = setupFor(cleanSetup({ order: input.shown }, new Set([...base, ...crm])).order, base);
+      const columns = setup as unknown as Prisma.InputJsonValue;
+      if (existing) await db.workbookColumnSetup.update({ where: { id: existing.id }, data: { columns } });
+      else await db.workbookColumnSetup.create({ data: { workbookId, viewId, columns } });
+    }
+  } catch {
+    return { ok: false, error: NOT_YET };
+  }
+  changed(workbookId);
   return { ok: true, data: null };
 }
 

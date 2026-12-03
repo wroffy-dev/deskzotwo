@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { CALL_RESULTS, CALL_RESULT_LABELS, QUICK_FIELDS, QUICK_MOMENTS, QUICK_MOMENT_LABELS, fieldsInOrder, fill, metaText, templateRefusal, type QuickMoment } from "@/lib/quick-messages/fields";
+import { ApprovedTemplateList } from "@/components/inbox/approved-template-list";
 
 type Draft = { id?: string; name: string; moment: QuickMoment; callResult: string; emailSubject: string; emailBody: string; whatsappBody: string; whatsappTemplateName: string; active: boolean; starter: boolean; attachment: { name: string; size: number } | null; wantsFile: boolean };
 
@@ -216,7 +217,8 @@ function Editor({ draft, onClose }: { draft: Draft; onClose: () => void }) {
         )}
         <div className="space-y-1.5">
           <Label htmlFor="mtMeta">Its template name at Meta</Label>
-          <Input id="mtMeta" value={d.whatsappTemplateName} onChange={(e) => set("whatsappTemplateName", e.target.value.trim())} placeholder="new_account_manager" />
+          <Input id="mtMeta" list="mtMeta-approved" value={d.whatsappTemplateName} onChange={(e) => set("whatsappTemplateName", e.target.value.trim())} placeholder="new_account_manager" />
+          <ApprovedTemplateList id="mtMeta-approved" />
           <p className="text-xs text-subtle">Leave empty until Meta approves it. Without it, this goes on WhatsApp only within 24 hours of the customer writing to you.</p>
         </div>
 

@@ -2,6 +2,8 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { planGate } from "@/components/settings/module-disabled-notice";
 import { InboxSettings } from "@/components/inbox/inbox-settings";
+import { WhatsAppStartSettings } from "@/components/inbox/whatsapp-start-settings";
+import { readStartSettings } from "@/lib/inbox/start-chat";
 import { can } from "@/lib/authz/resolve";
 import { db } from "@/lib/db";
 import { assignablePeople, inboxSettings } from "@/lib/inbox/server";
@@ -12,6 +14,9 @@ import { countKnowledgeForCustomers } from "@/lib/ai-knowledge/store";
 import { aiService } from "@/lib/ai/gateway";
 import { currentUser } from "@/lib/session";
 import { protocolFor } from "@/lib/tenancy/host";
+import { metaAppForPage } from "@/lib/inbox/meta-app";
+import { WhatsAppTemplates } from "@/components/inbox/whatsapp-templates";
+import { approvedTemplates, listTemplateViews, ownAccount, templateAccounts } from "@/lib/inbox/templates";
 
 /**
  * Settings › Customer inbox (owner, 24 Oct 2026; src/lib/inbox): the website bubbles and WhatsApp numbers
@@ -26,7 +31,7 @@ export default async function InboxSettingsPage() {
 
   const host = (await headers()).get("host") ?? "";
   const origin = `${protocolFor(host)}://${host}`;
-  const [channels, settings, people, provider, ai, replies, blocks, knowledgeForCustomers] = await Promise.all([
+  const [channels, settings, people, provider, ai, replies, blocks, knowledgeForCustomers, links, businessApp] = await Promise.all([
     db.inboxChannel.findMany({ orderBy: { createdAt: "asc" }, include: { _count: { select: { conversations: true } } } }),
     inboxSettings(),
     assignablePeople(),
@@ -37,7 +42,12 @@ export default async function InboxSettingsPage() {
     blockedCustomers(),
     // How many AI Knowledge files the bot may answer customers from (security audit, 11 Nov 2026 — SEC-46).
     countKnowledgeForCustomers(),
+    // The numbers connected from the WhatsApp Business app — asked on their own: none before the migration.
+    db.inboxWhatsAppLink.findMany({ select: { channelId: true } }).catch(() => []),
+    metaAppForPage(),
   ]);
+  const [templates, templateAccountList, own, approved] = await Promise.all([listTemplateViews(), templateAccounts(), ownAccount(), approvedTemplates()]);
+  const fromApp = new Set(links.map((l) => l.channelId));
   const read = channels.map((c) => ({ c, settings: channelSettings(c.settings, c.kind as InboxKind) }));
   const chargedIds = [...new Set(read.map((r) => r.settings.bot.ai.chargedTo).filter((v): v is string => !!v))];
   // What each website channel's AI has read of its site (owner, 31 Oct 2026).
@@ -68,11 +78,13 @@ export default async function InboxSettingsPage() {
           phoneNumberId: c.phoneNumberId,
           displayPhone: c.displayPhone,
           ownerUserId: c.ownerUserId,
+          fromApp: fromApp.has(c.id),
           settings: s,
           conversations: c._count.conversations,
           aiChargedTo: s.bot.ai.chargedTo ? (charged.get(s.bot.ai.chargedTo) ?? "somebody who has left") : null,
           pagesRead: pagesRead.get(c.id) ?? null,
         }))}
+        businessApp={!!businessApp}
         whatsapp={{
           webhookUrl: `${origin}/api/inbox/public/whatsapp`,
           verifyToken: settings.whatsappVerifyToken,
@@ -82,6 +94,10 @@ export default async function InboxSettingsPage() {
           language: settings.whatsappLanguage ?? "",
         }}
       />
+      {/* Templates made here and sent to Meta, or synced from WhatsApp Manager (owner, 27 Nov 2026 — Deskzo Inbox phase 1). */}
+      <WhatsAppTemplates initial={templates} accounts={templateAccountList} ownAccount={own} />
+      {/* Starting WhatsApp chats from a lead or contact: off until switched on here (owner, 27 Nov 2026). */}
+      <WhatsAppStartSettings initial={await readStartSettings()} approved={approved} />
     </div>
   );
 }

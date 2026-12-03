@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from "react";
 import type { z } from "zod";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
@@ -75,9 +75,9 @@ function LinkedRecord({ task }: { task: TaskRow }) {
   }
   if (task.lead) {
     return (
-      <Link href={leadPath(task.lead.leadSeq)} className="hover:underline">
+      <RecordLink href={leadPath(task.lead.leadSeq)} className="hover:underline">
         {task.lead.title}
-      </Link>
+      </RecordLink>
     );
   }
   if (task.ticket) {

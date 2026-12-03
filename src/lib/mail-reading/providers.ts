@@ -35,6 +35,8 @@ export type ReadMail = {
   sentAt: Date;
   snippet: string;
   bodyText: string;
+  /** The email as HTML, where the provider gave it — read for a signature's links (src/lib/email-contacts), never kept. */
+  bodyHtml?: string;
   hasAttachments: boolean;
 };
 
@@ -154,6 +156,7 @@ async function readGmail(token: string, since: Date, limit: number): Promise<Rea
       sentAt,
       snippet: s(m.snippet).slice(0, 300),
       bodyText: tidy(text.plain || fromHtml(text.html)),
+      bodyHtml: text.html.slice(0, BODY_MAX * 5),
       hasAttachments: text.attachments,
     });
   }
@@ -203,6 +206,7 @@ async function readZoho(token: string, z: NonNullable<Connection["zoho"]>, since
       sentAt: new Date(Number(m.receivedTime)),
       snippet: s(m.summary).slice(0, 300),
       bodyText: tidy(fromHtml(html) || s(m.summary)),
+      bodyHtml: html.slice(0, BODY_MAX * 5),
       hasAttachments: s(m.hasAttachment) === "1" || m.hasAttachment === true,
     });
   }

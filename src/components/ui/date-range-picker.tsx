@@ -1,5 +1,6 @@
 "use client";
 
+import { useFilterDraft } from "@/components/ui/filter-draft";
 import { useId, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
@@ -57,8 +58,10 @@ export function DateRangePicker({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const clock = useClock();
-  const urlFrom = fromISODate(searchParams.get(fromParam) ?? "");
-  const urlTo = fromISODate(searchParams.get(toParam) ?? "");
+  // Inside a staged More filters panel, the range waits for its Apply (src/components/ui/filter-draft.tsx).
+  const draft = useFilterDraft();
+  const urlFrom = fromISODate((draft ? draft.get(fromParam) : searchParams.get(fromParam)) ?? "");
+  const urlTo = fromISODate((draft ? draft.get(toParam) : searchParams.get(toParam)) ?? "");
 
   /**
    * `useId` and not a literal: this filter is rendered several times on one screen (created-on and
@@ -88,6 +91,13 @@ export function DateRangePicker({
   }
 
   function handleDone() {
+    if (draft) {
+      draft.set(fromParam, draftFrom ? toISODate(draftFrom) : "");
+      draft.set(toParam, draftTo ? toISODate(draftTo) : "");
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
     const params = new URLSearchParams(searchParams.toString());
     if (draftFrom) params.set(fromParam, toISODate(draftFrom));
     else params.delete(fromParam);

@@ -1,6 +1,7 @@
 "use server";
 
 import { writeOffOfInvoice, writeOffsFor } from "@/lib/receivables/write-off";
+import { refundedFrom } from "@/lib/receivables/refunded";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -308,8 +309,10 @@ export async function applyPaymentToInvoice(
   if (settled > settlement.balance + 0.001) {
     return { ok: false, error: `Only ${formatMoney(settlement.balance, invoice.currency)} is outstanding on that invoice.` };
   }
+  // Less what was paid back to the customer out of it (src/lib/receivables/refunds.ts).
+  const refundedBefore = (await refundedFrom([paymentId])).get(paymentId) ?? 0;
   const unapplied =
-    Math.round((Number(payment.amount) - payment.allocations.reduce((t, a) => t + takenFromPayment(a), 0)) * 100) / 100;
+    Math.round((Number(payment.amount) - payment.allocations.reduce((t, a) => t + takenFromPayment(a), 0) - refundedBefore) * 100) / 100;
   if (taken > unapplied + 0.001) {
     return {
       ok: false,
@@ -332,7 +335,8 @@ export async function applyPaymentToInvoice(
     if (!invoiceNow || invoiceNow.status === "CANCELLED") throw new SettlementRefused("That isn't an open invoice.");
     const balanceNow = settlementOf(invoiceNow, writtenOff).balance;
     if (settled > balanceNow + 0.001) throw new SettlementRefused(`Only ${formatMoney(balanceNow, invoice.currency)} is outstanding on that invoice now.`);
-    const unappliedNow = Math.round((Number(paymentNow.amount) - paymentNow.allocations.reduce((t, a) => t + takenFromPayment(a), 0)) * 100) / 100;
+    const refundedNow = (await refundedFrom([paymentId], tx)).get(paymentId) ?? 0;
+    const unappliedNow = Math.round((Number(paymentNow.amount) - paymentNow.allocations.reduce((t, a) => t + takenFromPayment(a), 0) - refundedNow) * 100) / 100;
     if (taken > unappliedNow + 0.001) throw new SettlementRefused(`Only ${formatMoney(unappliedNow, payment.currency)} of this payment is unapplied now.`);
     const lock = await tx.ledgerLock.findUnique({ where: { id: "global" }, select: { lockedUntil: true } });
     const on = firstOpenDate(settledOn, lock?.lockedUntil);

@@ -70,6 +70,7 @@ export default async function DevicesPage() {
           people={people.map((p) => ({ id: p.id, name: p.name }))}
           serverUrl={`${proto}://${host}`}
           serverIp={deviceServerIp()}
+          checkedAt={new Date().toISOString()}
         />
       </div>
     </div>

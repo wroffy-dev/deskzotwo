@@ -1,8 +1,7 @@
 "use client";
 
 import { Fragment, useState, useTransition } from "react";
-import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Download } from "lucide-react";
 import type { FormAttendance } from "@prisma/client";
@@ -228,9 +227,9 @@ export function ResponseTable({
                               <>
                                 {" "}
                                 Lead:{" "}
-                                <Link href={leadPath(row.lead.leadSeq)} className="underline">
+                                <RecordLink href={leadPath(row.lead.leadSeq)} className="underline">
                                   {row.lead.title}
-                                </Link>
+                                </RecordLink>
                               </>
                             )}
                           </p>

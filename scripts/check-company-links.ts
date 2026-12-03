@@ -13,7 +13,7 @@ import { execSync } from "node:child_process";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { directClient } from "../src/lib/tenancy/direct-client";
-import { CompanyLink, CompanyLinksProvider, leadsToCompanies, plainClasses } from "../src/components/companies/company-link";
+import { CompanyLink, CompanyLinksProvider, leadsToCompanies, plainClasses, sectionOf } from "../src/components/companies/company-link";
 import { companiesOutOfReach } from "../src/lib/companies/out-of-reach";
 import { decideModuleAccess } from "../src/lib/navigation";
 import { getModuleDefinition } from "../src/lib/modules";
@@ -39,11 +39,19 @@ async function main() {
   ok("one company out of reach, for somebody who opens others", draw(true, { shut: true }) === '<span class="font-medium">Acme</span>');
   ok("outside the app's layout it is a link, as before", draw(null).startsWith("<a "));
   ok("what leads to companies", leadsToCompanies("/companies") && leadsToCompanies("/companies/x#y") && !leadsToCompanies("/companies-old") && !leadsToCompanies("/customers"));
+  // Leads, orders and items the same way (owner, 27 Nov 2026).
+  const drawShut = (shut: ("leads" | "orders" | "items")[], href: string) =>
+    renderToStaticMarkup(h(CompanyLinksProvider, { open: true, shut, children: h(CompanyLink, { href, className: "text-brand hover:underline" }, "X") }));
+  ok("a lead is words for somebody without Leads", !drawShut(["leads"], "/leads/LEAD-000001").includes("<a") && drawShut([], "/leads/LEAD-000001").startsWith("<a "));
+  ok("  an order without Orders, an item without Items", !drawShut(["orders"], "/orders/ORD-000001").includes("<a") && !drawShut(["items"], "/items/ITM-000001?tab=stock").includes("<a"));
+  ok("  and each only its own", drawShut(["orders"], "/leads/LEAD-000001").startsWith("<a ") && drawShut(["leads"], "/companies/COM-000001").startsWith("<a "));
+  ok("the sections an address leads into", sectionOf("/leads") === "leads" && sectionOf("/orders/ORD-1#x") === "orders" && sectionOf("/items/x") === "items" && sectionOf("/leadsboard") === null && sectionOf("/documents/x") === null);
   ok("nothing left that looks like a link", plainClasses("hover:underline") === undefined && plainClasses("text-brand underline underline-offset-2 text-xs") === "text-xs");
 
   console.log("\n— Every screen —\n");
   // The merge, which only opens with the module itself.
-  const OWN = new Set(["src/components/companies/merge-wizard.tsx", "src/components/companies/company-link.tsx"]);
+  // …and the new document form's way back, which goes to a list when there's no lead or order.
+  const OWN = new Set(["src/components/companies/merge-wizard.tsx", "src/components/companies/company-link.tsx", "src/app/(dashboard)/documents/new/page.tsx"]);
   const files = execSync("git ls-files -co --exclude-standard src/components src/app", { encoding: "utf8", maxBuffer: 1 << 26 })
     .split("\n")
     .filter((f) => f.endsWith(".tsx") && !OWN.has(f));
@@ -57,12 +65,15 @@ async function main() {
     }
     // Each <Link …> or <a …>, to the end of its href.
     for (const m of text.matchAll(/<(?:Link|a)\s[^<>]*?href=\{([^}]*(?:\}[^}]*)?)\}/g)) {
-      if (/companyPath\(|`\/companies\/\$\{/.test(m[1]!)) past.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
+      if (/companyPath\(|leadPath\(|orderPath\(|itemPath\(|`\/(companies|leads|orders|items)\/\$\{/.test(m[1]!)) past.push(`${file}:${text.slice(0, m.index).split("\n").length}`);
     }
   }
-  ok(`no screen links to a company but through CompanyLink (${files.length} read)`, past.length === 0, past.length ? past : "");
+  ok(`no screen links to a company, lead, order or item but through RecordLink (${files.length} read)`, past.length === 0, past.length ? past : "");
   const layout = readFileSync("src/app/(dashboard)/layout.tsx", "utf8");
-  ok("the app's layout says whether this person opens them", layout.includes('<CompanyLinksProvider open={openModules.includes("companies")}>'));
+  ok(
+    "the app's layout says which of them this person opens",
+    layout.includes('<CompanyLinksProvider open={openModules.includes("companies")} shut={(["leads", "orders", "items"] as const).filter((m) => !openModules.includes(m))}>'),
+  );
 
   console.log("\n— Who may —\n");
   const def = getModuleDefinition("companies")!;

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FilterDraftContext, FilterGroup, type FilterDraft } from "@/components/ui/filter-draft";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { AnchoredPopover, insideAnchoredPopover } from "@/components/ui/anchored-popover";
@@ -59,7 +60,14 @@ export function MoreFilters({
   fields,
   children,
   resetParams = ["page"],
+  staged,
 }: {
+  /**
+   * Choices wait for Apply rather than reloading the list one by one (owner, 29 Nov 2026, the Leads list): the panel
+   * keeps them as a draft (src/components/ui/filter-draft.tsx), and the Apply button says how many records they would
+   * show — `count` answers that from the address they would write. The workspace's own fields keep their own Apply.
+   */
+  staged?: { count: (query: string) => Promise<number | null>; one: string; many: string };
   /** The URL parameters its filters write, a range as one group: each group in use counts once. */
   params: readonly (string | readonly string[])[];
   /** The workspace's own fields (src/lib/custom-fields/filters.ts `customFilterSetup`). */
@@ -81,6 +89,51 @@ export function MoreFilters({
   const attachPanel = useCallback((el: HTMLDivElement | null) => {
     if (el && !el.contains(document.activeElement)) el.querySelector<HTMLElement>("select, input, button[aria-haspopup]")?.focus();
   }, []);
+
+  // The staged draft: the address the panel would write, from the one it opened on.
+  const [draftQuery, setDraftQuery] = useState("");
+  const [count, setCount] = useState<number | null>(null);
+  const draft = useMemo<FilterDraft | null>(
+    () =>
+      staged
+        ? {
+            get: (key) => new URLSearchParams(draftQuery).get(key) ?? "",
+            set: (key, value, clears = []) =>
+              setDraftQuery((q) => {
+                const next = new URLSearchParams(q);
+                if (value) next.set(key, value);
+                else next.delete(key);
+                for (const c of clears) next.delete(c);
+                for (const r of resetParams) next.delete(r);
+                return next.toString();
+              }),
+          }
+        : null,
+    [staged, draftQuery, resetParams],
+  );
+  const countDraft = staged?.count;
+  useEffect(() => {
+    if (!open || !countDraft) return;
+    let live = true;
+    const wait = setTimeout(() => {
+      countDraft(draftQuery)
+        .then((n) => {
+          if (live) setCount(n);
+        })
+        .catch(() => {
+          if (live) setCount(null);
+        });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(wait);
+    };
+  }, [open, countDraft, draftQuery]);
+
+  function apply() {
+    router.push(draftQuery ? `${pathname}?${draftQuery}` : pathname);
+    setOpen(false);
+  }
 
   const inUse = params.filter((g) => (typeof g === "string" ? [g] : g).some((k) => !!searchParams.get(k))).length + (fields?.active ?? 0);
 
@@ -108,6 +161,12 @@ export function MoreFilters({
   }, [open]);
 
   function reset() {
+    if (staged) {
+      const next = new URLSearchParams(draftQuery);
+      for (const key of flat(params)) next.delete(key);
+      setDraftQuery(next.toString());
+      return;
+    }
     const next = new URLSearchParams(searchParams.toString());
     for (const key of flat(params)) next.delete(key);
     if (fields) for (const key of [...next.keys()]) if (key.startsWith(fields.prefix)) next.delete(key);
@@ -126,6 +185,7 @@ export function MoreFilters({
         onClick={() => {
           // Never wider than a phone's screen.
           setWidth(Math.min(340, window.innerWidth - 16));
+          if (!open) setDraftQuery(searchParams.toString());
           setOpen((v) => !v);
         }}
         className={cn(
@@ -147,12 +207,34 @@ export function MoreFilters({
         <div ref={attachPanel} role="dialog" aria-label="More filters">
           <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
             <p className="text-[13px] font-semibold text-text">More filters</p>
-            <button type="button" onClick={reset} disabled={inUse === 0} className="text-[12.5px] font-medium text-brand hover:underline disabled:pointer-events-none disabled:text-subtle">
+            <button type="button" onClick={reset} disabled={!staged && inUse === 0} className="text-[12.5px] font-medium text-brand hover:underline disabled:pointer-events-none disabled:text-subtle">
               Reset
             </button>
           </div>
-          <div className="space-y-3 p-3">{children}</div>
-          {fields && fields.fields.length > 0 && (
+          <FilterDraftContext.Provider value={draft}>
+            <div className={staged ? "max-h-[60vh] overflow-y-auto px-3 py-1" : "space-y-3 p-3"}>
+              {children}
+              {/* Staged, the workspace's own fields scroll with the rest, so the panel ends in one footer (owner, 29 Nov 2026). */}
+              {staged && fields && fields.fields.length > 0 && (
+                <FilterGroup title={`Your fields${fields.active ? ` (${fields.active} on)` : ""}`} params={[]} open={fields.active > 0}>
+                  <div className="-mx-3">
+                    <CustomFieldFilterForm setup={fields} resetParams={resetParams} title="" onApplied={() => setOpen(false)} />
+                  </div>
+                </FilterGroup>
+              )}
+            </div>
+          </FilterDraftContext.Provider>
+          {staged && (
+            <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2.5">
+              <button type="button" onClick={() => setOpen(false)} className="text-[12.5px] font-medium text-muted hover:text-text">
+                Cancel
+              </button>
+              <button type="button" onClick={apply} className="inline-flex h-8 items-center rounded-lg bg-brand px-3 text-[12.5px] font-semibold text-white hover:brightness-110">
+                {count === null ? "Apply" : `Show ${count.toLocaleString("en-IN")} ${count === 1 ? staged.one : staged.many}`}
+              </button>
+            </div>
+          )}
+          {!staged && fields && fields.fields.length > 0 && (
             <div className="border-t border-line">
               <CustomFieldFilterForm setup={fields} resetParams={resetParams} title="Your fields" onApplied={() => setOpen(false)} />
             </div>

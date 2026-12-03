@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { getWording } from "@/lib/terms/server";
 import { slot } from "@/lib/terms/dictionary";
 import { purchaseSavingsReport } from "@/actions/order";
@@ -134,9 +134,9 @@ export default async function PurchaseSavingsPage({ searchParams }: { searchPara
                   <tr key={l.id} className={`border-b border-line last:border-0 ${l.cancelled ? "text-subtle line-through" : ""}`}>
                     <td className="px-4 py-2.5">{DAY.format(new Date(`${l.recordedOn}T00:00:00Z`))}</td>
                     <td className="px-4 py-2.5 font-mono text-xs">
-                      <Link href={orderPath(l.orderSeq)} className="hover:underline">
+                      <RecordLink href={orderPath(l.orderSeq)} className="hover:underline">
                         {formatOrderId(l.orderSeq)}
-                      </Link>
+                      </RecordLink>
                       {l.cancelled && <span className="ml-1.5 font-sans no-underline">(cancelled)</span>}
                     </td>
                     <td className="px-4 py-2.5">

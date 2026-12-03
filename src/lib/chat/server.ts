@@ -284,13 +284,25 @@ export async function summariesFor(userId: string, onlyChatIds?: string[]): Prom
       select m."chatId", last.kind, last.body, last."deletedAt", last."senderId", last."senderName", last."attachmentCount"
       from chat_members m
       cross join lateral (
-        select msg.kind::text as kind, msg.body, msg."deletedAt", msg."senderId", u.name::text as "senderName",
-          (select count(*)::int from chat_attachments a where a."messageId" = msg.id) as "attachmentCount"
-        from chat_messages msg
-        left join users u on u.id = msg."senderId"
-        where msg."chatId" = m."chatId" and msg."createdAt" >= m."joinedAt" and (m."leftAt" is null or msg."createdAt" <= m."leftAt")
-        order by msg."createdAt" desc
-        limit 1
+        -- The newest message somebody wrote, not "Asha created the group" or "Ravi added Meena" (owner, 2 Dec 2026): a
+        -- system line only where nobody has written yet. The second branch is read only when the first finds nothing.
+        select pick.kind, pick.body, pick."deletedAt", pick."senderId",
+          (select u.name::text from users u where u.id = pick."senderId") as "senderName",
+          (select count(*)::int from chat_attachments a where a."messageId" = pick.id) as "attachmentCount"
+        from (
+          (select msg.id, msg.kind::text as kind, msg.body, msg."deletedAt", msg."senderId"
+          from chat_messages msg
+          where msg."chatId" = m."chatId" and msg.kind <> 'SYSTEM' and msg."createdAt" >= m."joinedAt" and (m."leftAt" is null or msg."createdAt" <= m."leftAt")
+          order by msg."createdAt" desc
+          limit 1)
+          union all
+          (select msg.id, msg.kind::text as kind, msg.body, msg."deletedAt", msg."senderId"
+          from chat_messages msg
+          where msg."chatId" = m."chatId" and msg."createdAt" >= m."joinedAt" and (m."leftAt" is null or msg."createdAt" <= m."leftAt")
+          order by msg."createdAt" desc
+          limit 1)
+          limit 1
+        ) pick
       ) last
       where m."userId" = ${userId} and m."chatId" in (${Prisma.join(chatIds)})`,
     unreadFor(userId, chatIds),

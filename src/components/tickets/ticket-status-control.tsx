@@ -7,7 +7,8 @@ import { updateTicketStatus } from "@/actions/ticket";
 import { ticketStatusValues } from "@/lib/validation/ticket";
 import { Select } from "@/components/ui/input";
 
-export function TicketStatusControl({ ticketId, status }: { ticketId: string; status: TicketStatus }) {
+/** `locked`: why this person may not change it (src/lib/tickets/who-updates.ts) — shown, not changeable. */
+export function TicketStatusControl({ ticketId, status, locked = null }: { ticketId: string; status: TicketStatus; locked?: string | null }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,8 @@ export function TicketStatusControl({ ticketId, status }: { ticketId: string; st
       <Select
         aria-label="Status"
         value={status}
-        disabled={isPending}
+        disabled={isPending || !!locked}
+        title={locked ?? undefined}
         onChange={(e) => handleChange(e.target.value as TicketStatus)}
         className="w-40"
       >

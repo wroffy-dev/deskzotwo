@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { moveLeadToPipeline, updateLeadDetails } from "@/actions/lead";
+import { ArrowRightLeft, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Dialog } from "@/components/ui/dialog";
@@ -66,8 +67,13 @@ export function LeadPipelineControls({
           setError(null);
           setEditing(details);
         }}
+        title="Edit"
+        aria-label="Edit"
+        className="max-md:w-9 max-md:px-0"
       >
-        Edit
+        {/* A phone's row has no room for words: a pencil alone, so the row needs no scrolling (owner, 2 Dec 2026). */}
+        <Pencil className="h-4 w-4 md:mr-1.5 md:h-3.5 md:w-3.5" aria-hidden />
+        <span className="max-md:sr-only">Edit</span>
       </Button>
       {moveTargets.length > 0 && (
         <Button
@@ -77,8 +83,12 @@ export function LeadPipelineControls({
             setError(null);
             setMoving({ pipelineId: moveTargets[0]!.id, stageId: moveTargets[0]!.stages[0]?.id ?? "" });
           }}
+          title="Move to pipeline"
+          aria-label="Move to pipeline"
+          className="max-md:w-9 max-md:px-0"
         >
-          Move to pipeline
+          <ArrowRightLeft className="h-4 w-4 md:mr-1.5 md:h-3.5 md:w-3.5" aria-hidden />
+          <span className="max-md:sr-only">Move to pipeline</span>
         </Button>
       )}
 

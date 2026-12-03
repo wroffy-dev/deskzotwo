@@ -1,6 +1,10 @@
 "use client";
 
+import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { checkInVisit } from "@/actions/visit";
+import { Button } from "@/components/ui/button";
 import { CompanyLink } from "@/components/companies/company-link";
 import type { VisitPurpose, VisitStatus } from "@prisma/client";
 import { Badge, Card } from "@/components/ui/card";
@@ -33,8 +37,44 @@ type VisitRow = {
 export function VisitsTable({ visits }: { visits: VisitRow[] }) {
   const clock = useClock();
   const w = useWording();
+  const today = clock.today();
   return (
-    <Card className="overflow-x-auto p-0">
+    <>
+    {/* Below xl (owner, 29 Nov 2026), a card a visit — when, who, why — with its next step on it. */}
+    <Card className="divide-y divide-line p-0 xl:hidden">
+      {visits.map((v) => {
+        const isToday = clock.dateKey(new Date(v.scheduledFor)) === today;
+        return (
+          <div key={v.id} className="px-4 py-3">
+            <Link href={visitPath(v.visitSeq)} className="block">
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-sm font-medium text-text">
+                  {isToday ? clock.time(v.scheduledFor) : `${clock.dayMonth(v.scheduledFor)}, ${clock.time(v.scheduledFor)}`} · {v.company.name}
+                </span>
+                <Badge tone={visitStatusTone[v.status]}>{visitStatusLabels[v.status]}</Badge>
+              </span>
+              <span className="mt-0.5 block truncate text-xs text-muted">
+                {[v.contact?.name, visitPurposeLabels[v.purpose], v.user.name].filter(Boolean).join(" · ")}
+                {v.status === "CHECKED_IN" && v.checkInAt ? ` · on site ${formatDuration(visitDuration(v.checkInAt, new Date()))}` : ""}
+              </span>
+            </Link>
+            {(v.status === "PLANNED" || v.status === "CHECKED_IN") && (
+              <div className="mt-2 flex gap-2">
+                {v.status === "PLANNED" ? (
+                  <CheckIn id={v.id} />
+                ) : (
+                  <Link href={visitPath(v.visitSeq)} className="inline-flex h-8 items-center rounded-base bg-brand px-3 text-sm font-medium text-brand-contrast">
+                    Write up
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {visits.length === 0 && <p className="px-4 py-10 text-center text-sm text-subtle">{slot(w, "No visits match this filter.", "visit", "No {many:lower} match this filter.")}</p>}
+    </Card>
+    <Card className="overflow-x-auto p-0 max-xl:hidden">
       <table className="w-full text-sm">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>
@@ -90,5 +130,32 @@ export function VisitsTable({ visits }: { visits: VisitRow[] }) {
         </tbody>
       </table>
     </Card>
+    </>
+  );
+}
+
+/** Check in from the list — the same action as the visit's own page. */
+function CheckIn({ id }: { id: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="flex items-center gap-2">
+      <Button
+        size="sm"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            setError(null);
+            const r = await checkInVisit(id);
+            if (!r.ok) return setError(r.error);
+            router.refresh();
+          })
+        }
+      >
+        {pending ? "Checking in…" : "Check in"}
+      </Button>
+      {error && <span className="text-xs text-danger">{error}</span>}
+    </span>
   );
 }

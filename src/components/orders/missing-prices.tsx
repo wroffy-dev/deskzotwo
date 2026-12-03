@@ -2,7 +2,7 @@
 
 import { workspacePack } from "@/lib/country-pack";
 import { useState, useTransition, type FormEvent } from "react";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { fillAllFromProductPrice, fillMissingPrices, importMissingPrices, type FillOutcome, type MissingPriceRow } from "@/actions/order-prices";
 import { Button } from "@/components/ui/button";
@@ -182,9 +182,9 @@ export function MissingPrices({ list, q }: { list: List; q: string }) {
                 {list.rows.map((r) => (
                   <tr key={r.id}>
                     <td className="px-3 py-2 font-mono text-xs">
-                      <Link href={`/orders/${r.ref}`} className="text-brand hover:underline">
+                      <RecordLink href={`/orders/${r.ref}`} className="text-brand hover:underline">
                         {r.ref}
-                      </Link>
+                      </RecordLink>
                       {r.isAddon && <span className="ml-1 font-sans text-[11px] text-subtle">added seats</span>}
                     </td>
                     <td className="px-3 py-2 text-text">{r.company.name}</td>

@@ -3,6 +3,8 @@ import { requireUser } from "@/lib/session";
 import { can } from "@/lib/authz/resolve";
 import { listKnowledgeFiles } from "@/lib/ai-knowledge/store";
 import { AiKnowledgeManager } from "@/components/settings/ai-knowledge-manager";
+import { AiKnowledgeFromTickets } from "@/components/settings/ai-knowledge-from-tickets";
+import { guidesFromTickets } from "@/actions/ticket-guides";
 
 export const metadata = { title: "AI Knowledge" };
 export const dynamic = "force-dynamic";
@@ -16,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function AiKnowledgePage() {
   const user = await requireUser();
   if (!(await can(user.id, "settings.manage"))) notFound();
-  const files = await listKnowledgeFiles();
+  const [files, fromTickets] = await Promise.all([listKnowledgeFiles(), guidesFromTickets()]);
   return (
     <div className="max-w-4xl space-y-4">
       <div>
@@ -32,7 +34,11 @@ export default async function AiKnowledgePage() {
           AI Knowledge isn&apos;t ready in this workspace yet — its database is being updated. Try again in a few minutes.
         </p>
       ) : (
-        <AiKnowledgeManager files={files} />
+        <>
+          {/* Guides from solved tickets — sent for approval, and problems worth a guide (owner, 29 Nov 2026). */}
+          {fromTickets && <AiKnowledgeFromTickets data={fromTickets} />}
+          <AiKnowledgeManager files={files} />
+        </>
       )}
     </div>
   );

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { Archive, Bell, ArchiveRestore, Building2, Globe, Pencil, Pin, PinOff, Target, Ticket, Trash2, Users } from "lucide-react";
 import type { NoteListItem } from "@/actions/note";
 import type { NoteColor } from "@/lib/validation/note";
@@ -79,10 +79,10 @@ function AttachedRecord({ note }: { note: NoteListItem }) {
   }
   if (note.lead) {
     return (
-      <Link href={leadPath(note.lead.leadSeq)} className="inline-flex items-center gap-1 hover:underline">
+      <RecordLink href={leadPath(note.lead.leadSeq)} className="inline-flex items-center gap-1 hover:underline">
         <Target className="h-3 w-3 shrink-0" />
         <span className="truncate">{note.lead.title}</span>
-      </Link>
+      </RecordLink>
     );
   }
   if (note.ticket) {

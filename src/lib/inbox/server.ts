@@ -24,7 +24,7 @@ import { searchKnowledge } from "@/lib/ai-knowledge/search";
 import { broadcast, onBroadcast } from "@/lib/cluster/hub";
 import { botGreeting, botReply, firstNameOf, typingMs, withName, type BotState, type Known } from "@/lib/inbox/bot";
 import { INBOX_LIMITS, channelSettings, conversationRef, detailsMissing, whatsappWindowOpen, withinHours, type ChannelSettings, type InboxKind } from "@/lib/inbox/settings";
-import { fetchWhatsAppMedia, markWhatsAppRead, sendWhatsApp, type InboundMedia, type InboundWhatsApp, type WhatsAppStatus } from "@/lib/inbox/whatsapp";
+import { fetchWhatsAppMedia, markWhatsAppRead, sendWhatsApp, type InboundMedia, type InboundWhatsApp, type WhatsAppEcho, type WhatsAppStatus } from "@/lib/inbox/whatsapp";
 import { countryOfNumber, pagePath, pagesOf, placeText, withPage } from "@/lib/inbox/visitor";
 import { TEAM_LIMITS, fileText, ratingOf, replyInText, sendableType } from "@/lib/inbox/team-rules";
 import { emailFollowUp } from "@/lib/inbox/follow-up";
@@ -397,7 +397,18 @@ export async function addMessage(
   conversationId: string,
   author: ConversationAuthor,
   body: string,
-  extra: { userId?: string | null; externalId?: string | null; templateName?: string | null; delivery?: ConversationDelivery | null; error?: string | null; at?: Date; media?: InboundMedia | null; file?: KeptFile | null } = {},
+  extra: {
+    userId?: string | null;
+    externalId?: string | null;
+    templateName?: string | null;
+    delivery?: ConversationDelivery | null;
+    error?: string | null;
+    at?: Date;
+    media?: InboundMedia | null;
+    file?: KeptFile | null;
+    /** Sent from the WhatsApp Business app on the phone (`receiveWhatsAppEcho`) — only ever on a migrated workspace. */
+    fromPhoneApp?: boolean;
+  } = {},
 ) {
   // Checked by the caller on the file itself; kept in the storage box when one is set up, the row holding a reference.
   // The callers ask for room first (`roomForFile`); should the workspace's storage fill in between — a WhatsApp file
@@ -429,6 +440,7 @@ export async function addMessage(
         ? { mediaMime: file.mime, mediaName: file.name, file: { create: { mime: file.mime, name: file.name, size: file.bytes.length, bytes: stored } } }
         : {}),
       ...(extra.at ? { createdAt: extra.at } : {}),
+      ...(extra.fromPhoneApp ? { fromPhoneApp: true } : {}),
     },
     select: { id: true, createdAt: true },
   });
@@ -616,6 +628,7 @@ export function resetBotAiDays() {
 async function afterCustomerMessage(conversationId: string, text: string, at: Date, opts: { first: boolean; externalId?: string | null; file?: boolean }): Promise<void> {
   const previous = await db.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { lastCustomerAt: true } });
   await db.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: at, lastCustomerAt: at, status: "OPEN", closedAt: null } });
+  await wake(conversationId);
   await linkCustomer(conversationId);
 
   const c = await db.conversation.findUniqueOrThrow({
@@ -1134,15 +1147,78 @@ export async function receiveWhatsApp(m: InboundWhatsApp): Promise<"stored" | "d
   return "stored";
 }
 
+/**
+ * What the business sent from the WhatsApp Business app on its phone, on a number connected from it (Meta's echo;
+ * src/lib/inbox/meta-app.ts): kept as the team's reply, marked as sent from the app — a rep's own number's as theirs,
+ * a shared number's as nobody's in particular. Owner, 27 Nov 2026: it counts as the team answering — the bot stops
+ * and the first response is timed — but it isn't the customer writing, so WhatsApp's 24 hours don't start again.
+ * A chat the business starts on the phone starts a conversation here. Meta retries, so one already kept is skipped.
+ */
+export async function receiveWhatsAppEcho(e: WhatsAppEcho): Promise<"stored" | "duplicate" | "no-channel"> {
+  const channel = await db.inboxChannel.findFirst({ where: { phoneNumberId: e.phoneNumberId, kind: "WHATSAPP", active: true }, select: { id: true, ownerUserId: true } });
+  if (!channel) return "no-channel";
+  if (await db.conversationMessage.findUnique({ where: { externalId: e.id }, select: { id: true } })) return "duplicate";
+  let c = await db.conversation.findFirst({
+    where: { channelId: channel.id, waId: e.to },
+    orderBy: { lastMessageAt: "desc" },
+    select: { id: true, firstResponseAt: true, lastMessageAt: true },
+  });
+  if (!c) {
+    c = await db.conversation.create({
+      data: { channelId: channel.id, kind: "WHATSAPP", waId: e.to, customerPhone: `+${e.to}`, botActive: false, assignedToUserId: channel.ownerUserId, lastMessageAt: e.at },
+      select: { id: true, firstResponseAt: true, lastMessageAt: true },
+    });
+    const country = countryOfNumber(e.to);
+    if (country) await db.conversation.updateMany({ where: { id: c.id }, data: { visitorCountry: country } }).catch(() => {});
+  }
+  try {
+    await addMessage(c.id, "AGENT", e.text, { userId: channel.ownerUserId, externalId: e.id, at: e.at, media: e.media ?? null, fromPhoneApp: true });
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2002") return "duplicate";
+    throw err;
+  }
+  await db.conversation.update({
+    where: { id: c.id },
+    data: { botActive: false, ...(e.at > c.lastMessageAt ? { lastMessageAt: e.at } : {}), ...(c.firstResponseAt ? {} : { firstResponseAt: e.at }) },
+  });
+  await announce(c.id);
+  return "stored";
+}
+
 const RANK: Record<WhatsAppStatus["status"], number> = { SENT: 1, DELIVERED: 2, READ: 3, FAILED: 4 };
 
 /** A receipt for one of ours: it only moves forward (read never goes back to delivered). */
 export async function applyWhatsAppStatus(st: WhatsAppStatus): Promise<void> {
   const row = await db.conversationMessage.findUnique({ where: { externalId: st.id }, select: { id: true, delivery: true, conversationId: true } });
-  if (!row) return;
+  if (!row) return applyCampaignStatus(st);
   if (row.delivery && RANK[row.delivery] >= RANK[st.status]) return;
   await db.conversationMessage.update({ where: { id: row.id }, data: { delivery: st.status, ...(st.error ? { error: st.error.slice(0, 300) } : {}) } });
   await announce(row.conversationId);
+}
+
+/** A campaign's (or a workflow's) WhatsApp message, as the mail log and the campaign's report count it: read is "opened". */
+const CAMPAIGN_EVENT = { DELIVERED: "DELIVERED", READ: "OPEN", FAILED: "FAILED" } as const;
+const CAMPAIGN_STATUS = { DELIVERED: "DELIVERED", READ: "OPENED", FAILED: "FAILED" } as const;
+const CAMPAIGN_RANK: Record<string, number> = { QUEUED: 0, SENDING: 1, SENT: 2, DELIVERED: 3, OPENED: 4, CLICKED: 5, BOUNCED: 6, COMPLAINED: 7, FAILED: 6 };
+
+/**
+ * WhatsApp's receipt for a message that isn't a conversation's — one Marketing sent (a campaign, a journey, a notice):
+ * its event kept once (Meta retries; the event's own id is Meta's message id and the status), and its status moved on,
+ * never back. Owner, 27 Nov 2026 — broadcasts with delivered and read reports (Deskzo Inbox phase 1).
+ */
+async function applyCampaignStatus(st: WhatsAppStatus): Promise<void> {
+  if (st.status === "SENT") return;
+  const message = await db.marketingMessage.findFirst({ where: { providerMessageId: st.id, channel: "WHATSAPP" }, select: { id: true, status: true } });
+  if (!message) return;
+  try {
+    await db.messageEvent.create({ data: { messageId: message.id, type: CAMPAIGN_EVENT[st.status], providerEventId: `wa:${st.id}:${st.status}`, detail: st.error?.slice(0, 300) ?? null } });
+  } catch {
+    return; // Kept already: Meta sent it again.
+  }
+  const next = CAMPAIGN_STATUS[st.status];
+  if ((CAMPAIGN_RANK[next] ?? 0) > (CAMPAIGN_RANK[message.status] ?? 0)) {
+    await db.marketingMessage.update({ where: { id: message.id }, data: { status: next, ...(st.error ? { error: st.error.slice(0, 300) } : {}) } });
+  }
 }
 
 // ─── Staff ───────────────────────────────────────────────────────────────────────────────────────
@@ -1187,7 +1263,7 @@ async function markRead(conversationId: string, userId: string, at = new Date())
 }
 
 /** Words the workspace keeps from customers (the word filter's tickets list), in a staff member's reply. */
-async function refusedWords(text: string): Promise<string | null> {
+export async function refusedWords(text: string): Promise<string | null> {
   const filter = await activeWordFilter("TICKETS");
   const found = filter ? [...new Set(filter.find(text))] : [];
   if (!found.length) return null;
@@ -1488,6 +1564,7 @@ export async function setConversationStatus(viewer: InboxViewer, id: string, sta
   const me = await db.user.findUnique({ where: { id: viewer.id }, select: { name: true } });
   await db.conversation.update({ where: { id: c.id }, data: { status, closedAt: status === "CLOSED" ? new Date() : null, ...(status === "CLOSED" ? { botActive: false } : {}) } });
   await addMessage(c.id, "SYSTEM", `${me?.name ?? "Somebody"} ${status === "CLOSED" ? "closed it" : "reopened it"}`, { userId: viewer.id });
+  if (status === "CLOSED") await wake(c.id);
   if (status === "CLOSED") await askRating(c);
   await announce(c.id);
   return { ok: true, data: null };
@@ -1581,7 +1658,49 @@ export async function staffMakeTicket(viewer: InboxViewer, id: string, rawTitle:
 
 // ─── Lists ───────────────────────────────────────────────────────────────────────────────────────
 
-export type InboxView = "mine" | "unassigned" | "open" | "closed";
+export type InboxView = "mine" | "unassigned" | "open" | "snoozed" | "closed";
+
+/** The longest a conversation may be snoozed. */
+export const SNOOZE_MAX_MS = 30 * 86_400_000;
+
+/**
+ * The conversations snoozed now, with when each wakes. Read on its own: nothing is snoozed on a workspace not migrated yet,
+ * and the lists work as they did.
+ */
+async function snoozedNow(now = new Date()): Promise<Map<string, Date>> {
+  const rows = await db.conversationSnooze.findMany({ where: { until: { gt: now } }, select: { conversationId: true, until: true }, take: 2000 }).catch(() => []);
+  return new Map(rows.map((r) => [r.conversationId, r.until]));
+}
+
+/** A snooze lifted — the customer wrote, or it was closed. Never throws. */
+async function wake(conversationId: string): Promise<void> {
+  await db.conversationSnooze.deleteMany({ where: { conversationId } }).catch(() => undefined);
+}
+
+/**
+ * Snoozed until a time (owner, 27 Nov 2026 — Deskzo Inbox phase 1): out of Mine, Unassigned and All open, in Snoozed, until
+ * then or until the customer writes. Null wakes it now. Only an open conversation; at most 30 days.
+ */
+export async function snoozeConversation(viewer: InboxViewer, id: string, until: Date | null, now = new Date()): Promise<StaffResult> {
+  const c = await visibleConversation(viewer, id);
+  if (!c) return { ok: false, error: NOT_FOUND };
+  const me = await db.user.findUnique({ where: { id: viewer.id }, select: { name: true } });
+  if (until === null) {
+    const had = await db.conversationSnooze.deleteMany({ where: { conversationId: c.id } });
+    if (had.count) await addMessage(c.id, "SYSTEM", `${me?.name ?? "Somebody"} woke it`, { userId: viewer.id });
+    await announce(c.id);
+    return { ok: true, data: null };
+  }
+  if (c.status !== "OPEN") return { ok: false, error: "Only an open conversation can be snoozed." };
+  if (Number.isNaN(until.getTime()) || until.getTime() <= now.getTime() + 60_000) return { ok: false, error: "Snooze it until a time ahead." };
+  if (until.getTime() > now.getTime() + SNOOZE_MAX_MS) return { ok: false, error: "Snooze it for 30 days at most." };
+  await db.conversationSnooze.upsert({ where: { conversationId: c.id }, create: { conversationId: c.id, until, byUserId: viewer.id }, update: { until, byUserId: viewer.id } });
+  // The time as the workspace's clock says it: "28 Nov, 9:30 am".
+  const when = new Intl.DateTimeFormat("en-IN", { timeZone: (await workspaceClock()).zone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(until);
+  await addMessage(c.id, "SYSTEM", `${me?.name ?? "Somebody"} snoozed it until ${when}`, { userId: viewer.id });
+  await announce(c.id);
+  return { ok: true, data: null };
+}
 
 export type InboxRow = {
   id: string;
@@ -1602,6 +1721,8 @@ export type InboxRow = {
   tags: string[];
   /** The customer's rating once it closed. */
   rating: "GOOD" | "BAD" | null;
+  /** Snoozed until then; null, not snoozed. */
+  snoozedUntil: string | null;
 };
 
 const customerLabel = (c: { customerName: string | null; customerPhone: string | null; customerEmail: string | null; kind: string }) =>
@@ -1624,14 +1745,18 @@ function customerAsSeen<T extends { contactId: string | null; customerPhone: str
 }
 
 export async function listConversations(viewer: InboxViewer, filter: { view: InboxView; channelId?: string | null; q?: string | null; tag?: string | null }): Promise<InboxRow[]> {
+  const snoozed = await snoozedNow();
+  const awake: Prisma.ConversationWhereInput = snoozed.size ? { id: { notIn: [...snoozed.keys()] } } : {};
   const view: Prisma.ConversationWhereInput =
     filter.view === "mine"
-      ? { status: "OPEN", assignedToUserId: viewer.id }
+      ? { status: "OPEN", assignedToUserId: viewer.id, ...awake }
       : filter.view === "unassigned"
-        ? { status: "OPEN", assignedToUserId: null }
+        ? { status: "OPEN", assignedToUserId: null, ...awake }
         : filter.view === "closed"
           ? { status: "CLOSED" }
-          : { status: "OPEN" };
+          : filter.view === "snoozed"
+            ? { status: "OPEN", id: { in: [...snoozed.keys()] } }
+            : { status: "OPEN", ...awake };
   const q = filter.q?.replace(/\s+/g, " ").trim().slice(0, 80);
   const tag = filter.tag?.trim().toLowerCase().slice(0, TEAM_LIMITS.tag) || null;
   // A linked customer's number or email this person sees masked isn't searched (`customerAsSeen`), as the Contacts list
@@ -1704,6 +1829,7 @@ export async function listConversations(viewer: InboxViewer, filter: { view: Inb
     visits: seen.get(c.id)?.visitCount ?? 1,
     tags: seen.get(c.id)?.tags ?? [],
     rating: ratingValue(seen.get(c.id)?.rating),
+    snoozedUntil: snoozed.get(c.id)?.toISOString() ?? null,
   }));
 }
 
@@ -1717,10 +1843,12 @@ const ratingValue = (v: string | null | undefined): "GOOD" | "BAD" | null => (v 
 export async function unreadCount(viewer: InboxViewer): Promise<number> {
   const rows = await db.conversation.findMany({
     where: { AND: [visibleWhere(viewer), { status: "OPEN", lastCustomerAt: { not: null }, OR: [{ assignedToUserId: viewer.id }, { assignedToUserId: null }] }] },
-    select: { lastCustomerAt: true, reads: { where: { userId: viewer.id }, select: { readAt: true } } },
+    select: { id: true, lastCustomerAt: true, reads: { where: { userId: viewer.id }, select: { readAt: true } } },
     take: 500,
   });
-  return rows.filter((c) => !c.reads[0] || c.reads[0].readAt < c.lastCustomerAt!).length;
+  // A snoozed one waits until it wakes — the customer writing wakes it.
+  const snoozed = await snoozedNow();
+  return rows.filter((c) => !snoozed.has(c.id) && (!c.reads[0] || c.reads[0].readAt < c.lastCustomerAt!)).length;
 }
 
 export type InboxMessage = {
@@ -1734,6 +1862,8 @@ export type InboxMessage = {
   at: string;
   /** A file in it — the customer's or the team's — opened through /api/inbox/files/<message id>. */
   media: { mime: string | null; name: string | null } | null;
+  /** Sent from the WhatsApp Business app on the phone, not from Deskzo. */
+  fromPhoneApp: boolean;
 };
 
 export type InboxDetail = InboxRow & {
@@ -1881,6 +2011,11 @@ export async function conversationDetail(viewer: InboxViewer, id: string): Promi
     c.contactId ? Promise.resolve([] as OnFile[]) : undecided(c.id),
   ]);
   const seen = customerAsSeen(await contactMasker(viewer.id, "list", c.contactId ? [c.contactId] : []), c);
+  // Replies sent from the WhatsApp Business app, read by name on their own: none on a workspace not migrated yet.
+  const fromApp =
+    c.kind === "WHATSAPP"
+      ? new Set((await db.conversationMessage.findMany({ where: { conversationId: c.id, fromPhoneApp: true }, select: { id: true } }).catch(() => [])).map((m) => m.id))
+      : new Set<string>();
   return {
     id: c.id,
     ref: conversationRef(c.seq),
@@ -1898,6 +2033,7 @@ export async function conversationDetail(viewer: InboxViewer, id: string): Promi
     visits: visitor?.visits ?? 1,
     tags: team?.tags ?? [],
     rating: ratingValue(team?.rating),
+    snoozedUntil: (await snoozedNow()).get(c.id)?.toISOString() ?? null,
     ratingComment: team?.ratingComment ?? null,
     blocked,
     couldBe,
@@ -1934,6 +2070,7 @@ export async function conversationDetail(viewer: InboxViewer, id: string): Promi
       error: m.error,
       at: m.createdAt.toISOString(),
       media: m.mediaId || m.mediaMime ? { mime: m.mediaMime, name: m.mediaName } : null,
+      fromPhoneApp: fromApp.has(m.id),
     })),
     visitor,
     previousConversations: earlier,
@@ -1961,7 +2098,7 @@ export type InboxFile = { ok: true; bytes: Buffer; mime: string; name: string | 
 export async function conversationFile(viewer: InboxViewer, messageId: string): Promise<InboxFile> {
   const m = await db.conversationMessage.findUnique({
     where: { id: messageId },
-    select: { id: true, mediaId: true, mediaMime: true, mediaName: true, conversation: { select: { assignedToUserId: true, channel: { select: { ownerUserId: true } } } }, file: { select: { bytes: true, mime: true, name: true } } },
+    select: { id: true, mediaId: true, mediaMime: true, mediaName: true, conversation: { select: { assignedToUserId: true, channel: { select: { ownerUserId: true, phoneNumberId: true } } } }, file: { select: { bytes: true, mime: true, name: true } } },
   });
   if (!m || (!m.mediaId && !m.file) || !mayRead(viewer, m.conversation)) return { ok: false, status: 404, error: "That file isn't there, or isn't yours to see." };
   if (m.file) {
@@ -1970,7 +2107,7 @@ export async function conversationFile(viewer: InboxViewer, messageId: string): 
     return bytes ? { ok: true, bytes, mime: m.file.mime, name: m.file.name } : { ok: false, status: 404, error: "That file isn't there any more." };
   }
   if (!m.mediaId) return { ok: false, status: 404, error: "That file isn't there, or isn't yours to see." };
-  const fetched = await fetchWhatsAppMedia(m.mediaId);
+  const fetched = await fetchWhatsAppMedia(m.mediaId, m.conversation.channel.phoneNumberId);
   if (!fetched.ok) return { ok: false, status: 502, error: fetched.error };
   const mime = fetched.mime || m.mediaMime || "application/octet-stream";
   // Kept in the storage box when one is set up, the row holding a reference. With the workspace's storage full it is

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { setLeadLimitTrigger, type LeadLimitTriggerView } from "@/actions/lead-limits";
@@ -105,9 +105,9 @@ export function LeadLimitTrigger({ state }: { state: LeadLimitTriggerView }) {
                       <td className="whitespace-nowrap py-2 pr-3 text-muted">{w.atText}</td>
                       <td className="px-3 py-2">
                         {w.lead ? (
-                          <Link href={`/leads/${w.lead.id}`} className="text-brand hover:underline">
+                          <RecordLink href={`/leads/${w.lead.id}`} className="text-brand hover:underline">
                             {w.lead.label}
-                          </Link>
+                          </RecordLink>
                         ) : (
                           <span className="text-subtle">Deleted since</span>
                         )}

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { History, MessageSquare, Send, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { FaceOf } from "@/components/smart-lists/cells";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { commentOnRow, deleteRowComment, rowActivity, type RowActivity } from "@/actions/smart-list-team";
@@ -95,6 +96,7 @@ export function RowActivityPanel({ workbookId, rowKey, own, canEdit }: { workboo
             {data.comments.map((c) => (
               <li key={c.id} className="group rounded-base bg-surface-sunken px-3 py-2 text-sm">
                 <div className="mb-0.5 flex items-center gap-2 text-xs text-subtle">
+                  {c.author && !c.byGuest && <FaceOf name={c.author} />}
                   <span className="font-medium text-muted">{c.author ?? "Somebody"}</span>
                   {c.byGuest && <span className="rounded bg-info-bg px-1 text-info">guest</span>}
                   {c.byGuest && c.team && <span>{c.team}</span>}
@@ -181,11 +183,14 @@ export function RowActivityPanel({ workbookId, rowKey, own, canEdit }: { workboo
         ) : (
           <ol className="space-y-1.5">
             {history.map((h) => (
-              <li key={h.id} className="text-xs">
+              <li key={h.id} className="flex items-start gap-1.5 text-xs">
+                {h.by && <FaceOf name={h.by} />}
+                <span className="min-w-0">
                 <span className="text-text">{h.text}</span>
                 <span className="text-subtle">
                   {" "}
                   — {h.by ?? "Deskzo"}, {when(h.at)}
+                </span>
                 </span>
               </li>
             ))}

@@ -10,7 +10,7 @@ import { SelectParamFilter } from "@/components/ui/select-param-filter";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { PAGE_SIZES, resolvePage, resolvePageSize, totalPages } from "@/lib/pagination";
-import { TasksWorkspace } from "@/components/tasks/tasks-workspace";
+import { NewTaskButton, TasksWorkspace } from "@/components/tasks/tasks-workspace";
 import { PRIORITY_LABELS, TASK_PRIORITIES, TASK_SORTS, type TaskSort } from "@/lib/tasks/rules";
 
 /**
@@ -94,6 +94,7 @@ export default async function TasksPage({
     <div>
       <ListHeader
         title="Tasks"
+        primary={<NewTaskButton className="md:hidden" />}
         subtitle={
           <>
             {whose} — {result.total} total · {counts.open} open{counts.overdue > 0 && ` · ${counts.overdue} overdue`}

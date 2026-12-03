@@ -23,7 +23,7 @@ export const SETUP_MODELS = {
     "SecurityPolicy", "SecuritySettings", "SignInRule", "WorkplaceSettings", "UserDevice", "AppDevice", "UserPhoto",
     // Which Microsoft, Google or Zoho identity each account signs in with: kept with the account it belongs to.
     "UserSsoIdentity",
-    "TablePreference", "PageLayout", "NotificationPreference", "DigitalCard",
+    "TablePreference", "PageLayout", "NotificationPreference", "DesktopAlertChoice", "DigitalCard",
     // Which menu pages a role doesn't see: part of what the role is.
     "RoleHiddenPage",
   ],
@@ -90,6 +90,14 @@ export const SETUP_MODELS = {
     "NotificationEmailWording", "NotificationEmailLayout", "QuickTemplate", "QuickTemplateFile",
     // Who may read whose mailbox, and how far each has been read (owner, 23 Nov 2026 — src/lib/mail-reading).
     "MailReadSettings", "MailReadGrant", "MailReadCursor",
+    // Contacts from email's Skip List (src/lib/email-contacts): the workspace's choice, kept.
+    "EmailContactSkip",
+    // The privacy notice and who answers concerns (the DPDP toolkit, src/lib/privacy): the workspace's words, kept.
+    "PrivacySettings", "PrivacyNotice",
+    // Email follow-ups' switches (owner, 27 Nov 2026 — src/lib/email-followups): the workspace's choice, kept.
+    "EmailFollowUpSettings",
+    // What WhatsApp is used for besides the inbox, and with which template (owner, 28 Nov 2026 — src/lib/whatsapp-uses).
+    "WhatsAppUse",
   ],
   "Marketing set-up": [
     "MessagingProvider", "MarketingTemplate", "MarketingAsset", "Audience", "Journey", "JourneyStep", "InboundForm",
@@ -104,6 +112,8 @@ export const SETUP_MODELS = {
     "CallRecordingSettings",
     // Whether website enquiries wait for review.
     "LeadReviewSettings",
+    // Which signals lead scores leave out (owner, 28 Nov 2026 — src/lib/leads/score.ts): the workspace's choice, kept.
+    "LeadScoreSettings",
     "AutomationWorkflow", "AutomationVersion", "AutomationTrigger", "AutomationConnection", "AutomationWebhook",
     "AutomationTemplate", "AutomationSettings",
   ],
@@ -116,6 +126,12 @@ export const SETUP_MODELS = {
     // Whether the public document search is on.
     "VerifiableSettings",
     "InboxChannel", "InboxSettings", "InboxKnowledgePage", "InboxSavedReply", "InboxAgentStatus",
+    // WhatsApp in the inbox (owner, 27 Nov 2026 — Deskzo Inbox phase 1): a number connected from the WhatsApp Business
+    // app, the inbox's WhatsApp Business account, its message templates, and whether people may start a chat — how the
+    // inbox is set up, kept with its channels.
+    "InboxWhatsAppLink", "InboxWhatsAppAccount", "WhatsAppTemplate", "InboxWhatsappStart",
+    // Which AI teammates are switched on (owner, 23 Nov 2026 — src/lib/ai/teammate-switches.ts), kept as their names are.
+    "AiTeammateSwitch",
     // Reports people built, who they're shared with and who starred them, as a page layout is. When last opened goes.
     "SavedReport", "SavedReportShare", "SavedReportFavourite",
   ],
@@ -135,7 +151,7 @@ export const RECORD_MODELS = [
   "ApprovalRequest", "Asset", "AssetMovement", "AttendanceDay", "AttendanceException", "AttendanceLocation",
   "AttendanceRegularisation", "AuditLog", "AutomationEffect", "AutomationEvent", "AutomationEventWait",
   "AutomationRun", "AutomationRunStep", "AutomationUsage", "BankReconciliation", "BankStatementLine",
-  "BiometricPunch", "Booking", "BookingDetail", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",
+  "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",
   "CardCampaignMember", "CardContact", "CardEvent", "Celebration", "CelebrationSeen", "Chat", "ChatAttachment",
   "ChatMember", "ChatMessage", "ChatPin", "ChatPresence", "ChatReaction", "CloseMonth", "CloseTask",
   "CloseTaskAttachment", "CommissionPartyAccount", "CommissionPartyLink", "Company", "CompanyBankAccount", "CompanyGroup", "CompanyGroupMember", "ComplianceFiling",
@@ -150,7 +166,7 @@ export const RECORD_MODELS = [
   "MarketingList", "MarketingListMember", "MarketingMessage", "MarketingTick", "MessageEvent", "Migration", "MigrationBalance",
   "ArchivedDocument", "ArchivedDocumentFile", "ZohoPull", "ZohoPullPage", "TallyExport", "TallyExportRecord", "MigrationAccount", "MigrationFile", "MigrationRecord", "NetworkAddress",
   "Notification", "NotificationEmailClaim", "OldProposal", "OldProposalFile", "OldProposalImport", "OldProposalMade", "OrderExpense", "OrderPriceChange", "OrderRebate", "OrderStepChange", "PastOrderEntry",
-  "PasswordResetToken", "Payment", "PaymentAllocation", "PaymentFollowUp", "PayrollRun", "Payslip", "UaePayrollRun", "UaePayslip", "InvoiceWriteOff",
+  "PasswordResetToken", "Payment", "PaymentAllocation", "PaymentFollowUp", "PayrollRun", "Payslip", "UaePayrollRun", "UaePayslip", "InvoiceWriteOff", "CustomerRefund",
   "PermissionChange", "PortalLogin", "PortalRequest", "Prize", "PrizeAnnouncement", "PrizeWinner", "Project",
   "ProjectBillingMilestone", "ProjectCredential", "ProjectDocument", "ProjectMilestone", "ProjectRisk",
   "ProjectStakeholder", "ProjectUpdate", "Proposal", "PurchaseSaving", "RebateAllocation", "RebateProgramme",
@@ -160,7 +176,7 @@ export const RECORD_MODELS = [
   "StockDocumentLine", "StockMovement", "StockReservation", "SupportEmail", "SupportEmailAttachment", "Suppression",
   "Survey", "SurveyAnswer", "SurveyParticipation", "SurveyQuestion", "SurveyResponse", "SurveyTarget", "Task",
   "TaskAttachment", "TaskChallenge", "TaskChecklistItem", "TaskComment", "TaskReminder", "TaskStar", "TaskTimeLog",
-  "TaxDeclaration", "TdsCertificate", "TdsChallan", "TdsChallanLink", "TdsStatement", "LegacyImport", "LegacyImportFile", "LegacyImportChunk", "LegacyImportRecord", "LegacyImportError", "LegacyMatch", "Ticket", "TicketComment", "TradeDocument", "TradeDocumentLine", "TvPairing",
+  "TaxDeclaration", "TdsCertificate", "TdsChallan", "TdsChallanLink", "TdsStatement", "LegacyImport", "LegacyImportFile", "LegacyImportChunk", "LegacyImportRecord", "LegacyImportError", "LegacyMatch", "Ticket", "TicketComment", "TicketAiNote", "TradeDocument", "TradeDocumentLine", "TvPairing",
   "UnmaskUsage", "UserDailyActivity", "VaultCredential", "VaultPin", "VaultReveal", "VaultShare", "VendorCredit", "VendorTds",
   "VendorCreditApplication", "VendorStatement", "VendorStatementLine", "VendorStatementMapping", "Visit",
   "VisitorCompanion", "VisitorCompany", "VisitorEntry", "VisitorInvite", "Wish", "Workbook", "WorkbookAssignee",
@@ -174,7 +190,7 @@ export const RECORD_MODELS = [
   // Phase 3: a row's history and comments, a list's forms, and the company's own list templates.
   "WorkbookRowChange", "WorkbookRowComment", "WorkbookForm", "WorkbookTemplate",
   // Phase 4: who may see and fill in a list, a view's settings, a form's public link and its answers, scheduled rows.
-  "WorkbookAccess", "WorkbookMember", "WorkbookViewOptions", "WorkbookPublicForm", "WorkbookFormSubmission", "WorkbookRepeat",
+  "WorkbookAccess", "WorkbookMember", "WorkbookViewOptions", "WorkbookColumnSetup", "WorkbookPublicForm", "WorkbookFormSubmission", "WorkbookRepeat",
   // Deskzo Connect (owner, 20 Nov 2026): the outside companies, their guests, sign-in codes and sessions, and the lists
   // shared with them — they go with the lists.
   "Connection", "Guest", "GuestCode", "GuestSession", "ListShare",
@@ -194,6 +210,12 @@ export const RECORD_MODELS = [
   "ListRowCommentAudience",
   // Emails read from people's mailboxes and every agent read of them (23 Nov 2026 — src/lib/mail-reading).
   "MailMessage",
+  // Contacts from email: senders waiting to be added, and the customer-or-vendor points their emails gave.
+  "EmailContactSuggestion",
+  "EmailContactFill",
+  "EmailTypeScore",
+  // Which contact was sent which version of the privacy notice: a record of them, gone with them.
+  "PrivacyNoticeSend",
   "MailReadLog",
   // Each customer's history with us (owner, 31 Oct 2026): worked out from the records above, so it goes with them.
   "CustomerStats",
@@ -251,6 +273,23 @@ export const RECORD_MODELS = [
   "AiDraftRecord", "AiFeedback",
   // Tara's check-ins to quiet customers (src/lib/reengage) — about customers that go.
   "ReengageEmail",
+  // Email follow-ups (src/lib/email-followups): customers' emails looked at for a reply, auto-replies saying a contact
+  // left, and quotes' follow-ups — about emails, contacts and quotes that go.
+  "EmailUnanswered", "ContactLeftHint", "QuoteFollowUp",
+  // A snoozed conversation (owner, 27 Nov 2026 — Deskzo Inbox phase 1), with the conversation.
+  "ConversationSnooze",
+  // The WhatsApp reminders already sent (src/lib/whatsapp-uses) — about bookings, orders and invoices that go.
+  "WhatsAppUseSend",
+  // What won and lost leads taught the lead score, and each closed lead's last score (src/lib/leads/score-learn.ts) —
+  // learned from leads that go.
+  "LeadScoreModel", "LeadScoreOutcome",
+  // Notes about a person, from the contact card (owner, 29 Nov 2026 — src/lib/contacts/card.ts) — about contacts that go.
+  "ContactNote",
+  // An admin opening somebody's Deskzo AI chat — about chats (CopilotConversation) that go, as the audit log does.
+  "CopilotReview",
+  // Resellers' links to ask for a quotation, and what they asked for (owner, 26 Nov 2026 — src/lib/quote-requests): with
+  // the resellers and contacts they belong to.
+  "QuoteRequestLink", "QuoteRequest", "QuoteRequestLine",
 ] as const;
 
 /** Every setup model, flat. */

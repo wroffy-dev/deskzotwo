@@ -87,6 +87,30 @@ export const PERMISSION_REGISTRY = [
     defaultRoles: ["ACCOUNTS", "MANAGEMENT"],
   },
   {
+    // Its own key (owner, 29 Nov 2026): money going out, held apart from recording payments and the finance function —
+    // src/actions/refund.ts, src/lib/receivables/refunds.ts.
+    key: "payments.refund",
+    label: "Refund customers",
+    description:
+      "Pay money back to a customer out of what's left of their payment — recorded by hand (bank transfer, UPI, cash), or sent back through Razorpay for a payment made by a pay-now link. Posted to the books and shown on the customer's statement.",
+    defaultRoles: ["MANAGEMENT"],
+  },
+  {
+    // Pay-now links made by accounts, seen by sales (owner, 2 Dec 2026 — src/lib/collect/link-rights.ts).
+    key: "payments.makeLink",
+    label: "Make pay-now links",
+    description:
+      "Make a Razorpay or Cashfree pay-now link for an invoice's or a proforma's balance, and send one in a new WhatsApp or chase email. Without it, a person can only share a link somebody here has already made.",
+    defaultRoles: ["ACCOUNTS", "MANAGEMENT"],
+  },
+  {
+    key: "payments.seeLink",
+    label: "See pay-now links",
+    description:
+      "See and copy the pay-now link made for an invoice or a proforma they can open, to share it with the customer — and put it in a WhatsApp or email they send. Doesn't make one.",
+    defaultRoles: ["SALES", "SALES_MANAGER", "RENEWAL_SPECIALIST", "ACCOUNTS", "MANAGEMENT"],
+  },
+  {
     /**
      * This key was already being checked in three places before it existed here — see
      * src/actions/asset.ts, src/actions/bank.ts and src/actions/tax-reports.ts. Because
@@ -516,6 +540,23 @@ export const PERMISSION_REGISTRY = [
     description:
       "The whole register, including assets held by other people and estates we manage for clients. Without it, somebody sees what they are holding and nothing else.",
     defaultRoles: ["MANAGEMENT", "SUPPORT", "PURCHASE"],
+  },
+  // Import and export on the register's own page (owner, 30 Nov 2026: "import export it asset option here on screen
+  // with permission" — src/components/assets/asset-portability.tsx). Settings › Import & export's data.*Crm keys work
+  // there too; these let the IT team move the register without the whole customer database.
+  {
+    key: "assets.export",
+    label: "Export IT assets",
+    description:
+      "Download the register on screen — with its filters — as an Excel or CSV file. Only the assets this person can already see; never licence keys; every download is logged.",
+    defaultRoles: ["MANAGEMENT", "PURCHASE"],
+  },
+  {
+    key: "assets.import",
+    label: "Import IT assets",
+    description:
+      "Add and update assets from an Excel or CSV file, matched on serial number then asset tag, after a preview of every change. Needs Manage IT assets as well.",
+    defaultRoles: ["PURCHASE"],
   },
   {
     key: "feedback.request",

@@ -55,9 +55,9 @@ export function WelcomeHeader({
       {/* The pattern fades out towards the tabs, so they sit on a clean strip and read clearly. */}
       <IconPattern className="pointer-events-none absolute inset-0 h-full w-full text-brand opacity-[0.1] [mask-image:linear-gradient(to_bottom,black_55%,transparent)] dark:opacity-[0.14]" />
 
-      <div className="relative flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pt-5 md:px-6 md:pt-6">
-        <div className="flex min-w-0 items-center gap-4">
-          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
+      <div className="relative flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-4 pt-5 max-md:flex-nowrap max-md:items-center max-md:gap-x-3 md:px-6 md:pt-6">
+        <div className="flex min-w-0 items-center gap-4 max-md:gap-3">
+          <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-surface shadow-sm max-md:h-11 max-md:w-11">
             {logoDataUrl ? (
               // A data URL from Settings → Branding, so next/image has nothing to optimise.
               // eslint-disable-next-line @next/next/no-img-element
@@ -74,7 +74,23 @@ export function WelcomeHeader({
           </div>
         </div>
 
-        {helpDesk && <HelplineCorner helpDesk={helpDesk} />}
+        {helpDesk && (
+          <>
+            <div className="max-md:hidden">
+              <HelplineCorner helpDesk={helpDesk} />
+            </div>
+            {/* On a phone (owner, 29 Nov 2026) the five lines fold behind one button. */}
+            <details className="relative md:hidden">
+              <summary className="inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs font-medium text-text [&::-webkit-details-marker]:hidden">
+                <Phone className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+                Support
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 w-64 rounded-xl border border-line bg-surface p-3 shadow-lg">
+                <HelplineCorner helpDesk={helpDesk} />
+              </div>
+            </details>
+          </>
+        )}
       </div>
 
       {moments.some((m) => !m.splash) && (

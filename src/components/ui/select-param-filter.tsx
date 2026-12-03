@@ -1,5 +1,6 @@
 "use client";
 
+import { useFilterDraft } from "@/components/ui/filter-draft";
 import { useId, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
@@ -22,11 +23,15 @@ export function SelectParamFilter({
   variant = "inline",
   icon,
   searchable = false,
+  hideLabel = false,
 }: {
+  /** The pill without its "Label:" — its icon says it, the label stays its name (a crowded header, the Leads list 28 Nov 2026). */
+  hideLabel?: boolean;
   paramName: string;
   label?: string;
   allLabel?: string;
-  options: { value: string; label: string }[];
+  /** `group`: options next to each other with the same group sit under its heading. `face`: what the pill says once it's chosen. */
+  options: { value: string; label: string; group?: string; face?: string }[];
   /**
    * The page numbers this filter invalidates. Named rather than guessed, because a screen showing
    * two paginated lists has two of them and resetting only one is worse than resetting neither.
@@ -53,7 +58,11 @@ export function SelectParamFilter({
   // list), and a shared id would point both labels at whichever select rendered first.
   const selectId = useId();
 
+  // Inside a staged More filters panel, the choice waits for its Apply (src/components/ui/filter-draft.tsx).
+  const draft = useFilterDraft();
+
   function handleChange(value: string) {
+    if (draft) return draft.set(paramName, value, resetParams.filter((k) => k !== "page"));
     const params = new URLSearchParams(searchParams.toString());
     if (value) params.set(paramName, value);
     else params.delete(paramName);
@@ -62,17 +71,33 @@ export function SelectParamFilter({
     router.push(query ? `${pathname}?${query}` : pathname);
   }
 
-  const current = searchParams.get(paramName) ?? "";
+  const current = draft ? draft.get(paramName) : (searchParams.get(paramName) ?? "");
   const Field = searchable ? SearchSelect : "select";
   const searchPlaceholder = `Search ${(label ?? "").toLowerCase() || "options"}…`;
+  // Runs of options with the same group go in one <optgroup> — the browser's list and SearchSelect both head them.
+  const runs: { group?: string; items: typeof options }[] = [];
+  for (const o of options) {
+    const last = runs[runs.length - 1];
+    if (last && last.group === o.group) last.items.push(o);
+    else runs.push({ group: o.group, items: [o] });
+  }
   const optionList = (
     <>
       <option value="">{allLabel}</option>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
+      {runs.map((run, i) => {
+        const items = run.items.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ));
+        return run.group ? (
+          <optgroup key={`g${i}`} label={run.group}>
+            {items}
+          </optgroup>
+        ) : (
+          items
+        );
+      })}
     </>
   );
 
@@ -88,11 +113,13 @@ export function SelectParamFilter({
             {icon}
           </span>
         )}
-        <span aria-hidden="true" className="text-muted">
-          {label}:
-        </span>
+        {!hideLabel && (
+          <span aria-hidden="true" className="text-muted">
+            {label}:
+          </span>
+        )}
         <span aria-hidden="true" className={cn("max-w-[10rem] truncate font-medium", active ? "text-brand" : "text-text")}>
-          {chosen?.label ?? allLabel}
+          {chosen?.face ?? chosen?.label ?? allLabel}
         </span>
         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-subtle" />
       </>

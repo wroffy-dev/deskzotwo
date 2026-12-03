@@ -28,6 +28,9 @@ import { useClock } from "@/components/time/clock-provider";
 import { clockFor } from "@/lib/time/zone";
 import { VERIFY_MODE_LABELS } from "@/lib/hr/iclock";
 import { personPath } from "@/lib/record-links";
+import { cn } from "@/lib/utils";
+import { terminalStatus } from "@/lib/hr/terminal-status";
+import { TerminalDot } from "@/components/hr/terminal-dot";
 
 type Device = Awaited<ReturnType<typeof listBiometricDevices>>[number];
 type Unmapped = Awaited<ReturnType<typeof unmappedEnrolments>>[number];
@@ -42,7 +45,10 @@ export function BiometricDevices({
   people,
   serverUrl,
   serverIp,
+  checkedAt,
 }: {
+  /** When the page read the terminals — what their dots are worked out against; "Check now" reads them again. */
+  checkedAt: string;
   devices: Device[];
   unmapped: Unmapped[];
   mapped: Mapped[];
@@ -55,6 +61,7 @@ export function BiometricDevices({
   const router = useRouter();
   const clock = useClock();
   const [pending, startTransition] = useTransition();
+  const [checking, startChecking] = useTransition();
   const [notice, setNotice] = useState<{ tone: NoticeTone; message: string } | null>(null);
 
   function reprocess() {
@@ -94,7 +101,18 @@ export function BiometricDevices({
       </div>
 
       <Card className="overflow-hidden p-0">
-        <CardHeader className="text-sm font-medium text-text">Terminals</CardHeader>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-text">
+          <span>Terminals</span>
+          {/* Read their status again now (owner, 30 Nov 2026): a terminal calls in every ten seconds, so a fresh read says
+              whether it is reaching Deskzo — the server can't call a terminal, only hear from it. */}
+          <span className="flex items-center gap-2 text-xs font-normal text-subtle">
+            Checked {clock.time(checkedAt)}
+            <Button type="button" size="sm" variant="secondary" disabled={checking} onClick={() => startChecking(() => router.refresh())}>
+              <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", checking && "animate-spin")} />
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          </span>
+        </CardHeader>
         <table className="w-full text-sm">
           <thead className="border-y border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>
@@ -132,7 +150,19 @@ export function BiometricDevices({
                   )}
                 </td>
                 <td className="px-4 py-2.5 text-xs text-muted">
-                  {d.lastSeenAt ? clock.dateTimeShort(d.lastSeenAt) : <span className="text-warning">never</span>}
+                  {/* Its connection at a glance (owner, 30 Nov 2026 — src/lib/hr/terminal-status.ts), then when it last called. */}
+                  <TerminalDot status={terminalStatus({ lastSeenAt: d.lastSeenAt, active: d.active }, new Date(checkedAt))} />
+                  {d.lastSeenAt && <div className="mt-0.5 pl-4 text-subtle">{clock.dateTimeShort(d.lastSeenAt)}</div>}
+                  {/* Why it is being turned away (owner, 30 Nov 2026 — src/lib/hr/device-refusals.ts): the reason and the address it called from. */}
+                  {d.refusal && (
+                    <div role="status" className="mt-1.5 max-w-72 space-y-0.5 rounded-base bg-danger-bg px-2 py-1.5 text-danger">
+                      <div>
+                        {d.refusal.words}
+                        {d.refusal.count > 1 ? ` (${d.refusal.count} times)` : ""}, last {clock.dateTimeShort(d.refusal.at)}.
+                      </div>
+                      {d.refusal.hint && <div className="text-muted">{d.refusal.hint}</div>}
+                    </div>
+                  )}
                 </td>
                 {/*
                   A punch is stored as the terminal's own wall-clock reading labelled UTC (src/lib/hr/iclock.ts),
@@ -279,9 +309,9 @@ export function BiometricDevices({
           <tbody>
             {punches.map((p) => (
               <tr key={p.id} className="border-b border-line last:border-0">
-                <td className="px-4 py-2.5 font-mono text-xs text-text">
-                  {String(p.punchedAt).slice(0, 19).replace("T", " ")}
-                </td>
+                {/* The terminal's own wall-clock reading, stored labelled UTC (src/lib/hr/iclock.ts) — read back in UTC, as Last
+                    punch above. It printed the date's text cut at 19 characters ("Fri Nov 27 2026 10:") — owner, 30 Nov 2026. */}
+                <td className="whitespace-nowrap px-4 py-2.5 text-xs text-text">{clockFor("UTC").dateTimeShort(p.punchedAt)}</td>
                 <td className="px-4 py-2.5">
                   {p.user ? (
                     <Link href={personPath(p.user.userSeq)} className="text-text hover:underline">
@@ -509,6 +539,11 @@ function SecretAddressDialog({ device, serverUrl }: { device: Device; serverUrl:
             <>
               <p className="text-muted">Type this into the terminal as its server address, with “Enable domain name” on and port 80. It is shown only this once.</p>
               <div className="break-all rounded-base border border-line bg-surface-sunken px-3 py-2 font-mono text-sm text-text">{address}</div>
+              {/* For a keypad with no hyphen (owner, 30 Nov 2026): the same key at /iclockk/ — next.config.ts. */}
+              <p className="text-muted">
+                No hyphen on the terminal&apos;s keyboard? Type this instead — it works the same:{" "}
+                <span className="break-all font-mono text-text">{address.replace("/iclock-k/", "/iclockk/")}</span>
+              </p>
               <p className="text-warning">Until the terminal has this address it sends nothing here. Its punches stay on the terminal and arrive once it does.</p>
             </>
           ) : (
@@ -644,6 +679,19 @@ function DeviceDialog({ device }: { device?: Device }) {
               placeholder="Any address"
               className="font-mono"
             />
+            {/* Where its refused calls came from (owner, 30 Nov 2026 — src/lib/hr/device-refusals.ts), one click into the list. */}
+            {device?.refusal?.suggest && !form.allowedIps.split(/[\s,;]+/).includes(device.refusal.suggest) && (
+              <p className="text-xs text-text">
+                Its last refused call came from <span className="font-mono">{device.refusal.suggest}</span>.{" "}
+                <button
+                  type="button"
+                  className="text-brand hover:underline"
+                  onClick={() => setForm((f) => ({ ...f, allowedIps: [f.allowedIps.trim(), device.refusal!.suggest!].filter(Boolean).join(", ") }))}
+                >
+                  Add it
+                </button>
+              </p>
+            )}
             <p className="text-xs text-subtle">
               The addresses this terminal calls from — an IP number such as 203.0.113.7, or a range such as
               203.0.113.0/24, separated by commas. A call from anywhere else is refused, because its serial alone proves

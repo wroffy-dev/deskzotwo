@@ -1,6 +1,7 @@
 import { Prisma, type JournalSource } from "@prisma/client";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { db } from "@/lib/db";
+import { refundedFrom } from "@/lib/receivables/refunded";
 import { SYSTEM_ACCOUNTS } from "@/lib/ledger/chart";
 import { bookingRate, notRevaluation, takenFromPayment } from "@/lib/ledger/posting";
 import { DOCUMENT_SOURCES } from "@/lib/ledger/journal";
@@ -75,7 +76,7 @@ export type TieOutPayment = {
   currency: string;
   rate: number;
   amount: number;
-  /** Set against documents in the ageing, in the payment's currency. */
+  /** Set against documents in the ageing, and refunded, in the payment's currency. */
   applied: number;
 };
 
@@ -463,6 +464,9 @@ export async function subledgerAt(
   ]);
   const allocationsOf = new Map<string, typeof allocationRows>();
   for (const a of allocationRows) allocationsOf.set(a.paymentId, [...(allocationsOf.get(a.paymentId) ?? []), a]);
+  // Paid back to the customer by then (src/lib/receivables/refunds.ts): its entry put the customer's account back up, so
+  // it comes off what was left on the payment, as an allocation does.
+  const refunded = side === "AR" ? await refundedFrom(paymentRows.map((p) => p.id), db, to) : new Map<string, number>();
   const payments: TieOutPayment[] = paymentRows.map((p) => ({
     id: p.id,
     label: `Payment #${p.paymentSeq}`,
@@ -475,7 +479,7 @@ export async function subledgerAt(
     amount: Number(p.amount),
     // What each allocation took out of the payment, in its currency: rupees on account set against a USD
     // invoice settle dollars but spend rupees (`takenFromPayment`).
-    applied: round2((allocationsOf.get(p.id) ?? []).filter((a) => a.documentId && live.has(a.documentId)).reduce((t, a) => t + takenFromPayment(a), 0)),
+    applied: round2((allocationsOf.get(p.id) ?? []).filter((a) => a.documentId && live.has(a.documentId)).reduce((t, a) => t + takenFromPayment(a), 0) + (refunded.get(p.id) ?? 0)),
   }));
   return { accountId: account?.id ?? null, documents, payments };
 }

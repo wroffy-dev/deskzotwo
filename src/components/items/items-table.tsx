@@ -2,7 +2,7 @@
 
 import { workspacePack } from "@/lib/country-pack";
 import { useState, useTransition } from "react";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import type { ItemType } from "@prisma/client";
 import { bulkUpdateItems } from "@/actions/item";
@@ -231,9 +231,9 @@ export function ItemsTable({
                     </td>
                     <td className="px-4 py-2.5 font-mono text-xs text-muted">{formatItemId(item.itemSeq)}</td>
                     <td className="px-4 py-2.5">
-                      <Link href={itemPath(item.itemSeq)} className="font-medium text-text hover:underline">
+                      <RecordLink href={itemPath(item.itemSeq)} className="font-medium text-text hover:underline">
                         {item.name}
-                      </Link>
+                      </RecordLink>
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge tone={TYPE_TONE[item.type]}>{itemTypeLabels[item.type]}</Badge>

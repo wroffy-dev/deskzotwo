@@ -330,6 +330,11 @@ export function stageChangeNote(from: Pick<LeadStageDef, "status" | "label">, to
   return `Status changed from ${from.status} to ${to.status}${names}${reason ? `: ${reason}` : ""}`;
 }
 
+/** The stage a change moved the lead from, by name, where the note says it — where a lost lead was lost (the path, 28 Nov 2026). */
+export function stageNoteFrom(note: string): string | null {
+  return NOTE.exec(note.trim())?.[3] ?? null;
+}
+
 const NOTE = /^Status changed from ([A-Z_]+) to ([A-Z_]+)(?: \((.+?) → (.+?)\))?(?::\s*([\s\S]*))?$/;
 
 /**

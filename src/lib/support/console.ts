@@ -11,6 +11,7 @@ import {
   SUPPORT_PRIORITIES,
   SUPPORT_STATUSES,
   parseSupportRef,
+  supportForCountry,
   supportRef,
   type ConsoleEntry,
   type PerfSnapshot,
@@ -322,7 +323,7 @@ export async function supportRequestDetail(number: number): Promise<SupportDetai
       firstResponseAt: true,
       resolvedAt: true,
       closedAt: true,
-      tenant: { select: { id: true, slug: true, name: true, status: true, entitlements: true } },
+      tenant: { select: { id: true, slug: true, name: true, status: true, entitlements: true, country: true } },
       assignee: { select: { id: true, name: true } },
       attachments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -379,7 +380,8 @@ export async function supportRequestDetail(number: number): Promise<SupportDetai
       .reverse(),
     grant: grant ? { level: grant.level, expiresAt: grant.expiresAt, grantedByName: grant.grantedByName } : null,
     assignees,
-    supportEmail: settings.email,
+    // The workspace's country's own address, where it has one.
+    supportEmail: supportForCountry(settings, row.tenant.country).email,
   };
 }
 

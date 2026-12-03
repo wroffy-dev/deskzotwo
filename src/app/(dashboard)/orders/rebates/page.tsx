@@ -1,5 +1,5 @@
 import { fyStartMonth } from "@/lib/india-time";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { getWording } from "@/lib/terms/server";
 import { slot } from "@/lib/terms/dictionary";
 import { rebatesReport } from "@/actions/rebate";
@@ -144,9 +144,9 @@ export default async function RebatesPage({ searchParams }: { searchParams: Prom
             {report.rows.map((r) => (
               <tr key={r.id} className="border-b border-line last:border-0">
                 <td className="px-4 py-2.5">
-                  <Link href={`/orders/${r.orderRef}`} className="font-medium text-text hover:underline">
+                  <RecordLink href={`/orders/${r.orderRef}`} className="font-medium text-text hover:underline">
                     {r.orderRef}
-                  </Link>
+                  </RecordLink>
                   {r.writtenOff && (
                     <span className="ml-2">
                       <Badge tone="default">Part written off</Badge>

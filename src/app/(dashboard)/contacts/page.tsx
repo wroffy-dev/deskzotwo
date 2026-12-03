@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { getWording } from "@/lib/terms/server";
+import { emailSuggestionCount } from "@/actions/email-contacts";
 import { slot } from "@/lib/terms/dictionary";
 import { listAllContactsPaged } from "@/actions/contact";
 import { listIndustries } from "@/actions/industry";
@@ -67,6 +69,8 @@ export default async function ContactsLibraryPage({
     customFilterSetup("CONTACT", user.id, customFilters),
   ]);
   const w = await getWording();
+  // People who wrote in and aren't contacts yet, read from their signatures (src/lib/email-contacts).
+  const suggested = await emailSuggestionCount().catch(() => 0);
 
   return (
     <div>
@@ -123,6 +127,13 @@ export default async function ContactsLibraryPage({
             </MoreFilters>
             <ClearFilters params={["q", "relationshipType", "designation", "industryId", "status", "primaryOnly"]} prefixes={[fieldFilters.prefix]} />
           </>
+        }
+        actions={
+          suggested > 0 ? (
+            <Link href="/contacts/suggested" className="inline-flex h-8 items-center rounded-md border border-line px-2.5 text-sm text-text hover:bg-surface-sunken">
+              Suggested from email ({suggested.toLocaleString("en-IN")})
+            </Link>
+          ) : undefined
         }
       />
 

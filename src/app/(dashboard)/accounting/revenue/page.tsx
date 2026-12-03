@@ -16,6 +16,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { SearchParamInput } from "@/components/ui/search-param-input";
 import { SelectParamFilter } from "@/components/ui/select-param-filter";
 import { OptionParamFilter } from "@/components/ui/option-param-filter";
+import { MultiParamFilter } from "@/components/ui/multi-param-filter";
 import { ReportHeader } from "@/components/accounting/report-chrome";
 import { MonthParamSelect } from "@/components/revenue/month-param-select";
 import { ScheduleTable } from "@/components/revenue/schedule-table";
@@ -143,7 +144,8 @@ async function SchedulesTab({
         <SearchParamInput paramName="q" placeholder="Search document, customer or line…" />
         <SelectParamFilter paramName="status" label="Status" allLabel="Any" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABELS[s] }))} />
         <OptionParamFilter paramName="customer" label="Customer" listLabel="Customers" options={options.customers} placeholder="All customers — type to search" />
-        <OptionParamFilter paramName="item" label="Item" listLabel="Items" options={options.items} placeholder="All items — type to search" />
+        {/* Several items at once (owner, 2 Dec 2026). */}
+        <MultiParamFilter variant="inline" paramName="item" label="Item" allLabel="All items" noun={{ one: "item", many: "items" }} options={options.items.map((i) => ({ value: i.id, label: i.name }))} />
         <MonthParamSelect paramName="from" label="From" options={months} value={from ?? ""} emptyLabel="Any" />
         <MonthParamSelect paramName="to" label="To" options={months} value={to ?? ""} emptyLabel="Any" />
         <Link

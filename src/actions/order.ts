@@ -19,7 +19,7 @@ import { hasEffectivePermission, viewerHas } from "@/actions/permission";
 import { notifyUser } from "@/lib/notify";
 import { recordAudit } from "@/lib/audit";
 import { recordApproval } from "@/lib/approvals/log";
-import { changedLabel, customFieldsForCreate, customSearchWhere, definitionsFor, fieldsFor, saveCustomFields } from "@/lib/custom-fields/server";
+import { brandOfItem, changedLabel, customFieldsForCreate, customSearchWhere, definitionsFor, fieldsFor, saveCustomFields } from "@/lib/custom-fields/server";
 import { isSealedType } from "@/lib/custom-fields/rules";
 import { revealFieldSecret } from "@/lib/custom-fields/secure";
 import { can } from "@/lib/authz/resolve";
@@ -392,7 +392,8 @@ export async function createOrder(input: unknown): Promise<ActionResult<{ id: st
   const dealRegValidTo = data.dealRegValidTo ? calendarDay(data.dealRegValidTo) : null;
   // The workspace's own fields (src/lib/custom-fields), every required one answered. Add-ons and
   // renewals are raised from an order already punched, and start without them.
-  const custom = await customFieldsForCreate("ORDER", user.id, data.customFields, { checkRequired: true });
+  // Another brand's fields aren't kept or asked for: those that belong to some brands follow the product's (owner, 29 Nov 2026).
+  const custom = await customFieldsForCreate("ORDER", user.id, data.customFields, { checkRequired: true, brandId: await brandOfItem(data.itemId) });
   if (!custom.ok) return { ok: false, error: custom.error };
 
   const order = await db.$transaction(async (tx) => {

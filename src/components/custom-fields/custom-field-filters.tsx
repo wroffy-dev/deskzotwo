@@ -175,9 +175,12 @@ export function CustomFieldFilterForm({
         go(drafts);
       }}
     >
-      <p id={titleId} className="px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-subtle">
-        {title}
-      </p>
+      {/* No title where a group around it names it (More filters, staged). */}
+      {title && (
+        <p id={titleId} className="px-3 pt-3 text-xs font-semibold uppercase tracking-wide text-subtle">
+          {title}
+        </p>
+      )}
       <div className="space-y-3 p-3">
         {setup.fields.map((field) => (
           <FieldControl

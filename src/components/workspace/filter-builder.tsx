@@ -105,6 +105,27 @@ export function FilterBuilder({
       </Card>
 
       <Group title="Who they are">
+        {/* Words in the name (owner, 30 Nov 2026: "any company having Hospital in its name"). */}
+        <div className="space-y-1.5">
+          <Label htmlFor="nameContains">Name has</Label>
+          <Input
+            id="nameContains"
+            placeholder="Hospital, Clinic, Healthcare…"
+            value={(filters.nameContains ?? []).join(", ")}
+            onChange={(e) => set("nameContains", e.target.value ? e.target.value.split(",").map((w) => w.trimStart()) : undefined)}
+          />
+          <p className="text-xs text-subtle">Any of these words, anywhere in the name. Separate them with commas.</p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="nameExcludes">Name doesn&apos;t have</Label>
+          <Input
+            id="nameExcludes"
+            placeholder="Pharmacy, Diagnostics…"
+            value={(filters.nameExcludes ?? []).join(", ")}
+            onChange={(e) => set("nameExcludes", e.target.value ? e.target.value.split(",").map((w) => w.trimStart()) : undefined)}
+          />
+          <p className="text-xs text-subtle">Leaves out a name with any of these words.</p>
+        </div>
         <Chips label="Relationship" values={RELATIONSHIPS} selected={filters.relationshipType} onChange={(v) => set("relationshipType", v)} />
         <Chips label="Stage" values={STAGES} selected={filters.stage} onChange={(v) => set("stage", v)} />
         <Chips label="Source" values={SOURCES} selected={filters.source} onChange={(v) => set("source", v)} />
@@ -229,6 +250,12 @@ export function FilterBuilder({
           selected={filters.elsewhereCategory}
           onChange={(v) => set("elsewhereCategory", v)}
         />
+        <MultiSelect
+          label="Bought from"
+          options={options.elsewhereSellers.map((s) => ({ value: s, label: s }))}
+          selected={filters.elsewhereBoughtFrom}
+          onChange={(v) => set("elsewhereBoughtFrom", v)}
+        />
         <div className="space-y-1.5">
           <Label htmlFor="elsewhereText">Product or seller</Label>
           <Input
@@ -266,6 +293,30 @@ export function FilterBuilder({
           onChange={(v) => set("allLeadsLost", v)}
         />
         <Toggle label="Never had a lead" checked={!!filters.neverHadLead} onChange={(v) => set("neverHadLead", v)} />
+        {/* A lead for a product, brand or family (owner, 30 Nov 2026) — by what the lead's requirement lines name. */}
+        <MultiSelect
+          label="Lead for brand"
+          options={options.brands.map((b) => ({ value: b.id, label: b.name }))}
+          selected={filters.leadBrandId}
+          onChange={(v) => set("leadBrandId", v)}
+        />
+        <MultiSelect
+          label="Lead for product family"
+          options={options.families.map((f) => ({ value: f.id, label: f.name }))}
+          selected={filters.leadProductFamilyId}
+          onChange={(v) => set("leadProductFamilyId", v)}
+        />
+        <MultiSelect
+          label="Lead for product"
+          options={options.items.map((i) => ({ value: i.id, label: `${i.name} (${i.sku})` }))}
+          selected={filters.leadItemId}
+          onChange={(v) => set("leadItemId", v)}
+        />
+        <Toggle
+          label="Only leads still open, for those"
+          checked={!!filters.leadForOpenOnly}
+          onChange={(v) => set("leadForOpenOnly", v)}
+        />
       </Group>
 
       <Group title="Engagement">

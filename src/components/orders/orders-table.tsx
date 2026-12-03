@@ -2,8 +2,7 @@
 
 import { useWording } from "@/components/terms/wording-provider";
 import { slot, statusSlot } from "@/lib/terms/dictionary";
-import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import type { OrderStatus, OrderBusinessType, CompanyRelationshipType } from "@prisma/client";
 import { orderBusinessTypeLabels } from "@/lib/validation/order";
 import { calculateOrderAmount } from "@/lib/gst";
@@ -112,8 +111,44 @@ export function OrdersTable({
   // The Step column counts as shown by the picker even where there are no steps to show in it.
   const hiddenStep = !stepsOn && cols.show("step");
   const span = cols.count - Number(hiddenStep) + fieldColumns.length;
+  const totalOf = (o: OrderRow) =>
+    calculateOrderAmount({ quantity: o.quantity, unitPrice: Number(o.unitPrice ?? o.item.sellingPrice), taxRatePercent: o.item.taxRatePercent ? Number(o.item.taxRatePercent) : null }).total;
   return (
-    <Card className="overflow-x-auto p-0">
+    <>
+    {/*
+      A card an order below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): its number and amount, the
+      customer, what and how many, its status and step, and when — the table showed the number, status and step only.
+    */}
+    <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+      {orders.map((o) => (
+        <li key={o.id} className="px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <RecordLink href={orderPath(o.orderSeq)} className="font-mono text-[13px] font-medium text-brand hover:underline">
+              {formatOrderId(o.orderSeq)}
+            </RecordLink>
+            <span className="whitespace-nowrap text-sm font-medium tabular-nums text-text">{formatCurrency(totalOf(o))}</span>
+          </div>
+          <p className="mt-0.5 truncate text-sm text-text">{o.company.name}</p>
+          <p className="truncate text-xs text-muted">
+            {o.item.name} × {o.quantity}
+            {o.item.unit ? ` ${o.item.unit}` : ""}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-subtle">
+            <Badge tone={ORDER_STATUS_TONE[o.orderStatus]}>{statusSlot(wording, o.orderStatus, o.orderStatus.replaceAll("_", " "))}</Badge>
+            {stepsOn && o.step && <Badge tone={o.step.color}>{o.step.label}</Badge>}
+            {orderFlags(o, clock).map((flag) => (
+              <Badge key={flag} tone={flag === vendorPoLabels.PENDING ? "red" : "amber"}>
+                {flag}
+              </Badge>
+            ))}
+            {o.createdAt && <span>{clock.date(o.createdAt)}</span>}
+            {o.company.owner?.name && <span>· {o.company.owner.name}</span>}
+          </div>
+        </li>
+      ))}
+      {orders.length === 0 && <li className="px-4 py-8 text-center text-subtle">{slot(wording, "No orders found.", "order", "No {many:lower} found.")}</li>}
+    </ul>
+    <Card className="hidden overflow-x-auto p-0 xl:block">
       <ColumnsTable columns={cols} className="w-full text-sm">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>{cols.arrange(<>
@@ -151,9 +186,9 @@ export function OrdersTable({
               <tr key={o.id} className="border-b border-line last:border-0 hover:bg-surface-sunken">{cols.arrange(<>
                 {cols.show("order") && (
                   <td data-col="order" className="px-4 py-2.5 font-mono text-xs">
-                    <Link href={orderPath(o.orderSeq)} className="text-text hover:underline">
+                    <RecordLink href={orderPath(o.orderSeq)} className="text-text hover:underline">
                       {formatOrderId(o.orderSeq)}
-                    </Link>
+                    </RecordLink>
                   </td>
                 )}
                 {cols.show("status") && (
@@ -286,5 +321,6 @@ export function OrdersTable({
         </tbody>
       </ColumnsTable>
     </Card>
+    </>
   );
 }

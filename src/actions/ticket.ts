@@ -34,6 +34,7 @@ import { formSetup } from "@/lib/custom-fields/server";
 import { contactInputSchema } from "@/lib/validation/company";
 import { seqSearchTerm } from "@/lib/order-id";
 import { maskContactRows } from "@/lib/contacts/masking";
+import { ticketUpdateRefusal } from "@/lib/tickets/who-updates";
 
 /** Active users belonging to a department marked as a support team — the only people a ticket can be assigned to. */
 export async function listSupportAgents() {
@@ -177,7 +178,8 @@ async function ticketListWhere(userId: string, params?: TicketListParams): Promi
 }
 
 const ticketListInclude = {
-  company: { select: { id: true, name: true, companySeq: true } },
+  // Its account manager, so support knows whose customer it is (owner, 2 Dec 2026).
+  company: { select: { id: true, name: true, companySeq: true, owner: { select: { id: true, name: true } } } },
   contact: { select: { id: true, name: true } },
   companyProduct: { select: { id: true, orderSeq: true } },
   assignedTo: { select: { id: true, name: true } },
@@ -224,7 +226,7 @@ export async function getTicket(id: string) {
   const ticket = await db.ticket.findFirst({
     where: { AND: [{ id }, await ticketAccess(user.id, "view")] },
     include: {
-      company: { select: { id: true, name: true, companySeq: true, customerCategory: { select: CATEGORY_SELECT } } },
+      company: { select: { id: true, name: true, companySeq: true, customerCategory: { select: CATEGORY_SELECT }, owner: { select: { id: true, name: true } } } },
       contact: { select: { id: true, name: true, email: true, phone: true, designation: true } },
       companyProduct: { select: { id: true, orderSeq: true, item: { select: { name: true } } } },
       assignedTo: { select: { id: true, name: true } },
@@ -260,6 +262,9 @@ export async function updateTicketStatus(input: unknown): Promise<ActionResult<{
   if (!ticket) {
     return { ok: false, error: "Ticket not found." };
   }
+  // Its agent's, or the super admin's, to change (owner, 30 Nov 2026 — src/lib/tickets/who-updates.ts).
+  const notYours = await ticketUpdateRefusal(user.id, ticket);
+  if (notYours) return { ok: false, error: notYours };
 
   const isResolved = status === "RESOLVED" || status === "CLOSED";
   const isClosed = status === "CLOSED";
@@ -312,6 +317,8 @@ export async function updateTicketPriority(input: unknown): Promise<ActionResult
   if (!ticket) {
     return { ok: false, error: "Ticket not found." };
   }
+  const notYours = await ticketUpdateRefusal(user.id, ticket);
+  if (notYours) return { ok: false, error: notYours };
 
   await db.ticket.update({ where: { id: ticketId }, data: { priority } });
 
@@ -403,6 +410,8 @@ export async function deleteTicket(id: string): Promise<ActionResult<null>> {
   }
 
   const gone = await db.ticket.findUnique({ where: { id }, select: { ticketSeq: true, title: true } });
+  // Kabir's drafts and summaries for it have no foreign key (src/lib/tickets/kabir.ts): they go with it here.
+  await db.ticketAiNote.deleteMany({ where: { ticketId: id } }).catch(() => {});
   await db.ticket.delete({ where: { id } });
   await recordAudit({ userId: user.id, action: "DELETE", entityType: "Ticket", entityId: id, entityLabel: `Deleted ticket ${gone ? formatTicketId(gone.ticketSeq) : id}${gone?.title ? ` — ${gone.title.slice(0, 120)}` : ""}` });
 

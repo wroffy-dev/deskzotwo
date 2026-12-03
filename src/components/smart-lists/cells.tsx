@@ -1,8 +1,9 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Paperclip, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Avatar } from "@/components/ui/avatar";
 import type { BoardProperty } from "@/actions/smart-list-board";
 import { LIMITS, isLinkKind, valueText, type OptionColor, type SelectOption } from "@/lib/smart-lists/values";
 import { LinkLabels } from "@/components/smart-lists/link-labels";
@@ -26,6 +27,39 @@ const CHIP: Record<OptionColor, string> = {
 
 export function OptionChip({ option, className }: { option: SelectOption; className?: string }) {
   return <span className={cn("inline-flex max-w-full items-center truncate rounded px-1.5 py-0.5 text-xs font-medium", CHIP[option.color], className)}>{option.name}</span>;
+}
+
+/** A person the list may name, with what their face needs. */
+export type ListPerson = { id: string; name: string; photoUpdatedAt?: Date | string | null };
+
+/**
+ * The list's people, for faces (owner, 29 Nov 2026: "show faces in smart list wherever it requires"): a Person cell, a
+ * row's history and its comments read who's who from here. Absent, a person still gets their initials.
+ */
+const ListPeople = createContext<{ byId: Map<string, ListPerson>; byName: Map<string, ListPerson> }>({ byId: new Map(), byName: new Map() });
+
+export function ListPeopleProvider({ people, children }: { people: ListPerson[]; children: ReactNode }) {
+  const value = useMemo(() => ({ byId: new Map(people.map((p) => [p.id, p])), byName: new Map(people.map((p) => [p.name, p])) }), [people]);
+  return <ListPeople.Provider value={value}>{children}</ListPeople.Provider>;
+}
+
+/** A person's face from the list's people, by name — their initials where the list doesn't know them. */
+export function FaceOf({ name, size = "xs" }: { name: string; size?: "xs" | "sm" }) {
+  const { byName } = useContext(ListPeople);
+  const p = byName.get(name);
+  return <Avatar user={{ id: p?.id ?? name, name, photoUpdatedAt: p?.photoUpdatedAt ?? null }} size={size} />;
+}
+
+function PersonValue({ id, fallback }: { id: string; fallback: string }) {
+  const { byId } = useContext(ListPeople);
+  const p = byId.get(id);
+  const name = p?.name ?? fallback;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Avatar user={{ id, name, photoUpdatedAt: p?.photoUpdatedAt ?? null }} size="xs" />
+      <span className="truncate">{name}</span>
+    </span>
+  );
 }
 
 /** The value as read — chips for choices, a tick for a checkbox, a link for a link. */
@@ -67,6 +101,8 @@ export function CellValue({ property, value, people }: { property: BoardProperty
       );
     case "RATING":
       return <Stars value={typeof value === "number" ? value : 0} />;
+    case "PERSON":
+      return <PersonValue id={String(value)} fallback={valueText(property.kind, value, property.options, people)} />;
     case "FORMULA": {
       // What its formula works out, as its format says (Smart Lists phase 4).
       const f = property.formula?.format ?? "number";

@@ -16,7 +16,8 @@ type TicketRow = {
   priority: TicketPriority;
   ticketType: TicketType;
   createdAt: string | Date;
-  company: { id: string; name: string };
+  /** `owner`: its account manager (owner, 2 Dec 2026). */
+  company: { id: string; name: string; owner?: { name: string } | null };
   assignedTo: { id: string; name: string } | null;
 };
 
@@ -46,7 +47,7 @@ export function TicketSplitList({ tickets, selectedId }: { tickets: TicketRow[];
             active={ticket.id === selectedId}
             title={ticket.title}
             trailing={<span className="font-mono text-xs text-subtle">{formatTicketId(ticket.ticketSeq)}</span>}
-            subtitle={`${ticket.company.name} · ${ticket.assignedTo?.name ?? "Unassigned"}`}
+            subtitle={[ticket.company.name, ticket.company.owner ? `AM ${ticket.company.owner.name}` : null, ticket.assignedTo?.name ?? "Unassigned"].filter(Boolean).join(" · ")}
             badges={
               <>
                 <Badge tone={ticketStatusTones[ticket.status]}>{ticket.status.replaceAll("_", " ")}</Badge>

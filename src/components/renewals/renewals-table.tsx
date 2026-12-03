@@ -187,7 +187,65 @@ export function RenewalsTable({
         )}
       </BulkBar>
 
-      <Card>
+      {/* Below xl (owner, 29 Nov 2026), a card a subscription: who, how long is left, what, when, worth, whose, where it's got to — and the four things to do. */}
+      <Card className="divide-y divide-line p-0 xl:hidden">
+        {renewals.map((r) => {
+          const left = r.endDate ? daysUntil(new Date(r.endDate)) : null;
+          const leftTone = r.renewedBy ? "bg-success-bg text-success" : left === null ? "bg-surface-sunken text-muted" : left <= 7 ? "bg-danger-bg text-danger" : left <= 30 ? "bg-warning-bg text-warning" : "bg-surface-sunken text-muted";
+          const who = r.endCustomer ?? r.company;
+          const manager = r.renewalManager?.name ?? r.company.owner?.name ?? "Nobody";
+          return (
+            <div key={r.id} className="flex items-start gap-3 px-4 py-3">
+              {selects && <Checkbox checked={selection.isSelected(r.id)} onChange={() => selection.toggle(r.id)} aria-label={`Select ${formatOrderId(r.orderSeq)}`} />}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <CompanyLink href={`${companyPath(who.companySeq)}?tab=renewals`} className="min-w-0 truncate text-sm font-medium text-text">
+                    {who.name}
+                  </CompanyLink>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${leftTone}`} suppressHydrationWarning>
+                    {r.renewedBy ? "Renewed" : left === null ? "No end" : left < 0 ? `Ended ${-left}d ago` : left === 0 ? "Today" : `${left} days`}
+                  </span>
+                </div>
+                <div className="mt-0.5 truncate text-xs text-muted">
+                  {r.item.name} × {r.group?.totalQuantity ?? r.quantity} · {formatOrderId(r.orderSeq)}
+                </div>
+                <div className="mt-0.5 truncate text-xs text-subtle">
+                  Ends {formatCalendarDay(r.endDate)}
+                  {r.group ? ` · ${formatCurrency(r.group.renewalValue)}` : ""} · {manager}
+                  {r.endCustomer ? ` · via ${r.company.name}` : ""}
+                </div>
+                {(r.stage || works) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {r.stage && <RenewalStageCell companyProductId={r.id} stage={r.stage} canEdit={can.stage} />}
+                    {works && (
+                      <span className="ml-auto flex items-center gap-1">
+                        {can.call && (
+                          <CallButton
+                            companyId={r.company.id}
+                            companyName={r.company.name}
+                            companyProductId={r.id}
+                            preferContact={r.company.contacts?.[0]}
+                            size="icon"
+                            variant="ghost"
+                          />
+                        )}
+                        {can.email && (
+                          <CustomerNoticeButton companyProductId={r.renewedBy?.id ?? r.id} companyName={who.name} kind={r.renewedBy ? "RENEWED" : "RENEWAL"} />
+                        )}
+                        {can.proposal && <RenewalProposalButton companyProductId={r.id} companyName={who.name} alreadyRenewed={Boolean(r.renewedBy)} />}
+                        {can.renew && <RenewButton companyProductId={r.id} />}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {renewals.length === 0 && <p className="px-4 py-8 text-center text-sm text-subtle">No subscriptions with an expiry date match this filter.</p>}
+      </Card>
+
+      <Card className="max-xl:hidden">
         <div className="overflow-x-auto">
           <ColumnsTable columns={cols} className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">

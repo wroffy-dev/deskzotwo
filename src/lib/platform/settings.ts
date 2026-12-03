@@ -17,8 +17,9 @@ export const GATEWAY_SECRET_KEYS = ["stripe.secretKey", "stripe.webhookSecret", 
  * `storage.connection`: the storage box's Azure connection string (src/lib/storage/box.ts).
  * `storage.s3Secret`: its secret access key when it is S3 or Cloudflare R2.
  * `storage.next.*`: the same for the store the box is moving to, while a move runs (src/lib/storage/move.ts).
+ * `whatsapp.appSecret`: Deskzo's own Meta app's secret, for WhatsApp Business app numbers (src/lib/inbox/meta-app.ts).
  */
-export const SECRET_KEYS = [...GATEWAY_SECRET_KEYS, "cloudflare.apiToken", "offsite.secret", "storage.connection", "storage.s3Secret", "storage.next.connection", "storage.next.s3Secret"] as const;
+export const SECRET_KEYS = [...GATEWAY_SECRET_KEYS, "cloudflare.apiToken", "offsite.secret", "storage.connection", "storage.s3Secret", "storage.next.connection", "storage.next.s3Secret", "whatsapp.appSecret"] as const;
 export type SecretKey = (typeof SECRET_KEYS)[number];
 /**
  * `platform.lastTick`: what the platform tick did last, as JSON (src/lib/platform/tick-summary.ts).
@@ -60,6 +61,7 @@ export const PLAIN_KEYS = [
   "support.languages",
   "support.recording",
   "support.retentionDays",
+  "support.countries",
   "partners.twoFactor",
   "partners.statementDay",
   "partners.dealDays",
@@ -104,6 +106,11 @@ export const PLAIN_KEYS = [
   "sales.crm.workspace",
   // Each workspace's requests a minute, the platform's and any workspace's own, as JSON (src/lib/platform/fair-use.ts).
   "limits.fairUse",
+  // Deskzo's own Meta app, for WhatsApp Business app numbers (src/lib/inbox/meta-app.ts): its id, its Embedded Signup
+  // configuration's id, and the verify token its webhook was given.
+  "whatsapp.appId",
+  "whatsapp.configId",
+  "whatsapp.verifyToken",
 ] as const;
 export type PlainKey = (typeof PLAIN_KEYS)[number];
 

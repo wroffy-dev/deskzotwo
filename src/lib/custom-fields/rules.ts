@@ -189,7 +189,33 @@ export type CustomFieldDef = {
   restricted: boolean;
   /** Retired: hidden everywhere, its values kept. */
   archived: boolean;
+  /** Products' and orders' fields only: the brands it belongs to; empty or absent, every brand (`forBrand`). */
+  brandIds?: string[];
 };
+
+// ─── Brands ───────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The record types whose fields may belong to some brands only (owner, 29 Nov 2026 — "Tenant ID" on Microsoft orders,
+ * "Contract number" on Autodesk's): a product, by its own brand, and an order, by its product's.
+ */
+export const BRAND_SCOPED_ENTITIES: readonly CustomFieldEntityKey[] = ["ORDER", "ITEM"];
+
+/**
+ * Whether a field is for a record of this brand: one with no brands is for every record; one with brands only for a
+ * record whose product is of one of them — never for a product with no brand.
+ */
+export function forBrand(def: Pick<CustomFieldDef, "brandIds">, brandId: string | null | undefined): boolean {
+  return !def.brandIds?.length || (!!brandId && def.brandIds.includes(brandId));
+}
+
+/**
+ * The keys a record of this brand doesn't have: hidden on its form and page, never asked for or required, and what they
+ * hold kept as it is (`applyInput`'s `skip`) — a value from before the brand changed comes back if it changes back.
+ */
+export function offBrandKeys(defs: Pick<CustomFieldDef, "key" | "brandIds">[], brandId: string | null | undefined): string[] {
+  return defs.filter((d) => !forBrand(d, brandId)).map((d) => d.key);
+}
 
 /** A value as stored: text, a number, yes/no, or a multi-select's chosen options. */
 export type CustomFieldValue = string | number | boolean | string[];

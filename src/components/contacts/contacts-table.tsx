@@ -18,6 +18,7 @@ import { BulkBar, Checkbox, useRowSelection } from "@/components/ui/bulk-select"
 import { EmailAddress, type VerifiableContact } from "@/components/contacts/email-address";
 import { OutboundLink, externalHref, whatsappHref } from "@/components/ui/outbound-link";
 import { ContactReveal, contactWhatsappHref } from "@/components/contacts/contact-reveal";
+import { ContactName } from "@/components/contacts/contact-card";
 import { CustomFieldBodyCells, CustomFieldHeaderCells, type CustomColumn } from "@/components/custom-fields/custom-field-cells";
 import { companyPath } from "@/lib/record-links";
 import { useWording } from "@/components/terms/wording-provider";
@@ -143,7 +144,46 @@ export function ContactsTable({
         </Button>
       </BulkBar>
 
-      <Card>
+      {/*
+        A card a person below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): the name (the contact card)
+        and role, the company, the address, and Call, WhatsApp and Meet on the card — the table showed name and role only.
+      */}
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+        {contacts.map((c) => (
+          <li key={c.id} className="px-4 py-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ContactName id={c.id} className="font-medium text-text">
+                {c.name}
+              </ContactName>
+              {c.isPrimary && <Badge tone="blue">Primary</Badge>}
+              {c.leftAt && <Badge>Left</Badge>}
+              {c.revealable && !c.masked?.email && !c.masked?.phone && <ContactReveal contactId={c.id} name={c.name} />}
+            </div>
+            <p className="mt-0.5 truncate text-sm text-muted">
+              {[contactRoleLabel(c.designationName, c.designation), c.company.name].filter(Boolean).join(" · ")}
+            </p>
+            <div className="mt-1.5 flex items-center justify-between gap-3">
+              <span className="flex min-w-0 items-center gap-0.5 truncate text-xs text-subtle">
+                <EmailAddress contact={c} className="max-w-full" />
+                {/* The eye beside a masked email or phone (owner, 30 Nov 2026). */}
+                {c.revealable && (c.masked?.email || c.masked?.phone) && <ContactReveal variant="eye" field={c.masked?.email ? "email" : "phone"} contactId={c.id} name={c.name} />}
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                {c.phone && <CallButton companyId={c.company.id} companyName={c.company.name} contact={{ id: c.id, name: c.name, phone: c.phone }} size="icon" variant="ghost" />}
+                {c.phone && (
+                  <OutboundLink href={contactWhatsappHref(c) ?? whatsappHref(c.phone)} title={`WhatsApp ${c.name} (opens in a new tab)`} aria-label={`WhatsApp ${c.name}, opens in a new tab`} className="grid h-9 w-9 place-items-center text-success hover:text-success">
+                    <MessageCircle className="h-4 w-4" aria-hidden />
+                  </OutboundLink>
+                )}
+                {canMeet && c.email && <ScheduleMeetingButton record={{ kind: "contact", id: c.id }} size="icon" variant="ghost" label={`Schedule a meeting with ${c.name}`} />}
+              </span>
+            </div>
+          </li>
+        ))}
+        {contacts.length === 0 && <li className="px-4 py-8 text-center text-subtle">{slot(w, "No contacts match this filter.", "contact", "No {many:lower} match this filter.")}</li>}
+      </ul>
+
+      <Card className="hidden xl:block">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
@@ -176,7 +216,10 @@ export function ContactsTable({
                     />
                   </td>
                   <td className="px-4 py-2.5">
-                    <span className="font-medium text-text">{c.name}</span>
+                    {/* The contact card (owner, 29 Nov 2026). */}
+                    <ContactName id={c.id} className="font-medium text-text">
+                      {c.name}
+                    </ContactName>
                     {c.isPrimary && (
                       <Badge tone="blue" className="ml-2">
                         Primary
@@ -184,7 +227,7 @@ export function ContactsTable({
                     )}
                     {c.leftAt && <Badge className="ml-2">Left</Badge>}
                     {/* Masked for this person (src/lib/contacts/masking.ts): reveal it for the day. */}
-                    {c.revealable && (
+                    {c.revealable && !c.masked?.email && !c.masked?.phone && (
                       <span className="ml-1.5">
                         <ContactReveal contactId={c.id} name={c.name} />
                       </span>
@@ -199,9 +242,18 @@ export function ContactsTable({
                   </td>
                   <td className="px-4 py-2.5 text-muted">{relationshipTypeLabels[c.company.relationshipType]}</td>
                   <td className="px-4 py-2.5 text-muted">
-                    <EmailAddress contact={c} className="max-w-[16rem]" />
+                    {/* The eye beside a masked email or phone (owner, 30 Nov 2026): shows the contact for the rest of today. */}
+                    <span className="inline-flex items-center gap-0.5">
+                      <EmailAddress contact={c} className="max-w-[16rem]" />
+                      {c.email && c.masked?.email && c.revealable && <ContactReveal variant="eye" field="email" contactId={c.id} name={c.name} />}
+                    </span>
                   </td>
-                  <td className={`px-4 py-2.5 text-muted${c.masked?.phone ? " font-mono text-xs" : ""}`}>{c.phone ?? "—"}</td>
+                  <td className={`px-4 py-2.5 text-muted${c.masked?.phone ? " font-mono text-xs" : ""}`}>
+                    <span className="inline-flex items-center gap-0.5">
+                      {c.phone ?? "—"}
+                      {c.phone && c.masked?.phone && c.revealable && <ContactReveal variant="eye" field="phone" contactId={c.id} name={c.name} />}
+                    </span>
+                  </td>
                   <CustomFieldBodyCells columns={customColumns.columns} texts={customColumns.texts[c.id]} className="px-4 py-2.5 text-muted" />
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-3">

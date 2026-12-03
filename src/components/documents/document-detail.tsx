@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import type { OrderStatus, TradeDocumentType } from "@prisma/client";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
@@ -20,6 +20,8 @@ import { branchLabel } from "@/lib/branches/format";
 import { Card, CardContent, CardHeader, Badge } from "@/components/ui/card";
 import { DocumentActions } from "@/components/documents/document-actions";
 import { DocumentEmailHistory } from "@/components/documents/document-email-history";
+import { DocumentWhatsAppButton } from "@/components/documents/document-whatsapp";
+import { documentWhatsApp } from "@/actions/whatsapp-uses";
 import { viewerHas } from "@/actions/permission";
 import { isEmailable } from "@/lib/documents/email-template";
 import { DocumentApprovalBar } from "@/components/documents/document-approval-bar";
@@ -41,6 +43,8 @@ import { readingOfDocument } from "@/lib/bill-reader/server";
 import { billPoCheck } from "@/lib/purchase/bill-check";
 import { followUpPanel } from "@/actions/collections";
 import { FollowUpPanel } from "@/components/collections/follow-up-panel";
+import { quoteFollowUpCardOf } from "@/lib/email-followups/quotes";
+import { QuoteFollowUpCard } from "@/components/documents/quote-follow-up-card";
 import { getBillSettlement } from "@/actions/payable";
 import { formatCalendarDay, indiaClock } from "@/lib/time/zone";
 import { workspaceClock } from "@/lib/time/workspace";
@@ -135,7 +139,9 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
   // Paying online (owner, 23 Oct 2026 — src/lib/collect): an invoice with something left to pay, where a gateway is
   // connected. In another currency (owner, 30 Oct 2026) where the gateway takes international payments — else the
   // card says why not.
-  const payOnline = settlement && settlement.balance >= 1 ? await invoicePayLinkState(document.id) : null;
+  // A live proforma too (owner, 30 Nov 2026): a link for what is still to receive on it, paid as its advance.
+  const payableProforma = document.docType === "PROFORMA" && ["ISSUED", "ACCEPTED", "PARTIALLY_PAID"].includes(document.status);
+  const payOnline = (settlement && settlement.balance >= 1) || payableProforma ? await invoicePayLinkState(document.id) : null;
 
   // Which deal a proposal is for (owner, 19 Oct 2026; src/actions/document-lead.ts): linked or changed
   // here by whoever may write proposals and see leads — draft or issued, since it is no part of what was sent.
@@ -152,6 +158,10 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
   // where the plan has it.
   const followUps =
     (document.docType === "INVOICE" || document.docType === "DEBIT_NOTE") && document.status !== "DRAFT" && receivablesInPlan ? await followUpPanel({ documentId: document.id }) : null;
+  // A sales quote's follow-ups, drafted for its salesperson where an admin switched them on (src/lib/email-followups/quotes.ts).
+  const quoteFollowUps = document.docType === "PROPOSAL" && isSales ? await quoteFollowUpCardOf(document.id, viewer.id) : null;
+  // WhatsApp for a quote, proforma or invoice (src/lib/whatsapp-uses) — only where switched on, and never in a view-as.
+  const whatsapp = isSales && ["PROPOSAL", "PROFORMA", "INVOICE"].includes(document.docType) ? await documentWhatsApp(document.id).catch(() => null) : null;
 
   // Revenue & Close: an issued invoice's deferring lines each link to their revenue schedule — where
   // the add-on is available, and for somebody who may read revenue (the link would refuse anyone else).
@@ -304,7 +314,8 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
             {document.reference ? ` · Ref ${document.reference}` : ""}
           </p>
         </div>
-        <div className="text-right">
+        {/* Under the title on a phone, so it reads from the left as the rest does (owner, 29 Nov 2026). */}
+        <div className="sm:text-right">
           <div className="text-2xl font-semibold text-text">{money(document.total)}</div>
           <div className="text-xs text-subtle">{isIntraState ? "CGST + SGST" : singleTax}</div>
         </div>
@@ -398,10 +409,18 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
               (await viewerHas("documents.send"))
             }
           />
+          {/* Owner, 28 Nov 2026 — src/lib/whatsapp-uses: where an admin switched it on in Settings › WhatsApp messages. */}
+          {whatsapp && (
+            <div className="mt-3">
+              <DocumentWhatsAppButton id={document.id} data={whatsapp} />
+            </div>
+          )}
         </CardContent>
       </Card>
 
       {isEmailable(document.docType) && <DocumentEmailHistory documentId={document.id} />}
+
+      {quoteFollowUps && <QuoteFollowUpCard data={quoteFollowUps} />}
 
       {eligible && document.einvoiceStatus === "FAILED" && document.einvoiceError && (
         <Card className="mt-4 border-danger/40 bg-danger-bg px-4 py-3 text-sm text-danger">
@@ -467,7 +486,7 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
         </div>
       )}
 
-      {payOnline?.ok && (payOnline.data.gateway || payOnline.data.unavailable || payOnline.data.held) && (
+      {payOnline?.ok && payOnline.data.balance >= 1 && (payOnline.data.gateway || payOnline.data.unavailable || payOnline.data.held) && (
         <div className="mt-4">
           <InvoicePayLink
             invoiceId={document.id}
@@ -476,6 +495,8 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
             unavailable={payOnline.data.unavailable}
             held={payOnline.data.held}
             mayMake={payOnline.data.mayMake}
+            chargePercent={payOnline.data.chargePercent}
+            proforma={payOnline.data.proforma}
           />
         </div>
       )}
@@ -503,7 +524,42 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
           {/* Kept within its card: a long item name wraps, and on a narrow screen the table scrolls rather than
               running past the card's edge (owner, 8 Oct 2026). */}
           <Card className="@container overflow-x-auto p-0">
-            <table className="w-full min-w-[34rem] text-sm">
+            {/*
+              On a phone (owner, 29 Nov 2026: "optimize these mobile view"), a line each: what it is, how many at what rate,
+              and its total with the tax under it — the table needed a sideways scroll to reach the total.
+            */}
+            <ul className="divide-y divide-line lg:hidden">
+              {document.lines.map((line, index) => (
+                <li key={line.id} className="px-4 py-3 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 text-text [overflow-wrap:anywhere]">
+                      <span className="mr-1.5 text-subtle">{index + 1}.</span>
+                      {line.name}
+                    </p>
+                    <span className="whitespace-nowrap font-medium tabular-nums text-text">{money(line.lineTotal)}</span>
+                  </div>
+                  {line.description && <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-xs text-muted">{line.description}</p>}
+                  {showsServicePeriod(document.docType) &&
+                    line.servicePeriodFrom &&
+                    line.servicePeriodTo &&
+                    !descriptionStatesPeriod(line.description, line.servicePeriodFrom, line.servicePeriodTo) && (
+                      <p className="mt-0.5 text-xs text-muted">Service period: {formatServicePeriod(line.servicePeriodFrom, line.servicePeriodTo)}</p>
+                    )}
+                  {lineSchedules?.get(line.id) && <ScheduleLineNote schedule={lineSchedules.get(line.id)!} />}
+                  <p className="mt-1 flex flex-wrap justify-between gap-x-3 text-xs text-muted">
+                    <span className="tabular-nums">
+                      {line.quantity}
+                      {line.unit ? ` ${line.unit}` : ""} × {money(line.unitPrice)}
+                      {pack.india && line.hsnCode ? <span className="font-mono text-subtle"> · HSN {line.hsnCode}</span> : null}
+                    </span>
+                    <span className="tabular-nums">
+                      {money(line.taxableValue)} + {pack.tax.name} {line.taxRatePercent}% ({money(line.cgstAmount + line.sgstAmount + line.igstAmount)})
+                    </span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <table className="hidden w-full min-w-[34rem] text-sm lg:table">
               <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th className="py-2.5 pl-4 pr-2">#</th>
@@ -597,9 +653,9 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
               <CardContent className="space-y-2 py-3">
                 {document.lead ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Link href={leadPath(document.lead.leadSeq)} className="text-sm text-text hover:underline">
+                    <RecordLink href={leadPath(document.lead.leadSeq)} className="text-sm text-text hover:underline">
                       {document.lead.title}
-                    </Link>
+                    </RecordLink>
                     <Badge tone="default">{document.lead.status.replaceAll("_", " ")}</Badge>
                   </div>
                 ) : (
@@ -627,9 +683,9 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
                 {punched.map((o) => (
                   <div key={o.orderSeq} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                     <div className="min-w-0">
-                      <Link href={orderPath(o.orderSeq)} className="font-mono text-sm text-text hover:underline">
+                      <RecordLink href={orderPath(o.orderSeq)} className="font-mono text-sm text-text hover:underline">
                         {formatOrderId(o.orderSeq)}
-                      </Link>
+                      </RecordLink>
                       <p className="truncate text-xs text-muted">{o.line}</p>
                     </div>
                     <Badge tone={liveOrder(o) ? (o.status === "FULFILLED" ? "green" : o.status === "PENDING_APPROVAL" ? "amber" : "blue") : "default"}>{wording ? orderStatusLabel(wording, o.status as OrderStatus) : o.status}</Badge>

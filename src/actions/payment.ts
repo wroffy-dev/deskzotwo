@@ -35,6 +35,7 @@ import { claimRequest } from "@/lib/request-once";
 import { orderSearchTerms } from "@/lib/orders/search";
 import { lockSettlement, SettlementRefused } from "@/lib/finance/settlement-lock";
 import { tallyLockRefusal } from "@/lib/tally/server";
+import { refundedFrom } from "@/lib/receivables/refunded";
 
 const orderItemSelect = {
   id: true,
@@ -293,8 +294,10 @@ export async function allocatePayment(
     (sum, a) => sum + takenFromPayment(a),
     0,
   );
+  // And what's been paid back to the customer out of it (src/lib/receivables/refunds.ts).
+  const refundedBefore = (await refundedFrom([paymentId])).get(paymentId) ?? 0;
   const remaining =
-    Math.round((Number(payment.amount) - alreadyAllocated) * 100) / 100;
+    Math.round((Number(payment.amount) - alreadyAllocated - refundedBefore) * 100) / 100;
   if (amount > remaining) {
     return {
       ok: false,
@@ -327,7 +330,8 @@ export async function allocatePayment(
     ]);
     if (!paymentNow) throw new SettlementRefused("Payment not found.");
     if (!orderNow || orderNow.orderStatus === "CANCELLED") throw new SettlementRefused("That order is cancelled — apply the money to another order, or refund it.");
-    const left = Math.round((Number(paymentNow.amount) - paymentNow.allocations.reduce((sum, a) => sum + takenFromPayment(a), 0)) * 100) / 100;
+    const refundedNow = (await refundedFrom([paymentId], tx)).get(paymentId) ?? 0;
+    const left = Math.round((Number(paymentNow.amount) - paymentNow.allocations.reduce((sum, a) => sum + takenFromPayment(a), 0) - refundedNow) * 100) / 100;
     if (amount > left) throw new SettlementRefused(`Only ${left.toFixed(2)} is unallocated on this payment.`);
     const balanceNow = computeOrderFinancials(orderNow).balance;
     if (amount > balanceNow) {
@@ -413,6 +417,8 @@ export async function deleteAllocation(
  * Module-private: a "use server" file publishes only what it exports.
  */
 async function removePayment(id: string, userId: string, allocations: { documentId: string | null }[]) {
+  // Money paid back out of it (src/lib/receivables/refunds.ts) stands on its own entry: the payment can't go from under it.
+  if (((await refundedFrom([id])).get(id) ?? 0) > 0) throw new Error("Money was refunded out of it — a payment with a refund can't be deleted.");
   await db.$transaction(async (tx) => {
     await reversePaymentPosting(tx, id, userId);
     await tx.payment.delete({ where: { id } });
@@ -454,7 +460,11 @@ export async function deletePayment(id: string): Promise<ActionResult<null>> {
     return { ok: false, error: "Payment not found." };
   }
 
-  await removePayment(id, user.id, payment.allocations);
+  try {
+    await removePayment(id, user.id, payment.allocations);
+  } catch (error) {
+    return { ok: false, error: plainError(error, "It couldn't be deleted.") };
+  }
 
   await recordAudit({
     userId: user.id,
@@ -635,6 +645,7 @@ export async function listPayments(params?: {
     take: UNPAGED_LIST_CEILING,
   });
 
+  const refundedOf = await refundedFrom(payments.map((p) => p.id));
   const withRemaining = toPlain(payments).map((payment) => {
     // In the payment's own currency: an allocation across currencies (rupees on account set against a
     // USD invoice) settles dollars but takes rupees, and it is the rupees that leave this payment.
@@ -642,9 +653,11 @@ export async function listPayments(params?: {
       (sum, a) => sum + takenFromPayment(a),
       0,
     );
+    // Less what was paid back to the customer out of it (src/lib/receivables/refunds.ts).
+    const refunded = refundedOf.get(payment.id) ?? 0;
     const unallocated =
-      Math.round((Number(payment.amount) - allocated) * 100) / 100;
-    return { ...payment, allocated, unallocated };
+      Math.round((Number(payment.amount) - allocated - refunded) * 100) / 100;
+    return { ...payment, allocated, refunded, unallocated };
   });
 
   if (!params?.unallocatedOnly) return withRemaining;
@@ -683,16 +696,19 @@ export async function listCompanyPayments(companyId: string) {
     },
   });
 
+  const refundedOf = await refundedFrom(payments.map((p) => p.id));
   return toPlain(payments).map((payment) => {
-    // In the payment's own currency, as `listPayments` counts it.
+    // In the payment's own currency, as `listPayments` counts it — less what was refunded out of it.
     const allocated = payment.allocations.reduce(
       (sum, a) => sum + takenFromPayment(a),
       0,
     );
+    const refunded = refundedOf.get(payment.id) ?? 0;
     return {
       ...payment,
       allocated,
-      unallocated: Math.round((Number(payment.amount) - allocated) * 100) / 100,
+      refunded,
+      unallocated: Math.round((Number(payment.amount) - allocated - refunded) * 100) / 100,
     };
   });
 }
@@ -720,9 +736,11 @@ export async function companyPaymentSummary(companyId: string) {
     }),
     db.payment.findMany({
       where: { AND: [{ companyId, direction: "RECEIVED" }, await paymentAccess(user.id, "view")] },
-      select: { amount: true, currency: true, exchangeRate: true, allocations: { select: { amount: true, paymentAmount: true } } },
+      select: { id: true, amount: true, currency: true, exchangeRate: true, allocations: { select: { amount: true, paymentAmount: true } } },
     }),
   ]);
+  // Paid back to the customer (src/lib/receivables/refunds.ts): not received to keep, and not on account.
+  const refundedOf = await refundedFrom(receipts.map((p) => p.id));
 
   const billed = orders.reduce(
     (sum, order) => sum + computeOrderFinancials(order).total,
@@ -739,9 +757,9 @@ export async function companyPaymentSummary(companyId: string) {
    * at its own rate. Unallocated is what each receipt has not been set against — orders *or* invoices.
    * It was "received less what the orders took", so money applied to an invoice read as unallocated.
    */
-  const receivedTotal = receipts.reduce((sum, p) => sum + round(Number(p.amount) * bookingRate(p)), 0);
+  const receivedTotal = receipts.reduce((sum, p) => sum + round((Number(p.amount) - (refundedOf.get(p.id) ?? 0)) * bookingRate(p)), 0);
   const unallocatedTotal = receipts.reduce((sum, p) => {
-    const left = round(Number(p.amount) - p.allocations.reduce((t, a) => t + takenFromPayment(a), 0));
+    const left = round(Number(p.amount) - p.allocations.reduce((t, a) => t + takenFromPayment(a), 0) - (refundedOf.get(p.id) ?? 0));
     return sum + (left > 0 ? round(left * bookingRate(p)) : 0);
   }, 0);
   const net = round(billed - allocated);
@@ -844,6 +862,9 @@ export async function listPaymentsPaged(params: {
     db.paymentAllocation.groupBy({ by: ["paymentId"], where: { payment: where, paymentAmount: null }, _sum: { amount: true } }),
   ]);
   const taken = new Map<string, number>();
+  // What was refunded out of each counts as taken from it (src/lib/receivables/refunds.ts).
+  const refundedOf = await refundedFrom(light.map((p) => p.id));
+  for (const [id, amount] of refundedOf) taken.set(id, amount);
   for (const r of crossed) taken.set(r.paymentId, (taken.get(r.paymentId) ?? 0) + Number(r._sum.paymentAmount ?? 0));
   for (const r of same) taken.set(r.paymentId, (taken.get(r.paymentId) ?? 0) + Number(r._sum.amount ?? 0));
   const money = light.map((p) => ({ id: p.id, rate: bookingRate(p), unallocated: Math.round((Number(p.amount) - (taken.get(p.id) ?? 0)) * 100) / 100 }));
@@ -860,7 +881,8 @@ export async function listPaymentsPaged(params: {
     if (!payment) return [];
     // In the payment's own currency: an allocation across currencies settles dollars but takes rupees.
     const allocated = payment.allocations.reduce((sum, a) => sum + takenFromPayment(a), 0);
-    return [{ ...payment, allocated, unallocated: Math.round((Number(payment.amount) - allocated) * 100) / 100 }];
+    const refunded = refundedOf.get(id) ?? 0;
+    return [{ ...payment, allocated, refunded, unallocated: Math.round((Number(payment.amount) - allocated - refunded) * 100) / 100 }];
   });
   return { rows, total: page.total, unallocated };
 }

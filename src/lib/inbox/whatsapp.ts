@@ -2,6 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { whatsappNumber } from "@/lib/marketing/providers/whatsapp";
+import { linkedToken } from "@/lib/inbox/meta-app";
+import { templateLanguage } from "@/lib/inbox/templates";
 
 /**
  * WhatsApp for the Customer inbox (owner, 24 Oct 2026): Meta's Cloud API both ways. The access token is
@@ -21,7 +23,7 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 export type WhatsAppOutbound =
   | { phoneNumberId: string; to: string; text: string }
   /** `document`: a file in the template's header — for a template Meta approved with a Document header (src/lib/quick-messages). */
-  | { phoneNumberId: string; to: string; template: { name: string; variables: string[]; document?: { bytes: Buffer; mime: string; name: string } } }
+  | { phoneNumberId: string; to: string; template: { name: string; variables: string[]; document?: { bytes: Buffer; mime: string; name: string }; /** Meta's code; absent, the one it was approved in (src/lib/inbox/templates.ts), else the workspace's. */ language?: string } }
   /** A file from the team: uploaded to Meta first, then sent as a photo or a document. */
   | { phoneNumberId: string; to: string; media: { bytes: Buffer; mime: string; name: string; caption?: string } };
 
@@ -36,11 +38,14 @@ export function setTestWhatsAppSender(sender: Sender | null) {
 }
 
 /**
- * The workspace's WhatsApp token and template language, or null when WhatsApp isn't set up: the inbox's
+ * The workspace's WhatsApp token and template language, or null when WhatsApp isn't set up: for a number connected
+ * from the WhatsApp Business app, its own token from the sign-up (src/lib/inbox/meta-app.ts); else the inbox's
  * own (Settings › Customer inbox), else the WhatsApp provider's in Mail & messaging — the same Meta app.
  */
-export async function whatsappCredentials(): Promise<{ token: string; language: string } | null> {
+export async function whatsappCredentials(phoneNumberId?: string | null): Promise<{ token: string; language: string } | null> {
   const own = await db.inboxSettings.findUnique({ where: { id: "global" }, select: { whatsappTokenCipher: true, whatsappLanguage: true } }).catch(() => null);
+  const linked = phoneNumberId ? await linkedToken(phoneNumberId) : null;
+  if (linked) return { token: linked, language: own?.whatsappLanguage?.trim() || "en" };
   const ownToken = own?.whatsappTokenCipher ? await decryptSecret(own.whatsappTokenCipher).catch(() => null) : null;
   if (ownToken) return { token: ownToken, language: own?.whatsappLanguage?.trim() || "en" };
   const row = await db.messagingProvider.findFirst({ where: { kind: "WHATSAPP", key: "whatsapp_cloud", enabled: true }, select: { config: true, secretCipher: true } });
@@ -54,12 +59,14 @@ export async function whatsappCredentials(): Promise<{ token: string; language: 
 /** Whether WhatsApp can send from this workspace at all — for the settings page and the inbox's composer. */
 export async function whatsappReady(): Promise<boolean> {
   if (testSender) return true;
-  return (await whatsappCredentials()) !== null;
+  if ((await whatsappCredentials()) !== null) return true;
+  // A number connected from the WhatsApp Business app brings its own token.
+  return (await db.inboxWhatsAppLink.count().catch(() => 0)) > 0;
 }
 
 export async function sendWhatsApp(message: WhatsAppOutbound): Promise<WhatsAppSent> {
   if (testSender) return testSender(message);
-  const credentials = await whatsappCredentials();
+  const credentials = await whatsappCredentials(message.phoneNumberId);
   if (!credentials) return { ok: false, error: "WhatsApp isn't set up — add the WhatsApp provider in Settings › Mail & messaging." };
   const to = whatsappNumber(message.to);
   if (!to) return { ok: false, error: "That isn't a usable phone number." };
@@ -80,7 +87,7 @@ export async function sendWhatsApp(message: WhatsAppOutbound): Promise<WhatsAppS
       type: "template",
       template: {
         name: message.template.name,
-        language: { code: credentials.language },
+        language: { code: message.template.language || (await templateLanguage(message.template.name)) || credentials.language },
         components: components.length ? components : undefined,
       },
     };
@@ -126,7 +133,7 @@ export function setTestWhatsAppRead(marker: ReadMarker | null) {
  */
 export async function markWhatsAppRead(input: { phoneNumberId: string; messageId: string; typing: boolean }): Promise<boolean> {
   if (testRead) return testRead(input);
-  const credentials = await whatsappCredentials().catch(() => null);
+  const credentials = await whatsappCredentials(input.phoneNumberId).catch(() => null);
   if (!credentials) return false;
   try {
     const response = await fetch(`${GRAPH}/${encodeURIComponent(input.phoneNumberId)}/messages`, {
@@ -157,12 +164,13 @@ export function setTestWhatsAppMedia(fetcher: MediaFetcher | null) {
 const MEDIA_HOSTS = /(^|\.)(fbsbx\.com|facebook\.com|whatsapp\.net|fbcdn\.net)$/i;
 
 /**
- * A customer's file from Meta: its media id gives a short-lived link, fetched with the token. Only from
- * Meta's own hosts, only https, no redirects, and nothing over `MEDIA_LIMIT`.
+ * A customer's file from Meta: its media id gives a short-lived link, fetched with the token — the number's own,
+ * for one connected from the WhatsApp Business app. Only from Meta's own hosts, only https, no redirects, and
+ * nothing over `MEDIA_LIMIT`.
  */
-export async function fetchWhatsAppMedia(mediaId: string): Promise<FetchedMedia> {
+export async function fetchWhatsAppMedia(mediaId: string, phoneNumberId?: string | null): Promise<FetchedMedia> {
   if (testMedia) return testMedia(mediaId);
-  const credentials = await whatsappCredentials();
+  const credentials = await whatsappCredentials(phoneNumberId);
   if (!credentials) return { ok: false, error: "WhatsApp isn't set up." };
   const auth = { Authorization: `Bearer ${credentials.token}` };
   try {
@@ -212,7 +220,9 @@ export function verifySignature(rawBody: string, header: string | null, appSecre
 export type InboundMedia = { id: string; mime: string | null; name: string | null };
 
 export type InboundWhatsApp = { phoneNumberId: string; from: string; profileName: string | null; id: string; at: Date; text: string; media?: InboundMedia | null };
-export type WhatsAppStatus = { id: string; status: "SENT" | "DELIVERED" | "READ" | "FAILED"; error: string | null };
+/** A message the business sent from the WhatsApp Business app on its phone (Meta's `smb_message_echoes`): `to` is the customer. */
+export type WhatsAppEcho = { phoneNumberId: string; to: string; id: string; at: Date; text: string; media?: InboundMedia | null };
+export type WhatsAppStatus = { id: string; status: "SENT" | "DELIVERED" | "READ" | "FAILED"; error: string | null; phoneNumberId?: string };
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : {});
@@ -271,12 +281,17 @@ export function inboundMedia(message: Obj): InboundMedia | null {
 
 const STATUS: Record<string, WhatsAppStatus["status"]> = { sent: "SENT", delivered: "DELIVERED", read: "READ", failed: "FAILED" };
 
-/** Meta's webhook body, flattened: the messages customers sent, and receipts for ours. Anything else is ignored. */
-export function parseWebhook(body: unknown): { messages: InboundWhatsApp[]; statuses: WhatsAppStatus[] } {
+/**
+ * Meta's webhook body, flattened: the messages customers sent, receipts for ours, and — on a number connected from
+ * the WhatsApp Business app — what the business sent from the phone (`smb_message_echoes`, its `message_echoes`).
+ * Anything else is ignored. Each names the number it's on, which decides the workspace on Deskzo's one address.
+ */
+export function parseWebhook(body: unknown): { messages: InboundWhatsApp[]; statuses: WhatsAppStatus[]; echoes: WhatsAppEcho[] } {
   const messages: InboundWhatsApp[] = [];
   const statuses: WhatsAppStatus[] = [];
+  const echoes: WhatsAppEcho[] = [];
   const root = obj(body);
-  if (s(root.object) !== "whatsapp_business_account") return { messages, statuses };
+  if (s(root.object) !== "whatsapp_business_account") return { messages, statuses, echoes };
   for (const entry of arr(root.entry)) {
     for (const change of arr(obj(entry).changes)) {
       const value = obj(obj(change).value);
@@ -297,9 +312,18 @@ export function parseWebhook(body: unknown): { messages: InboundWhatsApp[]; stat
         const status = STATUS[s(st.status)];
         if (!status || !s(st.id)) continue;
         const error = arr(st.errors).map((e) => s(obj(e).title) || s(obj(e).message)).filter(Boolean)[0] ?? null;
-        statuses.push({ id: s(st.id), status, error });
+        statuses.push({ id: s(st.id), status, error, phoneNumberId });
+      }
+      for (const raw of arr(value.message_echoes)) {
+        const m = obj(raw);
+        const to = s(m.to).replace(/\D/g, "");
+        const id = s(m.id);
+        const text = inboundText(m).trim();
+        if (!to || !id || !text) continue;
+        const ts = Number(s(m.timestamp));
+        echoes.push({ phoneNumberId, to, id, at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000) : new Date(), text, media: inboundMedia(m) });
       }
     }
   }
-  return { messages, statuses };
+  return { messages, statuses, echoes };
 }

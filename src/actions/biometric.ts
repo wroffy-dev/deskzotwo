@@ -18,6 +18,8 @@ import { refuseWhileViewingAs } from "@/lib/session";
 import type { ActionResult } from "@/actions/company";
 import { clip, clipOrNull, TEXT_MAX } from "@/lib/text/bounded";
 import { readTimeZone } from "@/lib/time/zones";
+import { terminalStatus } from "@/lib/hr/terminal-status";
+import { refusalsFor } from "@/lib/hr/device-refusals";
 
 /**
  * Registering terminals, mapping enrolment numbers to people, and the manual import fallback.
@@ -34,6 +36,23 @@ async function requireHr() {
 
 // ─── Devices ──────────────────────────────────────────────────────────────────
 
+/**
+ * The switched-on terminals not reaching Deskzo now (owner, 30 Nov 2026 — src/lib/hr/terminal-status.ts): quiet six
+ * hours or more, or never connected — for the warning on Attendance, so HR needn't open Biometric terminals to notice.
+ * HR only; nothing for anybody else.
+ */
+export async function offlineTerminals(): Promise<{ id: string; name: string; tone: "amber" | "red"; words: string }[]> {
+  const { allowed } = await requireHr();
+  if (!allowed) return [];
+  const rows = await db.biometricDevice.findMany({ where: { removedAt: null, active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, active: true, lastSeenAt: true } });
+  const now = new Date();
+  return rows.flatMap((r) => {
+    const s = terminalStatus(r, now);
+    return s.offline && (s.tone === "amber" || s.tone === "red") ? [{ id: r.id, name: r.name, tone: s.tone, words: s.words }] : [];
+  });
+}
+
+
 export async function listBiometricDevices() {
   const { allowed } = await requireHr();
   if (!allowed) return [];
@@ -45,7 +64,9 @@ export async function listBiometricDevices() {
   });
   // Whether each has its own secret address (SEC-06) — never the key, which is shown once when made.
   const keyed = await devicesWithKey(rows.map((r) => r.id));
-  return toPlain(rows.map((r) => ({ ...r, hasKey: keyed.has(r.id) })));
+  // Why its last calls were refused, while that is newer than its last good call (owner, 30 Nov 2026 — src/lib/hr/device-refusals.ts).
+  const refused = await refusalsFor(rows);
+  return toPlain(rows.map((r) => ({ ...r, hasKey: keyed.has(r.id), refusal: refused.get(r.id) ?? null })));
 }
 
 /**

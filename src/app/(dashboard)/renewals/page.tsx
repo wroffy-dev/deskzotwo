@@ -33,6 +33,7 @@ import { ViewModeToggle } from "@/components/ui/view-mode-toggle";
 import { getViewMode } from "@/actions/view-mode";
 import { listAssignableUsers } from "@/actions/company";
 import { Pagination } from "@/components/ui/pagination";
+import { shortMoney } from "@/lib/collections/chase";
 import { PAGE_SIZES, resolvePage, resolvePageSize, totalPages } from "@/lib/pagination";
 
 export default async function RenewalsPage({
@@ -87,10 +88,53 @@ export default async function RenewalsPage({
         title={slot(wording, "Renewals", "renewal")}
         subtitle={
           <>
+            {/* On a phone (owner, 29 Nov 2026), the short of it. */}
+            <span className="md:hidden">
+              {result.total}
+              {expiredCount > 0 && ` · ${expiredCount} expired`}
+              {result.totalValue > 0 && ` · ${shortMoney(result.totalValue)} to renew`}
+            </span>
+            <span className="max-md:hidden">
             {result.total} subscription(s) with an expiry date{expiredCount > 0 && ` · ${expiredCount} expired`}
             {/* What they renew for in all (owner, 31 Oct 2026) — the Renewal value column's total. */}
             {result.totalValue > 0 && ` · ${formatCurrency(result.totalValue)} to renew`}
+            </span>
           </>
+        }
+        primary={
+          <details className="relative md:hidden">
+            <summary aria-label="More" className="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-muted [&::-webkit-details-marker]:hidden">
+              ⋯
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex w-60 flex-col rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+              {undated > 0 && (
+                <Link href="/renewals/no-end-date" className="rounded-base px-3 py-2 text-sm text-warning hover:bg-surface-sunken">
+                  {undated} with no end date
+                </Link>
+              )}
+              {unwatched > 0 && (
+                <Link href="/items/renewing-services" className="rounded-base px-3 py-2 text-sm text-warning hover:bg-surface-sunken">
+                  {unwatched} {unwatched === 1 ? "service" : "services"} not watched
+                </Link>
+              )}
+              <Link href="/renewals/report" className="rounded-base px-3 py-2 text-sm text-text hover:bg-surface-sunken">
+                Report
+              </Link>
+              <Link href="/renewals/billing" className="rounded-base px-3 py-2 text-sm text-text hover:bg-surface-sunken">
+                Billing check
+              </Link>
+              {canTidy && (
+                <Link href="/renewals/tidy" className="rounded-base px-3 py-2 text-sm text-text hover:bg-surface-sunken">
+                  Clean up old
+                </Link>
+              )}
+              {canFillPrices && (
+                <Link href="/orders/missing-prices" className="rounded-base px-3 py-2 text-sm text-text hover:bg-surface-sunken">
+                  Fill missing prices
+                </Link>
+              )}
+            </div>
+          </details>
         }
         search={<ToolbarSearch paramName="q" placeholder="Search" label={slot(wording, "Search company name", "company", "Search {one:lower} name")} />}
         filters={
@@ -132,8 +176,14 @@ export default async function RenewalsPage({
         actions={
           <>
             <SortControl options={RENEWAL_SORTS} />
-            <ColumnPicker variant="toolbar" tableKey="renewals" />
-            <ViewModeToggle viewKey="renewals" mode={viewMode} />
+            <span className="hidden xl:contents">
+              <ColumnPicker variant="toolbar" tableKey="renewals" />
+            </span>
+            <span className="hidden md:contents">
+              <ViewModeToggle viewKey="renewals" mode={viewMode} />
+            </span>
+            {/* On a phone these are under ⋯ beside the title. */}
+            <span className="hidden md:contents">
             {/* Shown only while there are some: they're on no list here, and nothing reminds anybody about them. */}
             {undated > 0 && (
               <Link href="/renewals/no-end-date" className="rounded-full border border-warning bg-surface px-3 py-1 text-sm font-medium text-warning transition-colors hover:text-text">
@@ -164,9 +214,36 @@ export default async function RenewalsPage({
                 Fill missing prices
               </Link>
             )}
+            </span>
           </>
         }
       />
+      {/* The windows as chips on a phone. */}
+      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0 md:hidden">
+        {[
+          { value: "", label: "Open" },
+          { value: "30", label: "30 days" },
+          { value: "atrisk", label: "At risk" },
+          { value: "lapsed", label: "Lapsed" },
+          { value: "expired", label: "Expired" },
+          { value: "reminders", label: "My reminders" },
+        ].map((c) => {
+          const next = new URLSearchParams(Object.entries(params).filter(([k, v]) => typeof v === "string" && k !== "window" && k !== "page" && k !== "sel") as [string, string][]);
+          if (c.value) next.set("window", c.value);
+          const q = next.toString();
+          const on = (params.window ?? "") === c.value;
+          return (
+            <Link
+              key={c.label}
+              href={q ? `/renewals?${q}` : "/renewals"}
+              aria-current={on ? "page" : undefined}
+              className={`rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-brand bg-brand-subtle text-brand" : c.value === "atrisk" ? "border-line bg-surface text-danger" : "border-line bg-surface text-muted"}`}
+            >
+              {c.label}
+            </Link>
+          );
+        })}
+      </div>
 
       {viewMode === "split" ? (
         <SplitListShell

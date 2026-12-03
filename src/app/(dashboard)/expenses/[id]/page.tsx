@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { db } from "@/lib/db";
@@ -120,7 +120,7 @@ export default async function ExpenseDetailPage({ params, searchParams }: { para
             <CardContent className="space-y-3 text-sm">
               <div>
                 <div className="text-xs uppercase tracking-wide text-subtle">What it was for</div>
-                <p className="mt-1 whitespace-pre-wrap text-muted">{expense.description}</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-muted">{expense.description}</p>
               </div>
               <Row label="Paid by" value={expensePaymentModeLabels[expense.paymentMode]} />
               <Row label="Reimbursable" value={expense.reimbursable ? "Yes" : "No — company paid"} />
@@ -180,9 +180,9 @@ export default async function ExpenseDetailPage({ params, searchParams }: { para
               {expense.lead && (
                 <div className="flex items-start justify-between gap-3 text-muted">
                   <span>Lead</span>
-                  <Link href={leadPath(expense.lead.leadSeq)} className="text-right text-text hover:underline">
+                  <RecordLink href={leadPath(expense.lead.leadSeq)} className="text-right text-text hover:underline">
                     {expense.lead.title}
-                  </Link>
+                  </RecordLink>
                 </div>
               )}
             </CardContent>

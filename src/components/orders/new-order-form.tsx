@@ -21,7 +21,7 @@ import {
   type CustomFieldFormValues,
   type CustomFieldPerson,
 } from "@/components/custom-fields/custom-field-inputs";
-import type { CustomFieldDef } from "@/lib/custom-fields/rules";
+import { forBrand, type CustomFieldDef } from "@/lib/custom-fields/rules";
 import { CustomerSection } from "./punch/customer-section";
 import { ProductSection } from "./punch/product-section";
 import { TermsSection } from "./punch/terms-section";
@@ -250,6 +250,8 @@ export function NewOrderForm({
       : companies.find((c) => c.id === companyId)
     : undefined;
   const selectedItem = (itemId ? (pickedItem?.id === itemId ? pickedItem : items.find((i) => i.id === itemId)) : undefined) ?? null;
+  // The order's own fields this product's brand has: one that belongs to some brands appears once a product of one is chosen.
+  const brandFields = customFields.fields.filter((d) => forBrand(d, selectedItem?.brandId ?? null));
 
   // ── The customer's context ──────────────────────────────────────────────────────────────────────
 
@@ -402,8 +404,8 @@ export function NewOrderForm({
    * server checks them again.
    */
   function markMissingCustom(): boolean {
-    if (customFields.fields.length === 0) return false;
-    const missing = missingRequired(customFields.fields, custom);
+    if (brandFields.length === 0) return false;
+    const missing = missingRequired(brandFields, custom);
     flushSync(() => setCustomErrors(missing));
     return Object.keys(missing).length > 0;
   }
@@ -557,11 +559,11 @@ export function NewOrderForm({
         {selectedItem?.type === "SUBSCRIPTION" && <BillingPlanSection form={form} errors={errors} />}
         <TermsSection form={form} errors={errors} credit={credit} selectedItem={selectedItem} />
         {/* The workspace's own fields: never folded, since a required one has to be in sight to be answered. */}
-        {customFields.fields.length > 0 && (
+        {brandFields.length > 0 && (
           <Section title="More details" className="sm:grid-cols-1">
             <div ref={customRef}>
               <CustomFieldInputs
-                fields={customFields.fields}
+                fields={brandFields}
                 values={custom}
                 people={customFields.people}
                 errors={customErrors}

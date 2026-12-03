@@ -14,6 +14,7 @@ import {
   updateOwnContactSchema,
 } from "@/lib/validation/profile";
 import { notifyUser } from "@/lib/notify";
+import { personName } from "@/lib/validation/user";
 import { recordAudit } from "@/lib/audit";
 import { logActivity } from "@/lib/activity";
 import type { ActionResult } from "@/actions/company";
@@ -70,6 +71,27 @@ export async function updateOwnContact(input: unknown): Promise<ActionResult<nul
 
   revalidatePath("/profile");
   return { ok: true, data: null };
+}
+
+/**
+ * Somebody's own name (owner, 27 Nov 2026 — "can't see name edit"): what every list, quote and conversation shows.
+ * Their own only, like the work number; an admin changes anybody's from Settings › Users (updateWorkProfile).
+ * Not while viewing as somebody, and audited as it was and as it is.
+ */
+export async function updateOwnName(input: unknown): Promise<ActionResult<{ name: string }>> {
+  const user = await requireUser();
+  const refused = await refuseWhileViewingAs();
+  if (refused) return { ok: false, error: refused };
+  const parsed = personName.safeParse((input as { name?: unknown } | null)?.name);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid name" };
+  const name = parsed.data;
+  const before = await db.user.findUnique({ where: { id: user.id }, select: { name: true } });
+  if (!before) return { ok: false, error: "That account no longer exists." };
+  if (before.name === name) return { ok: true, data: { name } };
+  await db.user.update({ where: { id: user.id }, data: { name } });
+  await recordAudit({ userId: user.id, action: "UPDATE", entityType: "User", entityId: user.id, entityLabel: `${before.name} renamed to ${name}`, changes: [{ field: "name", label: "Name", from: before.name, to: name }] });
+  revalidatePath("/", "layout");
+  return { ok: true, data: { name } };
 }
 
 export async function changeOwnPassword(input: unknown): Promise<ActionResult<null>> {

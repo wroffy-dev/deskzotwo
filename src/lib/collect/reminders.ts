@@ -21,7 +21,7 @@ import { recipientNames } from "@/lib/documents/email-template";
 import { STILL_THERE } from "@/lib/contacts/left";
 import { unconfirmedAmong, withConfirmed } from "@/lib/contacts/unconfirmed";
 import { RECEIVABLE_DOC_TYPE } from "@/lib/trade-documents";
-import { deliverNow, marketingSettings, resolveRecipients } from "@/lib/marketing/pipeline";
+import { sendUse } from "@/lib/whatsapp-uses/server";
 import { collectionConfig, msmeClaims, REMINDER_FIELDS, type CollectionConfig, type ReminderFieldKey, type ReminderStep } from "@/lib/collect/settings";
 import { payLinkFor } from "@/lib/collect/links";
 import { interestInputFor, msmeInterest } from "@/lib/collect/msme";
@@ -112,9 +112,12 @@ async function confirmedRecipients(companyId: string, senderId: string): Promise
 /** The WhatsApp template's values, in this order: name, invoice, amount, due date, pay-now link. */
 export const WHATSAPP_VALUES = ["Their first names", "The invoice's number", "What's left to pay", "Its due date", "The pay-now link (or \"–\")"] as const;
 
-async function whatsappReminder(config: CollectionConfig, companyId: string, values: string[], sender: Sender): Promise<void> {
-  const template = config.whatsappTemplate?.trim();
-  if (!template) return;
+/**
+ * The reminder by WhatsApp as well, where an admin switched it on in Settings › WhatsApp messages (owner, 28 Nov 2026 —
+ * src/lib/whatsapp-uses; a template set in Settings › Payment collection before keeps going until then). To the
+ * customer's first contact with a phone number, on the invoice's mail log.
+ */
+async function whatsappReminder(invoiceId: string, companyId: string, values: string[], sender: Sender): Promise<void> {
   // Security audit round two, 13 Nov 2026 (R2-14): nobody a website form added and staff haven't confirmed.
   const contact = await withConfirmed((confirmed) =>
     db.contact.findFirst({
@@ -124,30 +127,7 @@ async function whatsappReminder(config: CollectionConfig, companyId: string, val
     }),
   );
   if (!contact) return;
-  const [resolved] = await resolveRecipients({ contactIds: [contact.id], channel: "WHATSAPP", topic: "SERVICE", messageClass: "TRANSACTIONAL", settings: await marketingSettings() });
-  if (!resolved?.verdict.ok || !resolved.recipient.phone) return;
-  const r = resolved.recipient;
-  const body = values.map((v) => v.replace(/\s+/g, " ").trim() || "–").join("\n");
-  const sent = await deliverNow({ to: r.phone!, toName: r.name, subject: template, html: body }, "TRANSACTIONAL", { delivering: true, kind: "WHATSAPP" });
-  const now = new Date();
-  await db.marketingMessage.create({
-    data: {
-      token: randomBytes(24).toString("base64url"),
-      companyId,
-      contactId: r.contactId,
-      channel: "WHATSAPP",
-      messageClass: "TRANSACTIONAL",
-      subject: template,
-      body,
-      toPhone: r.phone,
-      status: sent.ok ? "SENT" : "FAILED",
-      error: sent.ok ? null : sent.error,
-      scheduledFor: now,
-      sentAt: sent.ok ? now : null,
-      attempts: 1,
-      sentByUserId: sender.id,
-    },
-  });
+  await sendUse({ key: "remind.payment", companyId, contactId: contact.id, values, sentByUserId: sender.id, label: values[1] || "an invoice", tradeDocumentId: invoiceId });
 }
 
 type OpenInvoice = { id: string; companyId: string; docNumber: string | null; currency: string; issueDate: Date; dueDate: Date | null; balance: number };
@@ -197,7 +177,7 @@ async function sendInvoiceReminder(
   if (!sent.ok) return { status: "FAILED", error: sent.error, lasting: sent.lasting };
 
   await whatsappReminder(
-    config,
+    invoice.id,
     invoice.companyId,
     [recipientNames(prepared.prepared.recipients.map((r) => r.name)), invoice.docNumber ?? "", values["invoice.balance"] ?? "", invoice.dueDate ? formatCalendarDay(invoice.dueDate) : "", url ?? "–"],
     sender,

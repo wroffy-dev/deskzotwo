@@ -5,6 +5,7 @@ import { workspaceClock } from "@/lib/time/workspace";
 import { fileSize } from "@/lib/support-mail/rules";
 import { TicketEmailReply } from "@/components/tickets/ticket-email-reply";
 import { TicketSenderContact } from "@/components/tickets/ticket-sender-contact";
+import type { KabirView } from "@/actions/ticket-kabir";
 
 /**
  * A ticket's email conversation with the customer (src/lib/support-mail): what they wrote, what we
@@ -12,7 +13,7 @@ import { TicketSenderContact } from "@/components/tickets/ticket-sender-contact"
  * each email quotes is folded away under it. Renders nothing for a ticket that never had an email and
  * whose contact has no address to write to.
  */
-export async function TicketEmails({ ticketId }: { ticketId: string }) {
+export async function TicketEmails({ ticketId, kabir = null }: { ticketId: string; kabir?: KabirView | null }) {
   const [thread, clock] = await Promise.all([ticketEmails(ticketId), workspaceClock()]);
   if (!thread || (thread.emails.length === 0 && !thread.replyTo)) return null;
 
@@ -67,7 +68,7 @@ export async function TicketEmails({ ticketId }: { ticketId: string }) {
             </article>
           );
         })}
-        {thread.mayReply && <TicketEmailReply ticketId={ticketId} to={thread.replyTo} canReply={thread.canReply} />}
+        {thread.mayReply && <TicketEmailReply ticketId={ticketId} to={thread.replyTo} canReply={thread.canReply} kabir={kabir} />}
       </CardContent>
     </Card>
   );

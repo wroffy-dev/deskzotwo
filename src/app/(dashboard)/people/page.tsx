@@ -13,6 +13,7 @@ import { PeopleTable } from "@/components/hr/people-table";
 import { employmentTypeLabels, employmentTypeValues } from "@/lib/validation/hr";
 import Link from "next/link";
 import { resignationsToDecide } from "@/actions/resignation";
+import { hasPeopleOverview } from "@/actions/people-overview";
 import { personPath } from "@/lib/record-links";
 import { formatCalendarDay } from "@/lib/time/zone";
 
@@ -35,12 +36,28 @@ export default async function PeoplePage({
 
   const headcount = people.filter((p) => p.active && !p.employeeProfile?.exitedOn).length;
   const missingRecord = people.filter((p) => p.active && !p.employeeProfile).length;
+  const canAdd = await viewerHas("users.manage");
 
   return (
     <div className="animate-fade-rise">
       <ListHeader
         title="People"
-        subtitle={`${people.length} ${people.length === 1 ? "person" : "people"}`}
+        subtitle={
+          <>
+            <span className="max-md:hidden">{`${people.length} ${people.length === 1 ? "person" : "people"}`}</span>
+            {/* On a phone (owner, 29 Nov 2026) the four tiles below fold into this line. */}
+            <span className="md:hidden">
+              {headcount} active · {missingRecord} without an HR record · {departments.length} teams
+            </span>
+          </>
+        }
+        primary={
+          canAdd ? (
+            <Link href="/settings/users/new" className="md:hidden">
+              <Button size="sm">+ Add</Button>
+            </Link>
+          ) : undefined
+        }
         search={<ToolbarSearch paramName="search" placeholder="Search" label="Name, email, code or designation" />}
         filters={
           <>
@@ -63,15 +80,25 @@ export default async function PeoplePage({
           </>
         }
         actions={
-          // Whoever may create accounts (owner, 4 Nov 2026 — an HR head held the permission with no button for it).
-          (await viewerHas("users.manage")) ? (
-            <Link href="/settings/users/new">
-              <Button size="sm">Add a person</Button>
-            </Link>
-          ) : undefined
+          <>
+            {/* The overview (owner, 29 Nov 2026): HR's everyone, a manager's team. */}
+            {(await hasPeopleOverview()) && (
+              <Link href="/people/overview">
+                <Button size="sm" variant="secondary">
+                  {caps.manage || caps.viewAll ? "Overview" : "Team overview"}
+                </Button>
+              </Link>
+            )}
+            {/* Whoever may create accounts (owner, 4 Nov 2026 — an HR head held the permission with no button for it). */}
+            {canAdd && (
+              <Link href="/settings/users/new" className="max-md:hidden">
+                <Button size="sm">Add a person</Button>
+              </Link>
+            )}
+          </>
         }
       />
-      <p className="mt-2 text-sm text-muted">
+      <p className="mt-2 text-sm text-muted max-md:hidden">
         {caps.manage || caps.viewAll
           ? "Everyone on the payroll, their employment terms, and the records HR keeps."
           : "The staff directory. You can open your own record and those of the people who report to you."}
@@ -98,7 +125,7 @@ export default async function PeoplePage({
         </Card>
       )}
 
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 max-md:hidden">
         <Stat label="Headcount" value={headcount} hint="active, not exited" />
         <Stat label="Listed here" value={people.length} hint="matching this filter" />
         <Stat

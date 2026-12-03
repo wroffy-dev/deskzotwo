@@ -10,6 +10,7 @@ import { ListFilter } from "lucide-react";
 import { SelectParamFilter } from "@/components/ui/select-param-filter";
 import { AssetTable } from "@/components/assets/asset-table";
 import { NewAssetDialog } from "@/components/assets/new-asset-dialog";
+import { AssetPortability } from "@/components/assets/asset-portability";
 import { coverState, ownershipLabels, statusLabels } from "@/lib/assets/lifecycle";
 import { assetTypes } from "@/lib/assets/types";
 import type { AssetOwnership, AssetStatus } from "@prisma/client";
@@ -17,19 +18,28 @@ import type { AssetOwnership, AssetStatus } from "@prisma/client";
 export default async function AssetsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; ownership?: string; status?: string; kind?: string; scope?: string }>;
+  searchParams: Promise<{ search?: string; ownership?: string; status?: string; kind?: string; type?: string; scope?: string }>;
 }) {
   const enabled = await isModuleEnabled("it_assets");
   if (!enabled) return <ModuleDisabledNotice moduleKey="it_assets" />;
 
   const params = await searchParams;
   const user = await currentUser();
-  const [assets, options, canManage, types] = await Promise.all([
+  const held = (key: Parameters<typeof hasEffectivePermission>[1]) => (user ? hasEffectivePermission(user.id, key) : Promise.resolve(false));
+  const [assets, options, canManage, types, mayExport, mayExportCrm, mayImport, mayImportCrm] = await Promise.all([
     listAssets(params),
     assetFormOptions(),
-    user ? hasEffectivePermission(user.id, "assets.manage") : Promise.resolve(false),
+    held("assets.manage"),
     assetTypes({ includeHidden: true }),
+    held("assets.export"),
+    held("data.exportCrm"),
+    held("assets.import"),
+    held("data.importCrm"),
   ]);
+  // Import and Export (owner, 30 Nov 2026), each with its own key or Settings' customer-data one. Import by its own key
+  // also needs Manage IT assets, as the server does (src/lib/portability/areas.ts `importAlsoWith`).
+  const canExport = mayExport || mayExportCrm;
+  const canImport = mayImportCrm || (mayImport && canManage);
 
   const live = assets.filter((a) => a.status !== "RETIRED");
   const ours = live.filter((a) => a.ownership !== "CLIENT_OWNED").length;
@@ -44,6 +54,12 @@ export default async function AssetsPage({
     <div className="animate-fade-rise">
       <ListHeader
         title="IT assets"
+        // On a phone (owner, 29 Nov 2026) the four tiles fold into this line.
+        subtitle={
+          <span className="md:hidden">
+            {live.length} on the register · {managed} for clients · {needsCover > 0 ? `${needsCover} cover running out` : "cover fine"}
+          </span>
+        }
         search={<ToolbarSearch paramName="search" placeholder="Search" label="Tag, serial, make or model" />}
         filters={
           <>
@@ -73,14 +89,21 @@ export default async function AssetsPage({
             <ClearFilters params={["search", "ownership", "status", "type", "kind"]} />
           </>
         }
-        actions={canManage && <NewAssetDialog options={options} />}
+        actions={
+          <AssetPortability
+            canExport={canExport}
+            canImport={canImport}
+            filters={{ search: params.search, ownership: params.ownership, status: params.status, kind: params.kind, type: params.type, scope: params.scope }}
+          />
+        }
+        primary={canManage ? <NewAssetDialog options={options} /> : undefined}
       />
-      <p className="mt-1 text-sm text-muted">
+      <p className="mt-1 text-sm text-muted max-md:hidden">
         Every machine and licence — ours, ours sitting at a client, and the estates we look after for clients.
         What a client owns never reaches our balance sheet, however much of it we manage.
       </p>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 max-md:hidden">
         <Stat label="On the register" value={live.length} hint="not retired" />
         <Stat label="Ours" value={ours} hint="internal and deployed" />
         <Stat label="Managed for clients" value={managed} hint="their property, our responsibility" />

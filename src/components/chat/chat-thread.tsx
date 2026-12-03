@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeft,
   Bell,
@@ -96,6 +96,20 @@ const NBSP = String.fromCharCode(160);
 /** Messages from one person within this long of each other sit together under one name. */
 const RUN_MS = 5 * 60_000;
 
+
+const PHONE_WIDTH = "(max-width: 767px)";
+/** True on a phone's width, kept up as the window changes; false while rendering on the server. */
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const query = window.matchMedia(PHONE_WIDTH);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(PHONE_WIDTH).matches,
+    () => false,
+  );
+}
 export function ChatThread({
   boot,
   chat,
@@ -201,7 +215,7 @@ export function ChatThread({
 
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-2 md:px-3">
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-2 md:px-4">
         {!controls && (
           <button
             type="button"
@@ -214,19 +228,19 @@ export function ChatThread({
         )}
         <span className="relative shrink-0">
           {chat.kind === "GROUP" && chat.iconUpdatedAt ? (
-            <Avatar user={{ id: chat.id, name: chat.title, photoUpdatedAt: chat.iconUpdatedAt, photoPath: `/api/chat/icons/${chat.id}` }} size="md" />
+            <Avatar user={{ id: chat.id, name: chat.title, photoUpdatedAt: chat.iconUpdatedAt, photoPath: `/api/chat/icons/${chat.id}` }} size="md" className="h-10 w-10" />
           ) : chat.kind === "GROUP" ? (
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-sunken text-muted">
-              <Users className="h-4 w-4" />
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-surface-sunken text-muted">
+              <Users className="h-5 w-5" />
             </span>
           ) : (
-            <Avatar user={{ id: chat.otherUserId ?? chat.id, name: chat.title, photoUpdatedAt: chat.otherPhotoUpdatedAt }} size="md" />
+            <Avatar user={{ id: chat.otherUserId ?? chat.id, name: chat.title, photoUpdatedAt: chat.otherPhotoUpdatedAt }} size="md" className="h-10 w-10" />
           )}
           {otherOnline && <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-success ring-2 ring-surface" />}
         </span>
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => chat.kind === "GROUP" && setInfo(true)} disabled={chat.kind !== "GROUP"}>
-          <span className="block truncate text-sm font-semibold text-text">{chat.title}</span>
-          <span className={cn("block truncate text-[11px]", typing.length ? "italic text-brand" : "text-muted")}>{subtitle || NBSP}</span>
+          <span className="block truncate text-base font-medium text-text">{chat.title}</span>
+          <span className={cn("block truncate text-[13px]", typing.length ? "italic text-brand" : "text-muted")}>{subtitle || NBSP}</span>
         </button>
         <Menu label={`More for ${chat.title}`} icon={MoreVertical} width={220}>
           {(close) => (
@@ -289,7 +303,7 @@ export function ChatThread({
           const el = e.currentTarget;
           stuckToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
-        className="min-h-0 flex-1 overflow-y-auto bg-surface-sunken/40 px-3 py-3 md:px-5"
+        className="chat-doodle min-h-0 flex-1 overflow-y-auto bg-surface-sunken/40 px-3 py-3 md:px-5"
       >
         {thread.hasMore && (
           <div className="mb-3 text-center">
@@ -307,11 +321,11 @@ export function ChatThread({
             <Fragment key={m.id}>
               {newDay && (
                 <div className="my-3 text-center">
-                  <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] text-muted shadow-sm">{dayLabel(clock, m.createdAt, now)}</span>
+                  <span className="rounded-lg bg-surface px-3 py-1 text-xs text-muted shadow-sm">{dayLabel(clock, m.createdAt, now)}</span>
                 </div>
               )}
               {m.kind === "SYSTEM" ? (
-                <p className="my-2 text-center text-[11px] text-muted">{m.body}</p>
+                <p className="mx-auto my-2 w-fit max-w-[85%] rounded-lg bg-surface px-3 py-1 text-center text-xs text-muted shadow-sm">{m.body}</p>
               ) : (
                 <MessageBubble
                   message={m}
@@ -470,16 +484,18 @@ function MessageBubble({
       <div className={cn("relative max-w-[85%] md:max-w-[70%]", mine ? "items-end" : "items-start")}>
         <div
           className={cn(
-            "rounded-card px-3 py-1.5 text-[13px] leading-relaxed shadow-sm",
-            mine ? "bg-brand-subtle text-text" : "bg-surface text-text",
+            // WhatsApp's reading size (owner, 2 Dec 2026: "ours is small fonts! match it"): 15px on a computer, 16px on a
+            // phone, in a rounded bubble with a corner towards its sender.
+            "rounded-xl px-3 py-1.5 text-[15px] leading-snug shadow-sm max-md:rounded-2xl max-md:py-2 max-md:text-base",
+            mine ? "bg-brand-subtle text-text rounded-tr-sm" : "bg-surface text-text rounded-tl-sm",
             mentionsMe && !mine && "ring-1 ring-brand/40",
             priority && "ring-1 ring-danger/50",
             highlighted && "animate-pulse ring-2 ring-brand",
           )}
         >
-          {group && !mine && showName && <p className="mb-0.5 text-[11px] font-semibold text-brand">{m.senderName ?? "Former colleague"}</p>}
+          {group && !mine && showName && <p className="mb-0.5 text-[13px] font-medium text-brand">{m.senderName ?? "Former colleague"}</p>}
           {priority && (
-            <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-danger">
+            <p className="mb-0.5 flex items-center gap-1 text-xs font-semibold text-danger">
               <CircleAlert className="h-3 w-3" aria-hidden />
               Important
             </p>
@@ -490,7 +506,7 @@ function MessageBubble({
             </span>
           )}
           {m.replyTo && (
-            <a href={`#chat-msg-${m.replyTo.id}`} className="mb-1 block rounded-base border-l-2 border-brand bg-black/5 px-2 py-1 text-xs text-muted dark:bg-white/5">
+            <a href={`#chat-msg-${m.replyTo.id}`} className="mb-1 block rounded-base border-l-2 border-brand bg-black/5 px-2 py-1 text-[13px] text-muted dark:bg-white/5">
               <span className="block font-medium text-text">{m.replyTo.senderName ?? "A message"}</span>
               <span className="line-clamp-2">
                 {m.replyTo.deleted ? "This message was deleted" : m.replyTo.body || (m.replyTo.attachmentCount ? "A file" : "")}
@@ -520,7 +536,7 @@ function MessageBubble({
               })}
             </>
           )}
-          <span className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-subtle">
+          <span className="mt-0.5 flex items-center justify-end gap-1 text-[11px] text-subtle">
             {m.editedAt && !deleted && <span>edited</span>}
             <time dateTime={m.createdAt}>{clock.time(m.createdAt)}</time>
             {tick && (
@@ -787,6 +803,7 @@ function Composer({
   const [emoji, setEmoji] = useState(false);
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const narrow = useNarrow();
   const fileInput = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
 
@@ -973,7 +990,10 @@ function Composer({
             value={text}
             maxLength={MAX_BODY}
             placeholder={
-              chat.kind === "GROUP"
+              // A phone's box is 16px: the long hint wraps there, so it just says "Message" (owner, 2 Dec 2026).
+              narrow
+                ? "Message"
+                : chat.kind === "GROUP"
                 ? `Message the group — @ to mention${importantAllowed ? ", ! first for important" : ""}`
                 : `Message${importantAllowed ? " — ! first for important" : ""}`
             }
@@ -1001,7 +1021,7 @@ function Composer({
                 void submit();
               }
             }}
-            className="block max-h-40 w-full resize-none rounded-card border border-line bg-surface-sunken px-3 py-2 text-[13px] leading-[22px] text-text placeholder:text-subtle focus:border-brand focus:outline-none"
+            className="block max-h-40 w-full resize-none rounded-lg border border-line bg-surface-sunken px-3 py-2.5 text-[15px] leading-6 text-text placeholder:text-subtle focus:border-brand focus:outline-none"
           />
         </label>
         <button

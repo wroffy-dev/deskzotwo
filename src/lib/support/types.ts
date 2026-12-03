@@ -315,7 +315,34 @@ export type SupportSettingsView = {
   languages: string | null;
   recording: boolean;
   retentionDays: number;
+  /** Countries with a contact of their own, by ISO code; what one leaves out is every country's (`supportForCountry`). */
+  countries: Record<string, CountrySupportContact>;
 };
+
+/**
+ * One country's own support contact (owner, 27 Nov 2026 — "this should be country specific"): the address new requests
+ * from its workspaces are announced to and replies come back to, and the helpline, hours and languages they are shown.
+ * Only what is set: a field left out is every country's. The switch, recording and how long files are kept stay one
+ * answer for every country.
+ */
+export type CountrySupportContact = { email?: string; helpline?: string; hours?: string; languages?: string };
+export const COUNTRY_CONTACT_FIELDS = ["email", "helpline", "hours", "languages"] as const;
+/** How many countries may have their own contact. */
+export const COUNTRY_CONTACT_LIMIT = 60;
+
+/** The settings as a workspace in this country sees them: its country's own contact, field by field, over every country's. Pure. */
+export function supportForCountry<T extends SupportSettingsView>(settings: T, country: string | null | undefined): T {
+  const code = (country ?? "").trim().toUpperCase();
+  const own = settings.countries?.[code];
+  if (!own) return settings;
+  return {
+    ...settings,
+    email: own.email ?? settings.email,
+    helpline: own.helpline ?? settings.helpline,
+    hours: own.hours ?? settings.hours,
+    languages: own.languages ?? settings.languages,
+  };
+}
 
 /**
  * The platform's support contact as a workspace shows it — the dashboard's greeting and the Help panel on
@@ -333,4 +360,6 @@ export type SupportSettingsInput = {
   recording: boolean;
   /** Whole days, 30–3650. */
   retentionDays: number | string;
+  /** Each country's own contact; an empty field is every country's, a country with none set is dropped. */
+  countries?: Record<string, { email?: string | null; helpline?: string | null; hours?: string | null; languages?: string | null }>;
 };

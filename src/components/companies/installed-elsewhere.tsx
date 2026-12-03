@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, Target, Trash2 } from "lucide-react";
 import { deleteElsewhere, saveElsewhere } from "@/actions/elsewhere";
-import { ELSEWHERE_SOURCES, REMIND_CHOICES, categoryLabel, sourceLabel, type ElsewhereCategoryOption } from "@/lib/customers/elsewhere-rules";
+import { ELSEWHERE_SOURCES, REMIND_CHOICES, categoryLabel, productWithBrand, sourceLabel, type ElsewhereCategoryOption } from "@/lib/customers/elsewhere-rules";
 import { Badge, Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -22,6 +22,8 @@ import { confirmAction } from "@/components/ui/confirm";
 export type ElsewhereRow = {
   id: string;
   productName: string;
+  brand: string | null;
+  licenceId: string | null;
   category: string | null;
   quantity: number | null;
   boughtFrom: string | null;
@@ -33,11 +35,13 @@ export type ElsewhereRow = {
   remindDays: number | null;
 };
 
-type Form = { productName: string; category: string; quantity: string; boughtFrom: string; renewsOn: string; yearlyValue: string; source: string; notes: string; remindDays: string };
-const EMPTY: Form = { productName: "", category: "", quantity: "", boughtFrom: "", renewsOn: "", yearlyValue: "", source: "CUSTOMER_SAID", notes: "", remindDays: "90" };
+type Form = { productName: string; brand: string; licenceId: string; category: string; quantity: string; boughtFrom: string; renewsOn: string; yearlyValue: string; source: string; notes: string; remindDays: string };
+const EMPTY: Form = { productName: "", brand: "", licenceId: "", category: "", quantity: "", boughtFrom: "", renewsOn: "", yearlyValue: "", source: "CUSTOMER_SAID", notes: "", remindDays: "90" };
 
 const formOf = (r: ElsewhereRow): Form => ({
   productName: r.productName,
+  brand: r.brand ?? "",
+  licenceId: r.licenceId ?? "",
   category: r.category ?? "",
   quantity: r.quantity ? String(r.quantity) : "",
   boughtFrom: r.boughtFrom ?? "",
@@ -67,6 +71,7 @@ export function InstalledElsewhere({
   canMakeLead,
   productNames,
   sellers,
+  brands,
   categories,
   canEditCategories,
   today,
@@ -80,6 +85,8 @@ export function InstalledElsewhere({
   productNames: string[];
   /** Resellers already typed on other customers, offered the same way. */
   sellers: string[];
+  /** The catalogue's brands and those already typed on other customers, offered the same way. */
+  brands: string[];
   /** The workspace's categories (Settings › Lists), and whether this person may change that list. */
   categories: ElsewhereCategoryOption[];
   canEditCategories: boolean;
@@ -100,6 +107,8 @@ export function InstalledElsewhere({
         id: editing.id,
         companyId,
         productName: f.productName,
+        brand: f.brand || null,
+        licenceId: f.licenceId || null,
         category: (f.category || null) as never,
         quantity: f.quantity ? Number(f.quantity) : null,
         boughtFrom: f.boughtFrom || null,
@@ -115,7 +124,7 @@ export function InstalledElsewhere({
       router.refresh();
     });
   const remove = async (r: ElsewhereRow) => {
-    if (!(await confirmAction({ title: `Remove ${r.productName}?`, message: "It comes off this customer's Installed elsewhere list. Tasks already raised for it stay.", confirmLabel: "Remove", danger: true }))) return;
+    if (!(await confirmAction({ title: `Remove ${productWithBrand(r.brand, r.productName)}?`, message: "It comes off this customer's Installed elsewhere list. Tasks already raised for it stay.", confirmLabel: "Remove", danger: true }))) return;
     const result = await deleteElsewhere(r.id);
     if (!result.ok) return setError(result.error);
     router.refresh();
@@ -147,6 +156,7 @@ export function InstalledElsewhere({
               <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
                 <tr>
                   <th className="px-4 py-2.5">Product</th>
+                  <th className="px-4 py-2.5">Brand</th>
                   <th className="px-4 py-2.5">Qty</th>
                   <th className="px-4 py-2.5">Bought from</th>
                   <th className="px-4 py-2.5">Renews</th>
@@ -163,8 +173,10 @@ export function InstalledElsewhere({
                       <td className="px-4 py-2.5">
                         <span className="font-medium text-text">{r.productName}</span>
                         {r.category && <span className="block text-[11px] text-subtle">{categoryLabel(r.category, categories)}</span>}
+                        {r.licenceId && <span className="block text-[11px] text-subtle">VIP / Tenant ID {r.licenceId}</span>}
                         {r.notes && <span className="mt-0.5 block max-w-xs whitespace-pre-line text-xs text-muted">{r.notes}</span>}
                       </td>
+                      <td className="px-4 py-2.5 text-muted">{r.brand ?? "—"}</td>
                       <td className="px-4 py-2.5 text-muted">{r.quantity ?? "—"}</td>
                       <td className="px-4 py-2.5 text-muted">{r.boughtFrom ?? "—"}</td>
                       <td className="px-4 py-2.5 text-muted">
@@ -216,6 +228,11 @@ export function InstalledElsewhere({
           <option key={n} value={n} />
         ))}
       </datalist>
+      <datalist id="elsewhere-brands">
+        {brands.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
       <datalist id="elsewhere-sellers">
         {sellers.map((n) => (
           <option key={n} value={n} />
@@ -225,9 +242,16 @@ export function InstalledElsewhere({
       <Dialog open={!!editing} onClose={() => setEditing(null)} title={editing?.id ? "Change what they use" : "Installed elsewhere"}>
         {editing && (
           <div className="space-y-3">
-            <div className="space-y-1">
-              <Label htmlFor="ie-product">Product</Label>
-              <Input id="ie-product" list="elsewhere-products" value={editing.form.productName} onChange={(e) => set({ productName: e.target.value })} placeholder="Sophos XGS firewall, Google Workspace Business Standard…" autoFocus />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="ie-product">Product</Label>
+                <Input id="ie-product" list="elsewhere-products" value={editing.form.productName} onChange={(e) => set({ productName: e.target.value })} placeholder="XGS firewall, Workspace Business Standard…" autoFocus />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="ie-brand">Brand</Label>
+                <Input id="ie-brand" list="elsewhere-brands" value={editing.form.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="Sophos, Google, Adobe…" />
+                <p className="text-[11px] text-subtle">Left blank for one of our own items, its brand is filled in.</p>
+              </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
@@ -251,9 +275,15 @@ export function InstalledElsewhere({
                 <Input id="ie-qty" type="number" min={1} value={editing.form.quantity} onChange={(e) => set({ quantity: e.target.value })} placeholder="100" />
               </div>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="ie-from">Bought from</Label>
-              <Input id="ie-from" list="elsewhere-sellers" value={editing.form.boughtFrom} onChange={(e) => set({ boughtFrom: e.target.value })} placeholder="The reseller, distributor or maker" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="ie-from">Bought from</Label>
+                <Input id="ie-from" list="elsewhere-sellers" value={editing.form.boughtFrom} onChange={(e) => set({ boughtFrom: e.target.value })} placeholder="The reseller, distributor or maker" />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="ie-licence">VIP / Tenant ID</Label>
+                <Input id="ie-licence" value={editing.form.licenceId} onChange={(e) => set({ licenceId: e.target.value })} placeholder="Adobe VIP no., Microsoft tenant ID…" />
+              </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">

@@ -6,6 +6,7 @@ import { buildWhere, withoutMaskedFilters, type WorkbookFilters } from "@/lib/wo
 import { workspaceClock } from "@/lib/time/workspace";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { tenantKey } from "@/lib/tenancy/cache";
+import { isFixedList } from "@/lib/smart-lists/follow";
 
 /**
  * Which companies are in a Smart List for somebody (owner, 20 Nov 2026 — src/lib/smart-lists): those its filters bring,
@@ -39,6 +40,9 @@ export async function listMembersWhere(userId: string, workbookId: string | null
   const shown = await companyMasker(userId, "list");
   const byFilters = buildWhere(withoutMaskedFilters(filters ?? {}, shown), await workspaceClock());
   const pinned = workbookId && (await smartListsReady()) ? [{ smartListPins: { some: { workbookId } } }] : [];
+  // A fixed list (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts): only the companies pinned when it was saved, and
+  // any added by hand — its filters bring no more.
+  if (workbookId && pinned.length && (await isFixedList(workbookId))) return { AND: [await companyScope(userId), pinned[0]!] };
   return { AND: [await companyScope(userId), pinned.length ? { OR: [byFilters, ...pinned] } : byFilters] };
 }
 

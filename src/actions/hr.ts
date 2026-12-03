@@ -62,6 +62,8 @@ const directorySelect = {
   id: true,
   userSeq: true,
   name: true,
+  // The face beside the name in the phone's list (owner, 29 Nov 2026).
+  photoUpdatedAt: true,
   email: true,
   role: true,
   active: true,

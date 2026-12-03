@@ -24,16 +24,21 @@ export function SplitListShell({
 }) {
   return (
     <div
-      className="mt-5 grid grid-cols-1 gap-0 overflow-hidden rounded-xl border border-line bg-surface lg:max-h-[calc(100vh-7.5rem)] lg:min-h-0 lg:flex-1 lg:grid-cols-[var(--split-list-width)_1fr]"
+      className="relative mt-5 grid grid-cols-1 gap-0 overflow-hidden rounded-xl border border-line bg-surface lg:max-h-[calc(100vh-7.5rem)] lg:min-h-0 lg:flex-1 lg:grid-cols-[var(--split-list-width)_1fr]"
       style={{ ["--split-list-width" as string]: listWidth }}
     >
-      <aside className="max-h-72 overflow-y-auto border-b border-line lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r">
+      <aside className="relative max-h-72 overflow-y-auto border-b border-line lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r">
         <div className="sticky top-0 z-10 border-b border-line bg-surface-sunken px-4 py-2.5 text-xs uppercase tracking-wide text-subtle">
           {countLabel}
         </div>
         {listPane}
       </aside>
-      <section className="p-5 lg:min-h-0 lg:overflow-y-auto">{children}</section>
+      {/*
+        Each pane is the box its absolutely placed bits (a hidden select, a timeline's line) are placed in. Without it they
+        were placed against the page, outside the panes' scroll, and stretched the page below them into empty space
+        (owner, 2 Dec 2026).
+      */}
+      <section className="relative p-5 lg:min-h-0 lg:overflow-y-auto">{children}</section>
     </div>
   );
 }
@@ -46,7 +51,8 @@ export function SplitListShell({
  * header plus `main`'s 32px of padding top and bottom.
  */
 export function SplitListPage({ active, children }: { active: boolean; children: React.ReactNode }) {
-  return <div className={active ? "flex flex-col lg:h-[calc(100vh-7.5rem)]" : undefined}>{children}</div>;
+  // The header, the strip under it and the page's padding: 124px, so the page never scrolls by a few pixels.
+  return <div className={active ? "flex flex-col lg:h-[calc(100vh-7.75rem)]" : undefined}>{children}</div>;
 }
 
 /** Shown in the detail pane when a list has nothing to open. */

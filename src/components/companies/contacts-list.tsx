@@ -7,7 +7,7 @@ import { Controller, useForm, type Control, type UseFormRegister, type FieldValu
 import { PhoneInput } from "@/components/ui/phone-input";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
-import { ChevronRight, MessageCircle, Lock, MailCheck, Pencil, Trash2, UserCheck, UserX } from "lucide-react";
+import { ChevronRight, MessageCircle, Lock, MailCheck, Pencil, ShieldCheck, Trash2, UserCheck, UserX } from "lucide-react";
 import { REDACTED_PLACEHOLDER } from "@/lib/reseller";
 import type { ContactDesignation } from "@prisma/client";
 import {
@@ -41,11 +41,14 @@ import { EmailAddress, type VerifiableContact } from "@/components/contacts/emai
 import { emailCheckState } from "@/lib/email-verification";
 import { OutboundLink, externalHref, whatsappHref } from "@/components/ui/outbound-link";
 import { ContactReveal, contactWhatsappHref } from "@/components/contacts/contact-reveal";
+import { StartWhatsAppButton } from "@/components/inbox/start-whatsapp-button";
 import { LinkedInMark } from "@/components/companies/company-links";
 import { DesignationInput } from "@/components/contacts/designation-input";
+import { ContactName } from "@/components/contacts/contact-card";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
+import { ContactPrivacyDialog } from "@/components/companies/contact-privacy-dialog";
 import { useWording } from "@/components/terms/wording-provider";
 import { slot } from "@/lib/terms/dictionary";
 
@@ -263,7 +266,10 @@ export function ContactsList({
   moves = {},
   unconfirmed = {},
   enrich = [],
+  startWhatsApp = false,
 }: {
+  /** Starting a chat from the business number is on and theirs to use (src/lib/inbox/start-chat.ts). */
+  startWhatsApp?: boolean;
   /** Apollo or Lusha, for whoever may spend their credits (owner, 15 Nov 2026): find a contact's email or mobile from its row. */
   enrich?: EnrichProvider[];
   companyId: string;
@@ -286,6 +292,8 @@ export function ContactsList({
   const router = useRouter();
   const w = useWording();
   const [editingId, setEditingId] = useState<string | null>(null);
+  // One contact's privacy record open (the DPDP toolkit, src/lib/privacy).
+  const [privacyOf, setPrivacyOf] = useState<{ id: string; name: string } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addCustom, setAddCustom] = useState<CustomFieldFormValues>({});
@@ -422,11 +430,13 @@ export function ContactsList({
             <div className="min-w-0 flex-1">
               {/* Who they are, on one line. */}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="font-medium text-text">{c.name}</span>
+                {/* The contact card (owner, 29 Nov 2026). */}
+                <ContactName id={c.id} className="font-medium text-text">
+                  {c.name}
+                </ContactName>
                 {contactRoleLabel(c.designationName, c.designation) && <span className="text-muted">{contactRoleLabel(c.designationName, c.designation)}</span>}
                 {c.isPrimary && <Badge tone="blue">Primary</Badge>}
                 {c.receivesDocuments && <Badge tone="green">Invoices</Badge>}
-                {c.revealable && <ContactReveal contactId={c.id} name={c.name} />}
                 {unconfirmed[c.id] && (
                   <span className="inline-flex items-center gap-1.5">
                     <Badge tone="amber" title="Anybody can type a company's name into a website form. Reminders and pay links don't go to them by themselves until somebody confirms they work here.">
@@ -447,18 +457,29 @@ export function ContactsList({
                     {REDACTED_PLACEHOLDER}
                   </span>
                 )}
-                {c.email && <EmailAddress contact={c} />}
-                {c.phone && (
-                  <CallButton
-                    companyId={companyId}
-                    companyName={companyName}
-                    contact={{ id: c.id, name: c.name, phone: c.phone }}
-                    size="sm"
-                    variant="ghost"
-                    label={c.phone}
-                    className="-mx-1.5 h-6 px-1.5 text-xs text-muted"
-                  />
+                {/* The eye beside a masked email or phone (owner, 30 Nov 2026): shows the contact for the rest of today. */}
+                {c.email && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <EmailAddress contact={c} />
+                    {c.masked?.email && c.revealable && <ContactReveal variant="eye" field="email" contactId={c.id} name={c.name} />}
+                  </span>
                 )}
+                {c.phone && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <CallButton
+                      companyId={companyId}
+                      companyName={companyName}
+                      contact={{ id: c.id, name: c.name, phone: c.phone }}
+                      size="sm"
+                      variant="ghost"
+                      label={c.phone}
+                      className="-mx-1.5 h-6 px-1.5 text-xs text-muted"
+                    />
+                    {c.masked?.phone && c.revealable && <ContactReveal variant="eye" field="phone" contactId={c.id} name={c.name} />}
+                  </span>
+                )}
+                {/* Masked but neither field shown here (the name alone): the Show button as before. */}
+                {c.revealable && !(c.email && c.masked?.email) && !(c.phone && c.masked?.phone) && <ContactReveal contactId={c.id} name={c.name} />}
                 {moves[c.id]?.previous && (
                   <CompanyLink
                     href={`${companyPath(moves[c.id]!.previous!.companySeq)}?tab=contacts`}
@@ -484,6 +505,7 @@ export function ContactsList({
                   className="h-7 w-7 text-subtle hover:text-brand"
                 />
               )}
+              {c.phone && startWhatsApp && <StartWhatsAppButton contactId={c.id} name={c.name} className="h-7 w-7" />}
               {c.phone && (
                 <OutboundLink
                   href={contactWhatsappHref(c) ?? whatsappHref(c.phone)}
@@ -506,6 +528,7 @@ export function ContactsList({
               )}
               {enrich.length > 0 && !c.detailsRedacted && <ContactEnrichButton contactId={c.id} name={c.name} providers={enrich} hasEmail={!!c.email} hasPhone={!!c.phone} />}
               <IconButton icon={Pencil} label={slot(w, "Edit contact", "contact", "Edit {one:lower}")} onClick={() => setEditingId(c.id)} />
+              <IconButton icon={ShieldCheck} label={`Privacy — what ${c.name} agreed to`} onClick={() => setPrivacyOf({ id: c.id, name: c.name })} />
               <IconButton
                 icon={UserX}
                 label={`${c.name} has left ${companyName}`}
@@ -715,6 +738,7 @@ export function ContactsList({
           </Button>
         </div>
       </Dialog>
+      {privacyOf && <ContactPrivacyDialog key={privacyOf.id} contactId={privacyOf.id} name={privacyOf.name} open onClose={() => setPrivacyOf(null)} />}
     </div>
   );
 }

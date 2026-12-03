@@ -41,9 +41,7 @@ export function TabRow({
   const restOutOfRow = rest.filter((t) => t.key !== activeKey);
 
   function save(keys: string[] | null) {
-    document.cookie = keys
-      ? `${cookieName}=${encodeURIComponent(keys.join(","))}; path=/; max-age=31536000; samesite=lax`
-      : `${cookieName}=; path=/; max-age=0; samesite=lax`;
+    writeCookie(keys ? `${cookieName}=${encodeURIComponent(keys.join(","))}; path=/; max-age=31536000; samesite=lax` : `${cookieName}=; path=/; max-age=0; samesite=lax`);
     router.refresh();
   }
   const pin = (key: string) => save(tabs.map((t) => t.key).filter((k) => pinnedSet.has(k) || k === key));
@@ -51,7 +49,11 @@ export function TabRow({
 
   return (
     <div className="flex items-end gap-2 border-b border-line">
-      <div className="flex min-w-0 flex-1 flex-wrap gap-x-1">
+      {/*
+        On a phone (owner, 29 Nov 2026: a company's 25 tabs wrapped into eight rows), one row that slides with the open tab
+        first, and every tab under "All" at its end; wider, wrapped as before.
+      */}
+      <div className="flex min-w-0 flex-1 gap-x-1 max-lg:-ml-4 max-lg:overflow-x-auto max-lg:pl-4 lg:flex-wrap">
         {inRow.map((t) => {
           const active = activeKey === t.key;
           return (
@@ -60,7 +62,7 @@ export function TabRow({
               href={href(t.key)}
               className={cn(
                 "-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium",
-                active ? "border-brand text-text" : "border-transparent text-muted hover:text-text",
+                active ? "border-brand text-text max-lg:order-first" : "border-transparent text-muted hover:text-text",
               )}
             >
               {t.label}
@@ -81,9 +83,23 @@ export function TabRow({
           );
         })}
       </div>
+      {/* On a phone with many tabs, every one of them a tap away, whatever is pinned. */}
+      {tabs.length > 6 && (
+        <div className="mb-1.5 shrink-0 lg:hidden">
+          <Menu label={`All ${tabs.length}`} width={260}>
+            {(close) => (
+              <div className="max-h-[70vh] overflow-y-auto">
+                {tabs.map((t) => (
+                  <TabMenuRow key={t.key} label={t.label} count={t.count} active={t.key === activeKey} href={href(t.key)} onOpen={close} action={null} />
+                ))}
+              </div>
+            )}
+          </Menu>
+        </div>
+      )}
       {/* Only when some tab is left out of the row: with every tab in it, there is nothing for More to hold. */}
       {tabs.length > 1 && rest.length > 0 && (
-        <div className="mb-1.5 shrink-0">
+        <div className={cn("mb-1.5 shrink-0", tabs.length > 6 && "max-lg:hidden")}>
           <Menu label={restOutOfRow.length ? `More ${restOutOfRow.length}` : "Tabs"} width={280}>
             {(close) => (
               <div className="max-h-[70vh] overflow-y-auto">
@@ -180,4 +196,9 @@ function TabMenuRow({
       )}
     </div>
   );
+}
+
+/** Outside the component: React's rules forbid writing to a browser global from inside one. */
+function writeCookie(line: string) {
+  document.cookie = line;
 }

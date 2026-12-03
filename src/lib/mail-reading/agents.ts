@@ -8,7 +8,17 @@ export const MAIL_READERS = [
   { key: "timeline", name: "Timeline", does: "Puts emails with customers, vendors and leads on their activity timeline." },
   { key: "arjun", name: "Arjun", does: "Reads payment advices, promises to pay and vendor bills sent by email, and suggests receipts and draft bills." },
   { key: "tara", name: "Tara and Ved", does: "See a lead's or customer's replies in this mailbox and draft the next step." },
-  { key: "support", name: "Support", does: "Customer emails become tickets, and Kabir drafts the answer." },
+  { key: "support", name: "Support", does: "Customer emails marked with a ticket number go on that ticket, and Kabir drafts the answer." },
+  {
+    key: "contacts",
+    name: "Contacts from email",
+    does: "Reads signatures: fills a contact's blank phone, designation and LinkedIn, and suggests new senders under Contacts › Suggested from email.",
+  },
+  {
+    key: "followups",
+    name: "Follow-ups",
+    does: "Reminds this person about customer emails still waiting for their reply, and spots bounced addresses and contacts who have left (Settings › Deskzo AI › Email follow-ups).",
+  },
 ] as const;
 
 export type MailReader = (typeof MAIL_READERS)[number]["key"];

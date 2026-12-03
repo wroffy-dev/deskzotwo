@@ -293,7 +293,39 @@ export function CompaniesTable({
         )}
       </BulkBar>
 
-      <Card className="overflow-hidden">
+      {/*
+        A card a company below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): its name and stage, what it
+        does and where, and who looks after it — the table showed its ID and a cut name.
+      */}
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+        {companies.map((c) => {
+          const stage = stageDisplay(c, w);
+          const place = [c.locations?.[0]?.city, c.locations?.[0]?.state].filter(Boolean).join(", ");
+          const manager = c.assignedTo ?? c.owner;
+          return (
+            <li key={c.id} className="px-4 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <CompanyLink href={companyPath(c.companySeq)} className="min-w-0 font-medium text-text hover:underline">
+                  {c.name}
+                </CompanyLink>
+                {mode === "companies" ? (
+                  <Badge tone={stage.tone}>{stage.label}</Badge>
+                ) : c.vendorStatus ? (
+                  // A vendor's onboarding status on its card (owner, 29 Nov 2026).
+                  <Badge tone={VENDOR_STATUS_TONE[c.vendorStatus]}>{vendorStatusLabels[c.vendorStatus]}</Badge>
+                ) : null}
+              </div>
+              {(c.industry?.name || place) && <p className="mt-0.5 truncate text-sm text-muted">{[c.industry?.name, place].filter(Boolean).join(" · ")}</p>}
+              <p className="mt-1 text-xs text-subtle">
+                {[manager?.name, `${c._count.contacts} contact${c._count.contacts === 1 ? "" : "s"}`, c._count.leads ? `${c._count.leads} lead${c._count.leads === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ")}
+              </p>
+            </li>
+          );
+        })}
+        {companies.length === 0 && <li className="px-4 py-8 text-center text-subtle">Nothing here yet.</li>}
+      </ul>
+
+      <Card className="hidden overflow-hidden xl:block">
         <div className="relative overflow-x-auto">
           <ColumnsTable columns={cols} className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">

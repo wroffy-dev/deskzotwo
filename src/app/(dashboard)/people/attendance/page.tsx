@@ -14,6 +14,8 @@ import { periodOf } from "@/lib/hr/period";
 import { monthLabel } from "@/lib/hr/calendar";
 import { workspaceClock } from "@/lib/time/workspace";
 import { AttendancePrintMenu } from "@/components/hr/attendance-print-menu";
+import { offlineTerminals } from "@/actions/biometric";
+import { OfflineTerminalsBanner } from "@/components/hr/offline-terminals-banner";
 
 export default async function AttendancePage({
   searchParams,
@@ -40,7 +42,7 @@ export default async function AttendancePage({
   const month = Math.min(12, Math.max(1, Number(params.month) || now.month + 1));
   const year = Math.min(2100, Math.max(2000, Number(params.year) || now.year));
 
-  const [data, today, caps, departments, people, myWeek, canDelete] = await Promise.all([
+  const [data, today, caps, departments, people, myWeek, canDelete, offline] = await Promise.all([
     attendanceMonth({
       year,
       month,
@@ -56,6 +58,8 @@ export default async function AttendancePage({
     myDays({ from: week.from, to: week.to }),
     // Deleting a day is the super admin's alone (src/actions/super-admin-delete.ts).
     mayDeleteRecords(),
+    // Terminals not reaching Deskzo (owner, 30 Nov 2026) — HR only; nobody else is told.
+    offlineTerminals(),
   ]);
   const filtered = data.rows.length !== data.totalPeople;
   // Somebody who sees only themselves gets their own page: no team or person to pick, their in and out first.
@@ -109,6 +113,12 @@ export default async function AttendancePage({
           : `${monthLabel(month, year)}. A dashed square is a working day nobody has recorded — not an absence.`}
         {!own && filtered && ` Showing ${data.rows.length} of ${data.totalPeople}.`}
       </p>
+
+      {!own && offline.length > 0 && (
+        <div className="mt-4">
+          <OfflineTerminalsBanner terminals={offline} />
+        </div>
+      )}
 
       {own && (
         <div className="mt-5">

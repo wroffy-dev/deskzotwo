@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BellRing, Check, Clock, CreditCard, Globe, HardDrive, LifeBuoy, Link2, Mail, Network, ReceiptText, Server, ShieldCheck, Sparkles, UserPlus, Waypoints, Workflow, type LucideIcon } from "lucide-react";
+import { ArrowRight, BellRing, Check, Clock, CreditCard, Globe, HardDrive, LifeBuoy, Link2, Mail, MessageCircle, Network, ReceiptText, Server, ShieldCheck, Sparkles, UserPlus, Waypoints, Workflow, type LucideIcon } from "lucide-react";
 import { InvoicingSettingsForm } from "@/components/console/settings/invoicing-settings";
 import { bankProblem, readBank, readSeller, sellerProblem } from "@/lib/billing/tax-invoice";
 import { GST_STATE_CODES } from "@/lib/gst-engine";
@@ -13,6 +13,8 @@ import { RelativeTime } from "@/components/console/kit/relative-time";
 import { StatusPill } from "@/components/console/kit/status";
 import { GatewayKeysEditor } from "@/components/console/settings/gateway-keys";
 import { CloudflareConnectionEditor } from "@/components/console/settings/cloudflare-connection";
+import { WhatsAppAppEditor } from "@/components/console/settings/whatsapp-app";
+import { metaWebhookUrl } from "@/lib/inbox/meta-app";
 import { DomainsOfferedSwitch } from "@/components/console/settings/domains-offered-setting";
 import { ConsoleTimeZoneSetting } from "@/components/console/settings/time-zone-setting";
 import { AlertRecipientsSetting } from "@/components/console/settings/alert-recipients-setting";
@@ -27,7 +29,7 @@ import { featureLabel } from "@/lib/ai/catalogue";
 import { TwoFactorPolicyEditor } from "@/components/console/settings/security-settings";
 import { ChangedBy, SignupSettingsForm } from "@/components/console/settings/signup-settings";
 import type { SettingChange } from "@/components/console/settings/signup-settings";
-import { SupportSettingsForm } from "@/components/console/support/support-settings";
+import { SupportSettingsForm, type SupportCountryOption } from "@/components/console/support/support-settings";
 import { durationText, plural } from "@/lib/console-shared/format";
 import { actorLabel } from "@/lib/console-shared/labels";
 import { SalesCrmSetting } from "@/components/console/settings/sales-crm-setting";
@@ -36,7 +38,8 @@ import { PAGE_ROLES } from "@/lib/console-shared/nav";
 import { capsFor } from "@/lib/console-shared/roles";
 import type { Tone } from "@/lib/console-shared/types";
 import { consoleStaff, platformEnv } from "@/lib/platform/console-page";
-import { ownerEmails, staffNameById, waitingTaxInvoices } from "@/lib/platform/console-page-reads";
+import { ownerEmails, staffNameById, waitingTaxInvoices, workspaceCountries } from "@/lib/platform/console-page-reads";
+import { WORLD_COUNTRIES } from "@/lib/geo/world-countries";
 import { configurationPresence, securityFacts } from "@/lib/platform/health";
 import { linkedSignInSetting } from "@/lib/platform/linked/groups";
 import { autoDeprovision, customDomainsOffered, gatewayModes, settingsOverview, signupOpen, staffTwoFactorPolicy, trialDays, trialSeats, type SettingRow } from "@/lib/platform/settings";
@@ -61,6 +64,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "time-zone", label: "Time zone", icon: Clock },
   { id: "support", label: "Support", icon: LifeBuoy },
   { id: "mail", label: "Mail", icon: Mail },
+  { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
   { id: "alerts", label: "Alerts", icon: BellRing },
   { id: "sales-crm", label: "Sales CRM", icon: Waypoints },
   { id: "offsite", label: "Backups & logs", icon: HardDrive },
@@ -112,6 +116,11 @@ export default async function ConsoleSettingsPage() {
   const env = platformEnv();
   const production = env.key === "production";
   // Who the alerts are emailed to (src/lib/platform/alert-notify.ts): the setting, else every active owner.
+  // Support's per-country contacts: the countries workspaces are in come first in the picker.
+  const tenantCountries = new Set((await workspaceCountries()).map((t) => t.country.toUpperCase()));
+  const supportCountries: SupportCountryOption[] = WORLD_COUNTRIES.map((c) => ({ code: c.code, label: c.name, inUse: tenantCountries.has(c.code) || c.code in support.countries })).sort((a, b) =>
+    a.label.localeCompare(b.label),
+  );
   const owners = await ownerEmails();
 
   const row = (key: SettingRow["key"]) => rows.find((r) => r.key === key) ?? null;
@@ -334,7 +343,7 @@ export default async function ConsoleSettingsPage() {
 
           <Panel id="support" title="Support" description="Contact Support in the workspaces: where requests are announced, the helpline, recording, and how long files are kept.">
             {caps.manage ? (
-              <SupportSettingsForm settings={support} lastSaved={supportSaved} />
+              <SupportSettingsForm settings={support} lastSaved={supportSaved} countries={supportCountries} />
             ) : (
               <div className="space-y-4">
                 <DefinitionList
@@ -355,6 +364,14 @@ export default async function ConsoleSettingsPage() {
                     { term: "Support email", value: <span className="break-all">{support.email}</span> },
                     { term: "Helpline", value: support.helpline ? `${support.helpline}${support.hours ? ` · ${support.hours}` : ""}` : "Not shown" },
                     { term: "Languages", value: support.languages ?? "Not shown" },
+                    {
+                      term: "Own contact by country",
+                      value: Object.keys(support.countries).length
+                        ? Object.keys(support.countries)
+                            .map((code) => supportCountries.find((c) => c.code === code)?.label ?? code)
+                            .join(", ")
+                        : "None — every country gets the above",
+                    },
                     {
                       term: "Screen recording",
                       value: support.recording ? (
@@ -436,6 +453,21 @@ export default async function ConsoleSettingsPage() {
             }
           >
             {mail ? <MailSummary mail={mail} /> : <p className="text-sm text-muted">{"Mail settings appear once this release's migrations have run."}</p>}
+          </Panel>
+
+          <Panel
+            id="whatsapp"
+            title="WhatsApp"
+            description="Deskzo's own Meta app, through which workspaces connect a number that stays on the WhatsApp Business app — Meta's coexistence."
+          >
+            <WhatsAppAppEditor
+              appId={row("whatsapp.appId")?.value ?? null}
+              configId={row("whatsapp.configId")?.value ?? null}
+              secretSet={row("whatsapp.appSecret")?.set ?? false}
+              verifyToken={caps.owner ? (row("whatsapp.verifyToken")?.value ?? null) : null}
+              webhookUrl={metaWebhookUrl()}
+              readOnly={!caps.owner}
+            />
           </Panel>
 
           <Panel id="alerts" title="Alerts" description="Who the console's critical and warning alerts are emailed to, within a minute of each, so a problem is heard about before a customer reports it.">

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { useState } from "react";
 import { linkOldOrdersNow, listOldOrderLinks } from "@/actions/migration";
 import { linkInvoiceLine } from "@/actions/order-billing";
@@ -151,9 +151,9 @@ export function OldOrdersLink({ onError }: { onError: (message: string | null) =
                   {list.toChoose.map((o) => (
                     <tr key={o.orderId} className="border-t border-line align-top">
                       <td className="px-2 py-1.5">
-                        <Link href={orderPath(o.orderSeq)} className="font-mono text-brand hover:underline">
+                        <RecordLink href={orderPath(o.orderSeq)} className="font-mono text-brand hover:underline">
                           {o.orderLabel}
-                        </Link>
+                        </RecordLink>
                         <div className="text-subtle">{o.bookedOn}</div>
                       </td>
                       <td className="px-2 py-1.5 text-text">{o.company}</td>

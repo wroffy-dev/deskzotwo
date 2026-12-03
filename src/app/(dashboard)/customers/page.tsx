@@ -1,6 +1,6 @@
 import { getWording } from "@/lib/terms/server";
 import { slot } from "@/lib/terms/dictionary";
-import { listCustomersPaged, listAssignableUsers } from "@/actions/company";
+import { companyMoreFilterOptions, customerBoughtFilterOptions, listCustomersPaged, listAssignableUsers } from "@/actions/company";
 import { portalStateFor } from "@/lib/portal/state";
 import { listIndustries } from "@/actions/industry";
 import { listCustomerCategories } from "@/actions/customer-category";
@@ -16,12 +16,14 @@ import { getViewMode } from "@/actions/view-mode";
 import { ClearFilters, MoreFilters, ToolbarSearch } from "@/components/ui/filter-toolbar";
 import { ListHeader } from "@/components/ui/list-header";
 import Link from "next/link";
-import { ListFilter, Medal, UserRound, Users } from "lucide-react";
+import { ListFilter, Medal, Package, UserRound, Users } from "lucide-react";
 import { LOYALTY_TIERS, TIER_LABEL } from "@/lib/customers/loyalty-rules";
 import { ColumnPicker } from "@/components/ui/table-columns";
 import { SortControl } from "@/components/ui/sort-control";
 import { COMPANY_SORTS } from "@/lib/tables/sort-options";
 import { SelectParamFilter } from "@/components/ui/select-param-filter";
+import { MultiParamFilter } from "@/components/ui/multi-param-filter";
+import { NAME_SEPARATOR } from "@/lib/filters/param-list";
 import { AmountRangeFilter } from "@/components/ui/amount-range-filter";
 import { HISTORY_FILTER_PARAMS, type HistoryFilterParams } from "@/lib/customers/history-filters";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
@@ -53,6 +55,16 @@ export default async function CustomersPage({
     loyalty?: string;
     elsewhere?: string;
     elsewhereRenewal?: string;
+    tag?: string;
+    city?: string;
+    state?: string;
+    elsewhereBrand?: string;
+    elsewhereProduct?: string;
+    elsewhereSeller?: string;
+    elsewhereFrom?: string;
+    elsewhereTo?: string;
+    boughtBrand?: string;
+    bought?: string;
     sort?: string;
     dir?: string;
     page?: string;
@@ -66,7 +78,7 @@ export default async function CustomersPage({
   const page = resolvePage(params.page);
   const pageSize = resolvePageSize(params.pageSize);
   const customFilters = parseCustomFilters(params);
-  const [viewMode, result, assignableUsers, industries, categories, elsewhereCategories] = await Promise.all([
+  const [viewMode, result, assignableUsers, industries, categories, elsewhereCategories, more, bought] = await Promise.all([
     getViewMode("customers"),
     listCustomersPaged({
       page,
@@ -83,6 +95,16 @@ export default async function CustomersPage({
       loyalty: params.loyalty,
       elsewhere: params.elsewhere,
       elsewhereRenewal: params.elsewhereRenewal,
+      tag: params.tag,
+      city: params.city,
+      state: params.state,
+      elsewhereBrand: params.elsewhereBrand,
+      elsewhereProduct: params.elsewhereProduct,
+      elsewhereSeller: params.elsewhereSeller,
+      elsewhereFrom: params.elsewhereFrom,
+      elsewhereTo: params.elsewhereTo,
+      boughtBrand: params.boughtBrand,
+      bought: params.bought,
       // Its history with us (owner, 17 Nov 2026 — src/lib/customers/history-filters.ts).
       history: Object.fromEntries(HISTORY_FILTER_PARAMS.map((k) => [k, params[k]])) as HistoryFilterParams,
       sort: params.sort,
@@ -93,6 +115,8 @@ export default async function CustomersPage({
     listIndustries(),
     listCustomerCategories(),
     elsewhereCategoryOptions(),
+    companyMoreFilterOptions(),
+    customerBoughtFilterOptions(),
   ]);
 
   /**
@@ -126,6 +150,20 @@ export default async function CustomersPage({
             <SelectParamFilter variant="pill" icon={<ListFilter />} paramName="standing" label="Standing" allLabel="Any" options={[{ value: "lapsed", label: "Lapsed customers" }]} />
             {/* The loyalty tier (owner, 31 Oct 2026 — Settings › Customer loyalty). */}
             <SelectParamFilter variant="pill" icon={<Medal />} paramName="loyalty" label="Loyalty" allLabel="Any" options={LOYALTY_TIERS.map((t) => ({ value: t, label: TIER_LABEL[t] }))} />
+            {/* What they bought from us, one product or several (owner, 2 Dec 2026) — to whoever sees orders; its brand is in More. */}
+            {bought && bought.items.length > 0 && (
+              <MultiParamFilter
+                variant="pill"
+                icon={<Package />}
+                paramName="bought"
+                label="Product"
+                allLabel="Any"
+                noun={{ one: "product", many: "products" }}
+                options={bought.items
+                  .filter((i) => !params.boughtBrand || i.brandId === params.boughtBrand)
+                  .map((i) => ({ value: i.id, label: i.brandName && !params.boughtBrand ? `${i.name} · ${i.brandName}` : i.name }))}
+              />
+            )}
             <SelectParamFilter searchable
               variant="pill"
               icon={<Users />}
@@ -149,20 +187,36 @@ export default async function CustomersPage({
               ]}
             />
             <MoreFilters
-              params={["source", "industryId", "category", ["createdFrom", "createdTo"], ["ltvMin", "ltvMax"], ["l12Min", "l12Max"], "liveOrders", "lastPurchase", "renewalRate", "activity", ["sinceFrom", "sinceTo"], "paysIn"]}
+              params={["source", "industryId", "category", ["createdFrom", "createdTo"], "tag", "city", "state", "boughtBrand", "elsewhere", "elsewhereBrand", "elsewhereProduct", "elsewhereSeller", "elsewhereRenewal", ["elsewhereFrom", "elsewhereTo"], ["ltvMin", "ltvMax"], ["l12Min", "l12Max"], "liveOrders", "lastPurchase", "renewalRate", "activity", ["sinceFrom", "sinceTo"], "paysIn"]}
               fields={fieldFilters}
             >
               <SelectParamFilter variant="stacked" paramName="source" label="Source" options={companySourceValues.map((s) => ({ value: s, label: s }))} />
               <SelectParamFilter
+                searchable
                 variant="stacked"
                 paramName="industryId"
                 label="Industry"
                 options={industries.map((i) => ({ value: i.id, label: i.name }))}
               />
-              <SelectParamFilter variant="stacked" paramName="category" label="Category" options={categoryFilterOptions(categories)} />
-              {/* What they use that they bought elsewhere (owner, 6 Nov 2026), and when it comes up to win. */}
+              <SelectParamFilter searchable variant="stacked" paramName="category" label="Category" options={categoryFilterOptions(categories)} />
+              {/* Tag and place, as on Companies (owner, 30 Nov 2026). */}
+              {more.tags.length > 0 && <SelectParamFilter searchable variant="stacked" paramName="tag" label="Tag" options={more.tags.map((t) => ({ value: t, label: t }))} />}
+              {more.states.length > 0 && <SelectParamFilter searchable variant="stacked" paramName="state" label="State" options={more.states.map((s) => ({ value: s, label: s }))} />}
+              {more.cities.length > 0 && <SelectParamFilter searchable variant="stacked" paramName="city" label="City" options={more.cities.map((c) => ({ value: c, label: c }))} />}
+              {/* What they bought from us (owner, 2 Dec 2026): a brand, and one or several products — to whoever sees orders. */}
+              {bought && bought.brands.length > 0 && (
+                <SelectParamFilter searchable variant="stacked" paramName="boughtBrand" label="Bought: brand" allLabel="Any brand" resetParams={["page", "bought"]} options={bought.brands.map((b) => ({ value: b.id, label: b.name }))} />
+              )}
+              {/* What they use that they bought elsewhere (owner, 6 Nov 2026), and when it comes up to win — the brand, product
+                  and dates too (30 Nov 2026), all met by one installed item: "Adobe, renewing in March". */}
               <SelectParamFilter variant="stacked" paramName="elsewhere" label="Uses elsewhere" options={[{ value: "any", label: "Anything" }, ...elsewhereCategories.map((c) => ({ value: c.key, label: c.name }))]} />
+              {more.brands.length > 0 && <SelectParamFilter searchable variant="stacked" paramName="elsewhereBrand" label="Elsewhere: brand" options={more.brands.map((b) => ({ value: b, label: b }))} />}
+              {more.products.length > 0 && (
+                <MultiParamFilter paramName="elsewhereProduct" label="Elsewhere: products" allLabel="Any product" noun={{ one: "product", many: "products" }} separator={NAME_SEPARATOR} options={more.products.map((p) => ({ value: p, label: p }))} />
+              )}
+              {more.sellers.length > 0 && <SelectParamFilter searchable variant="stacked" paramName="elsewhereSeller" label="Elsewhere: bought from" options={more.sellers.map((s) => ({ value: s, label: s }))} />}
               <SelectParamFilter variant="stacked" paramName="elsewhereRenewal" label="Outside renewal within" options={[{ value: "30", label: "30 days" }, { value: "90", label: "90 days" }, { value: "180", label: "6 months" }, { value: "365", label: "12 months" }]} />
+              <DateRangePicker variant="stacked" fromParam="elsewhereFrom" toParam="elsewhereTo" label="Elsewhere: renews between" />
               <DateRangePicker variant="stacked" fromParam="createdFrom" toParam="createdTo" label="Added on" />
               {/* Their history with us, as the columns read (owner, 17 Nov 2026 — src/lib/customers/history-filters.ts). */}
               <AmountRangeFilter label="Lifetime value" minParam="ltvMin" maxParam="ltvMax" />
@@ -199,7 +253,7 @@ export default async function CustomersPage({
               <DateRangePicker variant="stacked" fromParam="sinceFrom" toParam="sinceTo" label="Customer since" />
               <SelectParamFilter variant="stacked" paramName="paysIn" label="Pays in" options={[{ value: "30", label: "Within 30 days" }, { value: "60", label: "31–60 days" }, { value: "slow", label: "Over 60 days" }, { value: "overdue", label: "Has something overdue" }]} />
             </MoreFilters>
-            <ClearFilters params={["q", "source", "industryId", "category", "standing", "loyalty", "elsewhere", "elsewhereRenewal", "assignedTo", "owner", "createdFrom", "createdTo", ...HISTORY_FILTER_PARAMS]} prefixes={[fieldFilters.prefix]} />
+            <ClearFilters params={["q", "source", "industryId", "category", "standing", "loyalty", "boughtBrand", "bought", "elsewhere", "elsewhereRenewal", "tag", "city", "state", "elsewhereBrand", "elsewhereProduct", "elsewhereSeller", "elsewhereFrom", "elsewhereTo", "assignedTo", "owner", "createdFrom", "createdTo", ...HISTORY_FILTER_PARAMS]} prefixes={[fieldFilters.prefix]} />
           </>
         }
         actions={

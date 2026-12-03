@@ -34,9 +34,12 @@ export default async function WorkspacePage() {
     filterCount: w.filterCount,
     records: w._count.records,
     mine: w.mine,
+    canDelete: w.canDelete,
     assignedToMe: w.assignedToMe,
     owner: w.owner.name,
     assignees: w.assignees.map((a) => a.user.name),
+    ownerFace: { id: w.owner.id, name: w.owner.name, photoUpdatedAt: w.owner.photoUpdatedAt },
+    assigneeFaces: w.assignees.map((a) => ({ id: a.user.id, name: a.user.name, photoUpdatedAt: a.user.photoUpdatedAt })),
     opened: w.lastOpenedAt ? `opened ${clock.date(w.lastOpenedAt)}` : `saved ${clock.date(w.updatedAt)}`,
   }));
 
@@ -45,7 +48,7 @@ export default async function WorkspacePage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-text">Smart Lists</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted">
+          <p className="mt-1 max-w-2xl text-sm text-muted max-md:hidden">
             Lists of companies built from filters — a territory, a renewal window, every account nobody has called in 90
             days — that stay current as the data moves. Or lists with rows of their own, from a template or a spreadsheet:
             backlinks, units, candidates, tenders.

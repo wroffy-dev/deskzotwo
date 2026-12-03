@@ -5,7 +5,7 @@ import { hrCapabilities, listLeaveTypes, listPeople } from "@/actions/hr";
 import { listDepartmentOptions } from "@/actions/department";
 import { allLeaveRequests, leaveApprovalQueue, leaveBalances, myLeaveRequests, upcomingLeave } from "@/actions/leave";
 import { allShortLeaves, shortLeaveOverview } from "@/actions/short-leave";
-import { LeaveWorkspace } from "@/components/hr/leave-workspace";
+import { ApplyLeaveButton, LeaveWorkspace } from "@/components/hr/leave-workspace";
 import { ShortLeavePanel } from "@/components/hr/short-leave-panel";
 import { LeaveRegister } from "@/components/hr/leave-register";
 import { ShortLeaveRegister } from "@/components/hr/short-leave-register";
@@ -72,7 +72,29 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="animate-fade-rise">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* On a phone (owner, 29 Nov 2026): the title, + Apply, and HR's links under ⋯. */}
+      <div className="flex items-center justify-between gap-2 md:hidden">
+        <h1 className="text-xl font-semibold text-text">Leave</h1>
+        <div className="flex items-center gap-1.5">
+          {caps.manage && (
+            <details className="relative">
+              <summary aria-label="More" className="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-muted [&::-webkit-details-marker]:hidden">
+                ⋯
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex w-60 flex-col rounded-xl border border-line bg-surface p-1.5 shadow-lg">
+                <Link href="/people/holidays" className="rounded-base px-3 py-2 text-sm text-text hover:bg-surface-sunken">
+                  Holiday calendar &amp; leave types
+                </Link>
+                <Link href="/people/leave/opening" className="rounded-base px-3 py-2 text-sm text-text hover:bg-surface-sunken">
+                  Opening balances
+                </Link>
+              </div>
+            </details>
+          )}
+          {view === "mine" && leaveTypes.length > 0 && <ApplyLeaveButton />}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-3 max-md:hidden">
         <div>
           <h1 className="text-xl font-semibold text-text">Leave</h1>
           <p className="mt-1 text-sm text-muted">
@@ -107,7 +129,52 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
 
       {/* The filter bar applies to whichever list is on screen. Person and team only appear on the
           company view, because narrowing your own requests by person is not a thing. */}
-      <div className="mt-4 flex flex-wrap items-end gap-3">
+      {/* On a phone, status as chips and the rest behind one tap. */}
+      <div className="mt-3 md:hidden">
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [&>*]:shrink-0">
+          {[
+            { value: "", label: "All" },
+            { value: "PENDING", label: "Pending" },
+            { value: "APPROVED", label: "Approved" },
+            { value: "REJECTED", label: "Rejected" },
+          ].map((c) => {
+            const next = new URLSearchParams(Object.entries(otherParams).filter(([k]) => k !== "status"));
+            if (c.value) next.set("status", c.value);
+            const q = next.toString();
+            const on = (params.status ?? "") === c.value;
+            return (
+              <Link
+                key={c.label}
+                href={q ? `/people/leave?${q}` : "/people/leave"}
+                aria-current={on ? "page" : undefined}
+                className={`rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-brand bg-brand-subtle text-brand" : "border-line bg-surface text-muted"}`}
+              >
+                {c.label}
+              </Link>
+            );
+          })}
+        </div>
+        <details className="mt-2">
+          <summary className="cursor-pointer text-xs font-medium text-brand">
+            Type, dates{view === "all" ? ", team and person" : ""}
+          </summary>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            {view !== "short" && (
+              <SelectParamFilter paramName="typeId" label="Type" options={leaveTypes.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` }))} />
+            )}
+            {(view === "all" || (view === "short" && (caps.manage || caps.viewAll))) && (
+              <>
+                <SelectParamFilter paramName="departmentId" label="Team" options={departments.map((d) => ({ value: d.id, label: d.name }))} />
+                <SelectParamFilter searchable paramName="userId" label="Person" options={people.map((p) => ({ value: p.id, label: p.name }))} />
+              </>
+            )}
+            <DateFilter paramName="from" label="From" value={params.from} idPrefix="phone-" />
+            <DateFilter paramName="to" label="To" value={params.to} idPrefix="phone-" />
+          </div>
+        </details>
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-end gap-3 max-md:hidden">
         <SelectParamFilter
           paramName="status"
           label="Status"
@@ -199,15 +266,15 @@ export default async function LeavePage({ searchParams }: { searchParams: Promis
  * there are already two filter primitives in this codebase and a third for one date field would be
  * a worse trade than five lines of form.
  */
-function DateFilter({ paramName, label, value }: { paramName: string; label: string; value?: string }) {
+function DateFilter({ paramName, label, value, idPrefix = "" }: { paramName: string; label: string; value?: string; /** Two copies on a page (phone and wider) need two ids. */ idPrefix?: string }) {
   return (
     <form className="flex items-end gap-1.5">
       <div className="space-y-1">
-        <Label htmlFor={paramName} className="text-xs">
+        <Label htmlFor={`${idPrefix}${paramName}`} className="text-xs">
           {label}
         </Label>
         <Input
-          id={paramName}
+          id={`${idPrefix}${paramName}`}
           name={paramName}
           type="date"
           defaultValue={value ?? ""}

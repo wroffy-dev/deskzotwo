@@ -26,7 +26,7 @@ import { unconfirmedAmong } from "@/lib/contacts/unconfirmed";
 import { maySeeStatement } from "@/lib/statements/print-data";
 import { statementFilename, statementPdf } from "@/lib/statements/render";
 import { PDF_MAX_BYTES } from "@/lib/documents/pdf";
-import { payLinkFor } from "@/lib/collect/links";
+import { payLinkAsPerson } from "@/lib/collect/link-rights";
 import { collectionConfig, msmeClaims } from "@/lib/collect/settings";
 import { interestInputFor, msmeInterest } from "@/lib/collect/msme";
 import { sendPlatformMail } from "@/lib/platform/mailer";
@@ -517,10 +517,11 @@ export async function sendChase(
 
   const clock = await workspaceClock();
   const today = clock.calendarDate(now);
-  // A pay-now link on each, where a gateway is connected; without one the line simply has none.
+  // A pay-now link on each, where a gateway is connected; without one the line simply has none. A fresh one only when the
+  // person sending may make links, else the one accounts made (owner, 2 Dec 2026 — src/lib/collect/link-rights.ts).
   const lines: ChaseLine[] = [];
   for (const i of invoices) {
-    const link = await payLinkFor(i.id, userId).catch(() => null);
+    const link = await payLinkAsPerson(i.id, userId).catch(() => null);
     const due = i.dueDate ?? i.issueDate;
     lines.push({ number: i.number, due: formatCalendarDay(due), late: lateWords(Math.round((today.getTime() - due.getTime()) / DAY)), balance: formatMoney(i.balance, i.currency), payUrl: link?.ok ? link.link.url : null });
   }

@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { listCompanyPayments, companyPaymentSummary } from "@/actions/payment";
 import { Badge } from "@/components/ui/card";
 import { RecordPaymentButton } from "@/components/payments/record-payment-button";
 import { DeletePaymentButton } from "@/components/payments/delete-payment-button";
 import { AllocatePaymentButton } from "@/components/payments/allocate-payment-button";
+import { RefundPaymentButton } from "@/components/payments/refund-payment-button";
 import { formatCurrency } from "@/lib/utils";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { paymentMethodLabels } from "@/lib/gst";
@@ -21,6 +23,7 @@ export function CompanyPayments({
   summary,
   canRecord,
   canDelete,
+  canRefund = false,
 }: {
   companyId: string;
   companyName: string;
@@ -28,6 +31,7 @@ export function CompanyPayments({
   summary: Summary;
   canRecord: boolean;
   canDelete: boolean;
+  canRefund?: boolean;
 }) {
   return (
     <div className="space-y-5">
@@ -95,9 +99,9 @@ export function CompanyPayments({
                               </Link>
                             ) : allocation.companyProduct ? (
                               <>
-                                <Link href={orderPath(allocation.companyProduct.orderSeq)} className="text-text hover:underline">
+                                <RecordLink href={orderPath(allocation.companyProduct.orderSeq)} className="text-text hover:underline">
                                   {formatOrderId(allocation.companyProduct.orderSeq)}
-                                </Link>
+                                </RecordLink>
                                 <span className="text-subtle"> {allocation.companyProduct.item.name}</span>
                               </>
                             ) : (
@@ -111,6 +115,9 @@ export function CompanyPayments({
                             </span>
                           </div>
                         ))}
+                        {payment.refunded > 0 && (
+                          <div className="text-xs text-muted">{formatCurrency(payment.refunded, payment.currency)} refunded</div>
+                        )}
                         {payment.unallocated > 0 && (
                           <div className="text-xs text-warning">
                             {formatCurrency(payment.unallocated, payment.currency)} still unallocated
@@ -131,6 +138,7 @@ export function CompanyPayments({
                           }}
                         />
                       )}
+                      {canRefund && (payment.unallocated > 0 || payment.refunded > 0) && <RefundPaymentButton paymentId={payment.id} companyName={companyName} />}
                       {canDelete && (
                         <DeletePaymentButton
                           paymentId={payment.id}
