@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "321798432331",
+    "project_id": "deskzo-android-app",
+    "storage_bucket": "deskzo-android-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:321798432331:android:6bd17766fcb90f65370fce",
+        "android_client_info": {
+          "package_name": "com.deskzo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyASx9lKx_r9FP8px_13ZQwQIBdnr8njbrk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

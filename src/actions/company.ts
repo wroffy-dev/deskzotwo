@@ -569,6 +569,17 @@ export async function contactFieldSetup(): Promise<Awaited<ReturnType<typeof for
   return formSetup("CONTACT", user.id);
 }
 
+/**
+ * Adding the person a lead is with (owner, 3 Dec 2026 — a sales manager could raise a lead at a company but not add its
+ * contact person): somebody who may raise a lead at this company — Create leads, and the company theirs to see, as the
+ * new-lead form asks — or who may edit a lead already there (its owner), may add a new contact at it. Only adding:
+ * changing or removing a contact keeps the contacts rule (`mayAccessContactsOf`).
+ */
+async function mayAddContactForLeads(userId: string, company: Parameters<typeof canSeeCompany>[1] & { id: string }): Promise<boolean> {
+  if ((await hasEffectivePermission(userId, "leads.create")) && (await canSeeCompany(userId, company))) return true;
+  return (await db.lead.count({ where: { AND: [{ companyId: company.id }, await leadAccess(userId, "edit")] } })) > 0;
+}
+
 export async function addContact(
   companyId: string,
   input: unknown,
@@ -589,7 +600,7 @@ export async function addContact(
    * accounts are real. Asked as editing that company's contacts (src/lib/authz/access.ts), so adding
    * one needs what changing one does.
    */
-  if (!company || !(await mayAccessContactsOf(user.id, "edit", company))) {
+  if (!company || !((await mayAccessContactsOf(user.id, "edit", company)) || (await mayAddContactForLeads(user.id, company)))) {
     return { ok: false, error: "Company not found." };
   }
   // Written as everywhere a contact is added by hand (src/lib/contacts/create.ts).
