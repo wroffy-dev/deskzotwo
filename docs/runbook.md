@@ -559,7 +559,7 @@ Then, in the admin console:
 How it works:
 
 - The other server's agent asks `POST /api/platform/app-servers/work` once a minute, signed with the password of its own Postgres login, which only that server's root and the CRM hold: the admin console can't ask. The answer is its workspaces, each with a port, and the settings; never the provisioner's, the ticks' or the internal API's.
-- The CRM server's agent keeps the app's image in `deploy/azure/workspaces/ship/`, served by Caddy under `/api/platform/app-image/` behind a token made from that same password, and runs `deskzo-relay` (deploy/db-relay.mjs): the CRM's Postgres on the private address, for those servers' addresses only. Both go when no server runs workspaces' code.
+- The CRM server's agent keeps the app's image in `deploy/azure/workspaces/ship/`, served by Caddy under `/api/platform/app-image/` behind a token made from that same password, and runs `deskzo-relay` (deploy/db-relay.mjs): the CRM's Postgres on the private address, for those servers' addresses only. Since agent 1.6.1 it runs on the host's own network, so the server's firewall applies: with ufw on, `sudo ufw allow from <that server's private address> to any port 5432 proto tcp`; and its log (`docker logs deskzo-relay`) names any address it refused. Both go when no server runs workspaces' code.
 - A server not heard from for three minutes serves nobody; its containers keep running.
 - Always on the CRM's server: backups, restores, importing and deleting data (`MAIN_ONLY_PATHS`), the worker and every scheduled job. A restore of a workspace (or of everything) is refused while its code is elsewhere: bring it back first.
 
