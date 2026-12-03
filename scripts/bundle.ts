@@ -9,6 +9,12 @@
  *   npm run bundle -- restore <file> --workspace <slug> [--put-back-records] --i-understand
  *                                                                one workspace — over it when it is here, as a new
  *                                                                one when it isn't (src/lib/bundle/restore.ts)
+ *   npm run bundle -- restore <file> --workspace <slug> --from-another-server [--rename-closed-clash] --i-understand
+ *                                                                one workspace from another server's backup: its
+ *                                                                keys and files sealed again under this server's
+ *                                                                (src/lib/bundle/rekey.ts) — that server's
+ *                                                                PLATFORM_MASTER_KEY from SOURCE_PLATFORM_MASTER_KEY,
+ *                                                                its AUTH_SECRET from SOURCE_AUTH_SECRET when needed
  *   npm run bundle -- put-back-control <run id> --i-understand   the control plane put back from the safety copy a
  *                                                                full restore took, when its own rollback couldn't
  *
@@ -25,6 +31,7 @@ import path from "node:path";
 import { buildFullBundle, buildWorkspaceBundle, type BundleProgress } from "../src/lib/bundle/build";
 import { readBundleHeader, verifyBundle } from "../src/lib/bundle/format";
 import { controlSafetyFile, putBackControlPlane, restoreFromFile } from "../src/lib/bundle/restore";
+import { madeUnder, otherServerKeysFromEnv, type FromAnotherServer } from "../src/lib/bundle/rekey";
 import { activeFilePath, platformRestoreDir, validRunId } from "../src/lib/bundle/restore-status";
 import { closeControlDb } from "../src/lib/platform/control-db";
 import { platformKeyFingerprint } from "../src/lib/platform/kek";
@@ -33,7 +40,7 @@ import { tenantBySlug } from "../src/lib/tenancy/registry";
 function usage(): never {
   console.error(
     "usage: npm run bundle -- create (--full | --workspace <slug>) [--out <file>] | inspect <file> | verify <file>\n" +
-      "       npm run bundle -- restore <file> [--workspace <slug> [--put-back-records]] --i-understand | put-back-control <run id> --i-understand\n" +
+      "       npm run bundle -- restore <file> [--workspace <slug> [--put-back-records] [--from-another-server [--rename-closed-clash]]] --i-understand | put-back-control <run id> --i-understand\n" +
       "       the passphrase is read from BUNDLE_PASSPHRASE",
   );
   process.exit(2);
@@ -107,8 +114,13 @@ async function main() {
     console.log(
       header.keyFingerprint === here
         ? "This server's PLATFORM_MASTER_KEY is the one it was made under."
-        : `This server's PLATFORM_MASTER_KEY is NOT the one it was made under (${here ?? "none set here"}) — a restore here would be refused.`,
+        : `This server's PLATFORM_MASTER_KEY is NOT the one it was made under (${here ?? "none set here"}) — restore it with --from-another-server and that server's key.`,
     );
+    // With another server's key given, whether it is the one: before a long restore is started.
+    if (process.env.SOURCE_PLATFORM_MASTER_KEY?.trim()) {
+      const other = otherServerKeysFromEnv();
+      console.log(madeUnder(header.keyFingerprint, other.platform) ? "SOURCE_PLATFORM_MASTER_KEY is the key it was made under." : "SOURCE_PLATFORM_MASTER_KEY is NOT the key it was made under.");
+    }
     return;
   }
   if (command === "verify") {
@@ -134,7 +146,23 @@ async function main() {
       );
       process.exit(2);
     }
-    const outcome = await restoreFromFile({ file, workspace, passphrase: passphrase(), putBackControlRows: args.includes("--put-back-records"), by: `script:${os.userInfo().username}` });
+    let fromAnother: FromAnotherServer | null = null;
+    if (args.includes("--from-another-server")) {
+      if (!workspace) {
+        console.error("--from-another-server restores one workspace: give --workspace <slug>.");
+        process.exit(2);
+      }
+      try {
+        fromAnother = { keys: otherServerKeysFromEnv(), renameClosedClash: args.includes("--rename-closed-clash") };
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exit(2);
+      }
+    } else if (args.includes("--rename-closed-clash")) {
+      console.error("--rename-closed-clash goes with --from-another-server.");
+      process.exit(2);
+    }
+    const outcome = await restoreFromFile({ file, workspace, passphrase: passphrase(), putBackControlRows: args.includes("--put-back-records"), by: `script:${os.userInfo().username}`, fromAnother });
     for (const line of outcome.log) console.log(`  ${line.at.slice(11, 19)} [${line.step}] ${line.message}`);
     if (outcome.status === "SUCCEEDED") {
       console.log(workspace ? "Restored." : "Restored. Sign in to the console with a staff account from the backup.");

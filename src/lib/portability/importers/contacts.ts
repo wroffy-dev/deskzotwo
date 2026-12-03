@@ -8,6 +8,8 @@ import { valuesFor } from "@/lib/custom-fields/server";
 import { db } from "@/lib/db";
 import { isResellerManaged } from "@/lib/reseller";
 import { requireCompany } from "./lookups";
+import { linkedinOf } from "./companies";
+import { STILL_THERE } from "@/lib/contacts/left";
 import {
   createRow,
   diff,
@@ -66,6 +68,7 @@ type ResolvedContact = {
   email?: string;
   phone?: string;
   designation?: ContactDesignation;
+  linkedinUrl?: string;
   existingId?: string;
   existingSeq?: number;
 };
@@ -116,11 +119,15 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
   const typedEmail = r.text("Email").toLowerCase();
   const email = typedEmail && !MASKED.test(typedEmail) ? typedEmail : undefined;
   const seq = seqFromKey("CON", r.text("Key"));
+  // With no Key and no email, the contact at that company by the same name (owner, 3 Dec 2026): importing a list of names
+  // twice — or naming somebody already there — updates them rather than adding them again.
   const existing = seq
     ? await db.contact.findFirst({ where: seen({ contactSeq: seq }) })
     : email
       ? await db.contact.findFirst({ where: seen({ companyId: company.value.id, email }) })
-      : null;
+      : !MASKED.test(typedName)
+        ? await db.contact.findFirst({ where: seen({ companyId: company.value.id, name: { equals: typedName, mode: "insensitive" }, ...STILL_THERE }) })
+        : null;
 
   if (seq && !existing) {
     return { error: `No contact with key CON-${seq}. Remove the Key cell to create a new contact.` };
@@ -137,6 +144,9 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
   if (MASKED.test(typedName) && !existing) return { error: "The name is masked — type the contact's real name to add them." };
   const name = MASKED.test(typedName) ? existing!.name : typedName;
   const typedPhone = r.phone("Phone");
+  // Their LinkedIn profile (owner, 3 Dec 2026 — the contact form's "LinkedIn URL"): a LinkedIn address, else left out.
+  const linkedinUrl = linkedinOf(r.text("LinkedIn URL"));
+  if (r.text("LinkedIn URL") && !linkedinUrl) return { error: `LinkedIn URL "${r.text("LinkedIn URL")}" isn't a LinkedIn address.` };
 
   return {
     value: {
@@ -146,6 +156,7 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
       email,
       phone: typedPhone && !MASKED.test(row.Phone ?? "") ? typedPhone : undefined,
       designation,
+      linkedinUrl,
       existingId: existing?.id,
       existingSeq: existing?.contactSeq,
     },
@@ -153,7 +164,7 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
 }
 
 export const contactsImporter: Importer = {
-  templateColumns: ["Key", "Name", "Company", "Designation", "Email", "Phone"],
+  templateColumns: ["Key", "Name", "Company", "Designation", "Email", "Phone", "LinkedIn URL"],
   /**
    * Another system's export as it comes (owner, 18 Oct 2026), from each vendor's own field lists:
    *   · Zoho CRM Contacts — https://help.zoho.com/portal/kb/articles/standard-fields-contacts
@@ -170,6 +181,7 @@ export const contactsImporter: Importer = {
     Company: ["Account Name", "Company name", "Organization"],
     Email: ["Email ID", "Person - Email"],
     Phone: ["Phone number"],
+    "LinkedIn URL": ["LinkedIn", "LinkedIn profile", "Person - LinkedIn"],
     "First name": ["Person - First name"],
     "Last name": ["Person - Last name"],
   },
@@ -207,6 +219,7 @@ export const contactsImporter: Importer = {
         Email: c.email,
         Phone: c.phone,
         Designation: c.designation,
+        "LinkedIn URL": c.linkedinUrl,
         ...(custom?.ok ? Object.fromEntries(custom.changes.map((ch) => [ch.field, ch.to])) : {}),
       });
     }
@@ -217,6 +230,7 @@ export const contactsImporter: Importer = {
       c.email && !hidden ? diff("Email", existing.email, c.email) : null,
       c.phone && !hidden ? diff("Phone", existing.phone, c.phone) : null,
       c.designation ? diff("Designation", existing.designation, c.designation) : null,
+      c.linkedinUrl ? diff("LinkedIn URL", existing.linkedinUrl, c.linkedinUrl) : null,
       ...(custom?.ok ? custom.changes : []),
     ]);
     const heldHidden = hidden !== null && (!!c.email || !!c.phone || (custom?.ok === true && custom.ignored.length > 0));
@@ -242,6 +256,7 @@ export const contactsImporter: Importer = {
       ...(c.email && !hidden ? { email: c.email } : {}),
       ...(c.phone && !hidden ? { phone: c.phone } : {}),
       ...(c.designation ? { designation: c.designation } : {}),
+      ...(c.linkedinUrl ? { linkedinUrl: c.linkedinUrl } : {}),
     };
 
     if (c.existingId) {

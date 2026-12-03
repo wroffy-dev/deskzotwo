@@ -140,13 +140,46 @@ export async function estimateBundle(kind: "full" | "workspace", tenant: Tenant 
 // ─── The passphrase's way to the worker ──────────────────────────────────────────────────────────
 
 /** Seals the passphrase for one row's one job into a 0600 file the worker takes. Never logged, never on the row. */
-export async function handPassphrase(id: string, job: BundleJob, passphrase: string): Promise<void> {
+export async function handPassphrase(id: string, job: BundleJob, passphrase: string, otherServer: OtherServerHandoff | null = null): Promise<void> {
   if (!validRowId(id)) throw new Error("Not a backup's id.");
   await mkdir(jobsDir(), { recursive: true, mode: 0o700 });
   const file = handoffFile(id, job);
   await rm(file, { force: true });
-  const sealed = sealForPlatform("bundle-passphrase", JSON.stringify({ id, job, passphrase, at: Date.now() }));
+  const sealed = sealForPlatform("bundle-passphrase", JSON.stringify({ id, job, passphrase, at: Date.now(), ...(otherServer ? { otherServer } : {}) }));
   await writeFile(file, sealed, { mode: 0o600, flag: "wx" });
+}
+
+/**
+ * A restore of a workspace backup from another server (src/lib/bundle/rekey.ts): that server's keys, as typed in the
+ * restore wizard, handed to the worker beside the passphrase — sealed under this server's key in the same 0600 file,
+ * deleted as it is read, and never on the run's record.
+ */
+export type OtherServerHandoff = { masterKey: string; authSecret: string | null; renameClosedClash: boolean };
+
+/** A restore's passphrase and, for a backup from another server, its keys — the file deleted as it is read. */
+export async function takeRestoreHandoff(id: string): Promise<{ passphrase: string; otherServer: OtherServerHandoff | null } | null> {
+  if (!validRowId(id)) return null;
+  const file = handoffFile(id, "restore");
+  let sealed: string | null = null;
+  try {
+    sealed = await readFile(file, "utf8").catch(() => null);
+  } finally {
+    await rm(file, { force: true }).catch(() => {});
+  }
+  if (!sealed) return null;
+  try {
+    const opened = JSON.parse(openForPlatform("bundle-passphrase", sealed)) as { id?: unknown; job?: unknown; passphrase?: unknown; at?: unknown; otherServer?: Partial<OtherServerHandoff> };
+    if (opened.id !== id || opened.job !== "restore" || typeof opened.passphrase !== "string" || typeof opened.at !== "number") return null;
+    if (Date.now() - opened.at > HANDOFF_MAX_AGE_MS) return null;
+    const o = opened.otherServer;
+    const otherServer =
+      o && typeof o.masterKey === "string" && o.masterKey
+        ? { masterKey: o.masterKey, authSecret: typeof o.authSecret === "string" && o.authSecret ? o.authSecret : null, renameClosedClash: o.renameClosedClash === true }
+        : null;
+    return { passphrase: opened.passphrase, otherServer };
+  } catch {
+    return null;
+  }
 }
 
 /** The passphrase handed for this job — the file deleted as it is read, whatever it holds. Null when there is none. */

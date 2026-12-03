@@ -32,6 +32,10 @@
  *   5. A full restore onto C, which isn't fresh: a failure made after the control plane is replaced rolls it back
  *      exactly; then one that finishes leaves C's own workspace database untouched and its control plane's safety dump
  *      on disk; then one where a workspace fails leaves it suspended and restores the other.
+ *   6. A workspace from another server (E, a DIFFERENT PLATFORM_MASTER_KEY — src/lib/bundle/rekey.ts): refused without
+ *      that server's key, with a wrong one, and while a closed workspace here holds its address name; then restored
+ *      with A's key given and the closed one renamed: its sealed value, its document and photo in the box, and both
+ *      support attachments open under E's own key; every table's row count as on A; A's key nowhere in the run.
  *
  *   npm run check:bundle-restore
  */
@@ -141,6 +145,7 @@ async function main() {
     b: `${realName}_br_b`,
     c: `${realName}_br_c`,
     d: `${realName}_br_d`,
+    e: `${realName}_br_e`,
     a2: `${realName}_br_a_ws2`,
     c1: `${realName}_br_c_ws1`,
   };
@@ -164,7 +169,7 @@ async function main() {
       env: { ...process.env, DATABASE_URL: withDatabase(url, names.wsTpl) },
       timeout: 15 * 60_000,
     });
-    for (const n of [names.a, names.b, names.c, names.d]) await admin.$executeRawUnsafe(`CREATE DATABASE "${n}" TEMPLATE "${names.tpl}"`);
+    for (const n of [names.a, names.b, names.c, names.d, names.e]) await admin.$executeRawUnsafe(`CREATE DATABASE "${n}" TEMPLATE "${names.tpl}"`);
     for (const n of [names.a2, names.c1]) await admin.$executeRawUnsafe(`CREATE DATABASE "${n}" TEMPLATE "${names.wsTpl}"`);
     const server = (name: string, db: string, withBox = true): Server => ({
       name,
@@ -177,6 +182,7 @@ async function main() {
     const B = server("b", names.b);
     const C = server("c", names.c);
     const D = server("d", names.d);
+    const E = server("e", names.e);
     process.env.CONTROL_DATABASE_URL = A.control;
     process.env.DATABASE_URL = withDatabase(url, names.wsTpl);
     ok("four scratch control planes and workspace databases, from their migrations", true);
@@ -1334,6 +1340,123 @@ async function main() {
     ok("a workspace that fails in a full restore: the run ends FAILED, “Partly restored: 1 of 2”, naming it", partialRun?.status === "FAILED" && /Partly restored: 1 of 2/.test(partialRun.error ?? "") && /zzrstwo/.test(partialRun.error ?? ""), { status: partialRun?.status, error: partialRun?.error });
     ok("  it is left suspended with no database; the other is restored and open", twoOnC?.status === "SUSPENDED" && twoOnC.dbUrlCipher === null && oneOnC?.status === "ACTIVE" && !!oneOnC.dbName && (await wDatabases()).includes(oneOnC.dbName));
     ok("  the application open again, the status page saying so", !status.activeFullRestore() && status.publicRestoreStatus(partial.ok ? partial.data.runId : "x").state === "partial");
+
+    // ─── 6. A workspace from another server, with another key ────────────────────────────────────
+    section("6. A workspace from another server (E, a different PLATFORM_MASTER_KEY), its keys and files sealed again");
+    const eKey = randomBytes(32).toString("base64");
+    const rekeyLib = require("../src/lib/bundle/rekey") as typeof import("../src/lib/bundle/rekey"); // eslint-disable-line @typescript-eslint/no-require-imports
+    try {
+      process.env.PLATFORM_MASTER_KEY = eKey;
+      await switchTo(E);
+      ok("E's key is not A's", kek.platformKeyFingerprint() !== wsOneOnA.header.keyFingerprint);
+      // A closed workspace on E holding the address name the backup brings.
+      const closedId = randomUUID();
+      await control().tenant.create({
+        data: tenantRow(closedId, "zzrsone", withDatabase(url, names.wsTpl), names.wsTpl, { status: "DEPROVISIONED", deprovisionedAt: new Date(Date.now() - 86_400_000) }),
+      });
+      const eBefore = { dbs: await wDatabases(), box: await filesIn(E.box), tenants: await control().tenant.count() };
+      const unchanged = async () =>
+        JSON.stringify(await wDatabases()) === JSON.stringify(eBefore.dbs) && JSON.stringify(await filesIn(E.box)) === JSON.stringify(eBefore.box) && (await control().tenant.count()) === eBefore.tenants;
+      const fromFile = (fromAnother: import("../src/lib/bundle/rekey").FromAnotherServer | null) =>
+        restore.restoreFromFile({ file: wsOneOnA.file, workspace: "zzrsone", passphrase: PASS, by: "check:bundle-restore", fromAnother });
+
+      const plain = await fromFile(null);
+      ok("without the other server's key: refused, a different PLATFORM_MASTER_KEY, nothing changed", plain.status === "FAILED" && /different PLATFORM_MASTER_KEY/.test(plain.error ?? "") && (await unchanged()), plain.error);
+
+      const wrong = rekeyLib.otherServerKeysFromEnv({ SOURCE_PLATFORM_MASTER_KEY: randomBytes(32).toString("base64"), PLATFORM_MASTER_KEY: eKey });
+      const wrongRun = await fromFile({ keys: wrong, renameClosedClash: true });
+      ok("with a wrong key for the other server: refused, nothing changed", wrongRun.status === "FAILED" && /wasn't made under the other server's key/.test(wrongRun.error ?? "") && (await unchanged()), wrongRun.error);
+
+      let ownRefused = false;
+      try {
+        rekeyLib.otherServerKeysFromEnv({ SOURCE_PLATFORM_MASTER_KEY: eKey, PLATFORM_MASTER_KEY: eKey });
+      } catch (err) {
+        ownRefused = /this server's own key/.test(String(err));
+      }
+      ok("this server's own key given as the other's: refused before anything", ownRefused);
+
+      const aKeys = rekeyLib.otherServerKeysFromEnv({ SOURCE_PLATFORM_MASTER_KEY: realKey, PLATFORM_MASTER_KEY: eKey });
+      const held = await fromFile({ keys: aKeys, renameClosedClash: false });
+      ok(
+        "the right key, but a closed workspace holds its address name: refused, saying how, nothing changed",
+        held.status === "FAILED" && /held on this server by the closed workspace/.test(held.error ?? "") && /--rename-closed-clash/.test(held.error ?? "") && (await unchanged()),
+        held.error,
+      );
+
+      const moved = await fromFile({ keys: aKeys, renameClosedClash: true });
+      registry.forgetRegistry();
+      files.forgetRememberedFiles();
+      ok("restored with A's key given: SUCCEEDED, added as new", moved.status === "SUCCEEDED" && moved.mode === "AS_NEW", { status: moved.status, error: moved.error, log: moved.log.slice(-6) });
+      const closedNow = await control().tenant.findUnique({ where: { id: closedId }, select: { slug: true, status: true } });
+      ok("  the closed workspace renamed out of the way, still closed", !!closedNow && closedNow.status === "DEPROVISIONED" && /^zzrsone-closed-\d{8}$/.test(closedNow.slug), closedNow);
+      const onE = await registry.tenantById(W1);
+      ok("  the workspace, ACTIVE as zzrsone, on a database of E's own", !!onE && onE.status === "ACTIVE" && onE.slug === "zzrsone" && !!onE.dbUrl);
+      const eRow = await control().tenant.findUnique({ where: { id: W1 }, select: { keyBundleCipher: true, isDefault: true } });
+      let keysOpen = false;
+      try {
+        kek.openForTenant(W1, "key-bundle", eRow!.keyBundleCipher);
+        keysOpen = true;
+      } catch {
+        keysOpen = false;
+      }
+      ok("  its keys sealed under E's key now (and it isn't E's default workspace)", keysOpen && eRow?.isDefault === false);
+      const eCounts = await tableCounts(onE!.dbUrl);
+      ok("  every table's row count as on A", Object.keys(countsDiffer(aCounts[W1]!, eCounts)).length === 0, countsDiffer(aCounts[W1]!, eCounts));
+      const f = fixtures[W1]!;
+      const seen = await runAsTenant(onE!, async () => ({
+        secret: await decryptSecret(f.cipher).catch(() => "unreadable"),
+        doc: await files.dataUrlOf(f.doc).catch(() => "missing"),
+        photo: await files.dataUrlOf(f.photo).catch(() => "missing"),
+      }));
+      ok("  the value sealed under its keys opens on E", seen.secret === "vault-zzrsone", seen.secret);
+      ok("  its document and photo, sealed on A, open on E through the app's own readers", seen.doc === f.docUrl && seen.photo === f.photoUrl, {
+        doc: String(seen.doc).slice(0, 40),
+        photo: String(seen.photo).slice(0, 40),
+      });
+      const eBoxOpen = await support.openAttachment(f.supportBox!.key);
+      const eDiskOpen = await support.openAttachment(f.supportDisk!.key);
+      ok(
+        "  its support attachments open on E — the sealed one in the box and the one on disk",
+        !!eBoxOpen && sha256(await readAll(eBoxOpen.stream)) === sha256(f.supportBox!.bytes) && !!eDiskOpen && sha256(await readAll(eDiskOpen.stream)) === sha256(f.supportDisk!.bytes),
+      );
+      const runs = await control().restoreRun.findMany({ select: { log: true, outcomes: true, error: true } });
+      const aRaw = String(realKey).trim();
+      ok("  A's key is nowhere in the runs' records or logs", !JSON.stringify(runs).includes(aRaw) && !JSON.stringify(moved.log).includes(aRaw));
+      const audit = await control().platformAuditLog.findFirst({ where: { action: "tenant.slug.closed-moved", tenantId: closedId } });
+      ok("  the rename is in the audit log", !!audit);
+
+      // The same from the console, as an owner does it without the server: upload, the wizard, the other key typed.
+      const eOwner = await addStaff("OWNER", "owner@zzrestore-e.example");
+      await signIn(eOwner);
+      const twoOnE = await uploadTo(wsTwoOnA.file, eOwner);
+      const planE = await actions.consoleRestorePlan(twoOnE);
+      ok("the console's wizard: from another server, added as new", planE.ok && planE.data.otherServer === true && planE.data.mode === "AS_NEW", planE);
+      ok("  a fresh code", (await stepUp()).ok);
+      const noKey = await actions.consoleStartRestore({ backupId: twoOnE, passphrase: PASS, confirm: "zzrstwo" });
+      ok("  without the other server's key: refused at once", !noKey.ok && /different PLATFORM_MASTER_KEY/.test(noKey.ok ? "" : noKey.error), noKey);
+      ok("  a fresh code", (await stepUp()).ok);
+      const badKey = await actions.consoleStartRestore({ backupId: twoOnE, passphrase: PASS, confirm: "zzrstwo", otherServerKey: "not a key" });
+      ok("  a key that isn't one: refused at once, without echoing it", !badKey.ok && !(badKey.ok ? "" : badKey.error).includes("not a key"), badKey);
+      ok("  a fresh code", (await stepUp()).ok);
+      const viaConsole = await actions.consoleStartRestore({ backupId: twoOnE, passphrase: PASS, confirm: "zzrstwo", otherServerKey: realKey });
+      await pending;
+      registry.forgetRegistry();
+      files.forgetRememberedFiles();
+      const consoleRun = viaConsole.ok ? await control().restoreRun.findUnique({ where: { id: viaConsole.data.runId } }) : null;
+      ok("  with A's key typed: the worker restores it, SUCCEEDED", viaConsole.ok && consoleRun?.status === "SUCCEEDED", { viaConsole, status: consoleRun?.status, error: consoleRun?.error });
+      const twoOnEnow = await registry.tenantById(W2);
+      const twoSeen = await runAsTenant(twoOnEnow!, async () => ({
+        secret: await decryptSecret(fixtures[W2]!.cipher).catch(() => "unreadable"),
+        doc: await files.dataUrlOf(fixtures[W2]!.doc).catch(() => "missing"),
+      }));
+      ok("  its sealed value and its document open on E", twoSeen.secret === "vault-zzrstwo" && twoSeen.doc === fixtures[W2]!.docUrl, { secret: twoSeen.secret });
+      ok("  the hand-off file is gone", !(await jobs.passphraseWaiting(viaConsole.ok ? viaConsole.data.runId : "x", "restore")));
+      const everything = JSON.stringify({ runs: await control().restoreRun.findMany(), audit: await control().platformAuditLog.findMany({ where: { action: "backup.restore" } }) });
+      ok("  A's key is in no run, log or audit entry", !everything.includes(aRaw));
+      ok("  the audit entry says it came from another server", /"fromAnotherServer":true/.test(everything));
+    } finally {
+      process.env.PLATFORM_MASTER_KEY = realKey;
+    }
 
     // ─── The proxy's page and the docs ───────────────────────────────────────────────────────────
     section("The status page, the script, the runbook");
