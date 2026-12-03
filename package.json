@@ -157,6 +157,7 @@
     "db:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "check:portability": "tsx scripts/check-portability.ts",
     "check:import": "tsx scripts/check-import.ts",
+    "check:import-size-linkedin": "tsx scripts/check-import-size-linkedin.ts",
     "check:import-leavers": "tsx scripts/check-import-leavers.ts",
     "check:support-email": "tsx scripts/check-support-email.ts",
     "check:notes": "tsx scripts/check-notes.ts",

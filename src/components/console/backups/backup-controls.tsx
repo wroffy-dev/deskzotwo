@@ -312,6 +312,10 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
   const [code, setCode] = useState("");
   const codeReady = useStepUpReady();
   const [putBack, setPutBack] = useState(false);
+  // A workspace backup from another server: that server's keys, sent once with the restore and never kept here.
+  const [otherKey, setOtherKey] = useState("");
+  const [otherAuth, setOtherAuth] = useState("");
+  const [renameClash, setRenameClash] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const { pending, error, run } = useConsoleAction<{
     runId: string;
@@ -337,7 +341,10 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
   if (!plan) return <p className="text-sm text-muted">Working out what a restore would do here…</p>;
   if (!plan.plan) return <p className="text-sm text-danger">{plan.error}</p>;
   const p = plan.plan;
-  const blocked = p.compat.verdict === "blocked";
+  // From another server, its key line is answered by the key typed below; anything else marked still stops it.
+  const blocked = p.otherServer ? p.compat.lines.some((l) => l.tone === "danger" && l.key !== "key") : p.compat.verdict === "blocked";
+  const needsOtherKey = p.otherServer && !otherKey.trim();
+  const needsRename = !!p.closedClash && !renameClash;
 
   return (
     <ConfirmBody
@@ -346,7 +353,7 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
       typed={p.confirmText}
       pending={pending}
       error={error}
-      confirmDisabled={blocked || !passphrase || !codeReady(code)}
+      confirmDisabled={blocked || needsOtherKey || needsRename || !passphrase || !codeReady(code)}
       onCancel={onDone}
       onConfirm={({ typed }) =>
         run(
@@ -360,6 +367,7 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
               passphrase,
               confirm: typed,
               putBackControlRows: putBack,
+              ...(p.otherServer ? { otherServerKey: otherKey, otherServerAuthSecret: otherAuth, renameClosedClash: renameClash } : {}),
             });
           },
           {
@@ -411,6 +419,33 @@ function RestoreWizard({ id, onDone }: { id: string; onDone: () => void }) {
         <p className="text-xs text-text">
           When it starts, your session ends. Afterwards, sign in with a staff account <strong>from the backup</strong> — the staff on this server now are replaced by the backup&apos;s.
         </p>
+      )}
+      {p.otherServer && (
+        <div className="space-y-2 rounded-base border border-warning/40 bg-warning-bg px-3 py-2.5">
+          <p className="text-xs font-medium text-text">Made on another server</p>
+          <p className="text-xs text-text">
+            It was made under that server&apos;s PLATFORM_MASTER_KEY. Give that key: the workspace&apos;s keys and every file in it are opened with it and sealed again under this
+            server&apos;s, as it is restored. This server&apos;s own key and its other workspaces stay as they are. The key is used for this restore only: it is never saved, logged or
+            shown again.
+          </p>
+          <div className="space-y-1">
+            <Label htmlFor={`${fieldId}-other`}>The other server&apos;s PLATFORM_MASTER_KEY</Label>
+            <Input id={`${fieldId}-other`} type="password" autoComplete="off" spellCheck={false} value={otherKey} onChange={(e) => setOtherKey(e.target.value)} disabled={pending} placeholder="From its .env" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${fieldId}-auth`}>Its AUTH_SECRET (only if the restore asks for it)</Label>
+            <Input id={`${fieldId}-auth`} type="password" autoComplete="off" spellCheck={false} value={otherAuth} onChange={(e) => setOtherAuth(e.target.value)} disabled={pending} />
+          </div>
+        </div>
+      )}
+      {p.closedClash && (
+        <label className="flex items-start gap-2 text-xs">
+          <input type="checkbox" checked={renameClash} onChange={(e) => setRenameClash(e.target.checked)} disabled={pending} className="mt-0.5" />
+          <span>
+            <span className="block font-medium text-text">Rename the closed workspace that holds “{p.closedClash}”</span>
+            <span className="block text-muted">It becomes “{p.closedClash}-closed-&lt;date&gt;” and stays closed; the restored workspace takes the name. An open workspace is never renamed.</span>
+          </span>
+        </label>
       )}
       <div className="space-y-1.5">
         <Label htmlFor={fieldId}>Passphrase</Label>

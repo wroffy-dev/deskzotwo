@@ -112,6 +112,15 @@ export function compatibilityOf(header: HeaderSummary, here: ServerFacts): Compa
     lines.push({ key: "key", tone: "danger", label: "No key here", text: "This server has no PLATFORM_MASTER_KEY — set the one it was made with on this server before restoring." });
   } else if (!theirs) {
     lines.push({ key: "key", tone: "danger", label: "Different key", text: "Made where no PLATFORM_MASTER_KEY was set — this server's key can't open what it holds." });
+  } else if (header.kind === "workspace") {
+    // One workspace from another server: its key is given in Restore…, and its keys and files sealed again under this
+    // server's (src/lib/bundle/rekey.ts). The restore checks the key against this fingerprint before anything.
+    lines.push({
+      key: "key",
+      tone: "warning",
+      label: "Another server",
+      text: "Made on another server, under its PLATFORM_MASTER_KEY. Give that key in Restore…: the workspace's keys and files are sealed again under this server's.",
+    });
   } else {
     lines.push({ key: "key", tone: "danger", label: "Different key", text: "Made with a different PLATFORM_MASTER_KEY — set that key on this server before restoring." });
   }

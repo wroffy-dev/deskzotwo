@@ -88,6 +88,9 @@ function partyExporter(area: string): Exporter {
       "Vendor code": c.vendorCode ?? "",
       // Read back by the import, which adds any the company hasn't and takes none away (owner, 29 Nov 2026).
       Tags: c.tags.join(", "),
+      // Read back by the import (owner, 3 Dec 2026): the size as its band's words or the count, and the LinkedIn page.
+      Employees: c.employeeCount ?? "",
+      "LinkedIn URL": c.linkedinUrl ?? "",
       Contacts: c._count.contacts,
       Orders: c._count.products,
       "Added on": c.createdAt,
@@ -138,6 +141,8 @@ export const contactsExporter: Exporter = async (scope) => {
     Designation: c.designation,
     Email: c.email ?? "",
     Phone: c.phone ?? "",
+    // Read back by the import (owner, 3 Dec 2026); left blank where the person's details are withheld from whoever exports.
+    "LinkedIn URL": c.detailsRedacted ? "" : (c.linkedinUrl ?? ""),
     Primary: c.isPrimary,
     "Email status": c.detailsRedacted || c.masked.email ? "" : c.emailStatus,
   }));
