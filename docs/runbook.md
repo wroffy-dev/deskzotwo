@@ -287,6 +287,47 @@ Without a working console: `BUNDLE_PASSPHRASE=… npm run bundle -- restore <fil
 4. `verify <file>` — the whole file read once: every frame, every entry against the manifest.
 5. `restore <file> [--workspace <slug> [--put-back-records]] --i-understand` — a restore, as from the console (above).
 6. `put-back-control <run id> --i-understand` — the control plane put back from a full restore's safety copy, when the restore's own rollback could not.
+7. `restore <file> --workspace <slug> --from-another-server [--rename-closed-clash] --i-understand` — one workspace from **another server's** backup, made under that server's `PLATFORM_MASTER_KEY`, below.
+
+**A workspace from another server** (owner, 3 Dec 2026 — `src/lib/bundle/rekey.ts`). Moving one workspace, with everything in it, from a server with another `PLATFORM_MASTER_KEY`, while this server keeps its own key and its other workspaces. That key locks the workspace's own keys and every file it has (documents, attachments, photos, call recordings, support attachments: `src/lib/backup/at-rest.ts`). The restore opens each under that server's key and seals it again under this one's, as it is written:
+
+- the workspace's keys (`Tenant.keyBundleCipher`), so its database's encrypted fields, two-factor secrets, mail and integration tokens read as there;
+- every sealed file in the box and on disk; a recording that was never sealed is copied as it is;
+- a partner's bank details carried with it, or dropped with a note if they don't open.
+
+Everything else is as for any workspace added as new: a new database here, its records, plans matched by key, its domains, every sign-in ended.
+
+That server's key is given **on this server only**, in the environment, and held in memory for the run. It is never on the run's record, in its log, in a file or through the admin console: `SOURCE_PLATFORM_MASTER_KEY`, and `SOURCE_AUTH_SECRET` too if any of its files were sealed before it had a platform key (the restore says so if one is needed).
+
+1. **On the old server**, hold the workspace: console › the workspace › **Hold**, with a reason. Nobody changes it after the backup, so nothing is left behind.
+2. **On the old server**, make its bundle: Backups › **New backup** › One workspace › the passphrase; then **Download** it. Or run `npm run bundle -- create --workspace <slug> --out /tmp/<slug>.dzbk` there.
+3. **Copy the `.dzbk` file to this server**, into a folder the app container can read: `BACKUP_DIR` (`/data/backups` in the container, the `app-data` volume) — e.g. `docker compose cp <slug>.dzbk app:/data/backups/<slug>.dzbk`.
+4. **On this server**, the storage box must be set up if the backup holds files (Settings › Backups & logs › Storage box).
+5. **If a workspace here already has its address name:** close it (console › the workspace › Close) and add `--rename-closed-clash`, which renames the closed one `<slug>-closed-<yyyymmdd>` first (audited). An open workspace with the name is never touched: the restore refuses.
+6. **Check the key first.** Run inside the app's container. The other server's key is read from the shell, not typed on the command line, so it doesn't stay in its history:
+
+   ```bash
+   read -rs SOURCE_PLATFORM_MASTER_KEY && export SOURCE_PLATFORM_MASTER_KEY
+   docker compose exec -T -e SOURCE_PLATFORM_MASTER_KEY app npm run bundle -- inspect /data/backups/<slug>.dzbk
+   ```
+
+   It should say `SOURCE_PLATFORM_MASTER_KEY is the key it was made under`.
+7. **Restore:**
+
+   ```bash
+   read -rs BUNDLE_PASSPHRASE && export BUNDLE_PASSPHRASE
+   docker compose exec -T -e SOURCE_PLATFORM_MASTER_KEY -e BUNDLE_PASSPHRASE app npm run bundle -- restore /data/backups/<slug>.dzbk --workspace <slug> --from-another-server --rename-closed-clash --i-understand
+   ```
+
+   Add `-e SOURCE_AUTH_SECRET` (read the same way) if the restore asks for it. The log names each step; a failure takes away everything it added.
+8. **After:** unset the variables (`unset SOURCE_PLATFORM_MASTER_KEY BUNDLE_PASSPHRASE`); delete the `.dzbk` from this server; sign in to the workspace (everybody signs in again).
+9. **Outside Deskzo**, point at this server what pointed at the old one:
+   - its domains' DNS;
+   - payment gateways' and WhatsApp's webhooks;
+   - biometric terminals' server address;
+   - mail accounts' OAuth redirect addresses, where the old address was registered.
+
+   Links already sent (documents, portal, unsubscribe) carry the old address: keep the old address pointing at this server (add it under Settings › Domains), or they stop working.
 
 Building streams everything — `pg_dump` straight into the file, the box's files one at a time — so memory stays flat however large the workspace; the disk needs room for the bundle and the largest single file besides.
 

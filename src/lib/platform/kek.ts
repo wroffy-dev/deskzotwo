@@ -19,15 +19,20 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, ty
 const FORMAT = "k1";
 let cached: { raw: string; key: Buffer } | null = null;
 
+/** The key a PLATFORM_MASTER_KEY's text gives — this server's, or another server's (`platformKeyOf`). */
+function keyFromText(raw: string, name = "PLATFORM_MASTER_KEY"): Buffer {
+  const decoded = Buffer.from(raw, "base64");
+  const isBase64 = decoded.toString("base64").replace(/=+$/, "") === raw.replace(/=+$/, "");
+  const material = isBase64 ? decoded : Buffer.from(raw, "utf8");
+  if (material.length < 32) throw new Error(`${name} must be at least 32 bytes — base64 of 32 random bytes.`);
+  return Buffer.from(hkdfSync("sha256", material, "deskzo/platform", "kek/v1", 32));
+}
+
 function platformKey(): Buffer {
   const raw = process.env.PLATFORM_MASTER_KEY?.trim();
   if (!raw) throw new Error("PLATFORM_MASTER_KEY is not set, so workspace keys cannot be opened.");
   if (cached?.raw === raw) return cached.key;
-  const decoded = Buffer.from(raw, "base64");
-  const isBase64 = decoded.toString("base64").replace(/=+$/, "") === raw.replace(/=+$/, "");
-  const material = isBase64 ? decoded : Buffer.from(raw, "utf8");
-  if (material.length < 32) throw new Error("PLATFORM_MASTER_KEY must be at least 32 bytes — base64 of 32 random bytes.");
-  const key = Buffer.from(hkdfSync("sha256", material, "deskzo/platform", "kek/v1", 32));
+  const key = keyFromText(raw);
   cached = { raw, key };
   return key;
 }
@@ -46,10 +51,10 @@ function seal(owner: string, purpose: string, plainText: string): string {
   return [FORMAT, iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), data.toString("base64url")].join(".");
 }
 
-function open(owner: string, purpose: string, sealed: string): string {
+function open(owner: string, purpose: string, sealed: string, key: Buffer = platformKey()): string {
   const [format, iv, tag, data] = sealed.split(".");
   if (format !== FORMAT || !iv || !tag || data === undefined) throw new Error("Not a sealed value this platform wrote.");
-  const decipher = createDecipheriv("aes-256-gcm", platformKey(), Buffer.from(iv, "base64url"));
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64url"));
   decipher.setAAD(aad(owner, purpose));
   decipher.setAuthTag(Buffer.from(tag, "base64url"));
   return Buffer.concat([decipher.update(Buffer.from(data, "base64url")), decipher.final()]).toString("utf8");
@@ -76,9 +81,9 @@ export type SignPurpose = "backup-archive" | "cms-preview" | "link-intent" | "li
  * A backup archive the platform wrote carries one; a file crafted elsewhere, or written for another
  * workspace, does not verify (src/lib/backup/archive.ts).
  */
-export function platformHmac(tenantId: string, purpose: SignPurpose): Hmac {
-  const key = Buffer.from(hkdfSync("sha256", platformKey(), "deskzo/platform-sign", `${purpose}|${tenantId}`, 32));
-  return createHmac("sha256", key);
+export function platformHmac(tenantId: string, purpose: SignPurpose, key: Buffer = platformKey()): Hmac {
+  const derived = Buffer.from(hkdfSync("sha256", key, "deskzo/platform-sign", `${purpose}|${tenantId}`, 32));
+  return createHmac("sha256", derived);
 }
 
 /**
@@ -87,8 +92,8 @@ export function platformHmac(tenantId: string, purpose: SignPurpose): Hmac {
  * kept in its key bundle, so a restore that installs another server's keys doesn't strand the backups
  * already taken here, and nobody without PLATFORM_MASTER_KEY can read one off the disk.
  */
-export function platformKeyFor(tenantId: string, purpose: "backup-at-rest"): Buffer {
-  return Buffer.from(hkdfSync("sha256", platformKey(), "deskzo/platform-key", `${purpose}|${tenantId}`, 32));
+export function platformKeyFor(tenantId: string, purpose: "backup-at-rest", key: Buffer = platformKey()): Buffer {
+  return Buffer.from(hkdfSync("sha256", key, "deskzo/platform-key", `${purpose}|${tenantId}`, 32));
 }
 
 const FINGERPRINT_LABEL = "deskzo platform key fingerprint v1";
@@ -102,6 +107,31 @@ const FINGERPRINT_LABEL = "deskzo platform key fingerprint v1";
 export function platformKeyFingerprint(): string | null {
   if (!platformKeyConfigured()) return null;
   return "pk1:" + platformHmac("platform", "key-fingerprint").update(FINGERPRINT_LABEL).digest("hex").slice(0, 32);
+}
+
+// ─── Another server's key ────────────────────────────────────────────────────────────────────────
+
+/**
+ * Another server's PLATFORM_MASTER_KEY, for one job: restoring a workspace backup made there (src/lib/bundle/rekey.ts),
+ * whose keys and files are opened under it and sealed again under this server's. Held in memory for that job only,
+ * never stored, never logged; given on the server (`npm run bundle -- restore … --from-another-server`).
+ */
+export type OtherPlatformKey = { readonly key: Buffer; readonly fingerprint: string };
+
+/** Another server's key from its PLATFORM_MASTER_KEY text. Throws when it isn't one. */
+export function platformKeyOf(raw: string): OtherPlatformKey {
+  const key = keyFromText(raw.trim(), "The other server's PLATFORM_MASTER_KEY");
+  return { key, fingerprint: "pk1:" + platformHmac("platform", "key-fingerprint", key).update(FINGERPRINT_LABEL).digest("hex").slice(0, 32) };
+}
+
+/** A workspace's sealed value opened under another server's key. */
+export function openForTenantUnder(other: OtherPlatformKey, tenantId: string, purpose: SealPurpose, sealed: string): string {
+  return open(tenantId, purpose, sealed, other.key);
+}
+
+/** A partner's sealed value opened under another server's key. */
+export function openForPartnerUnder(other: OtherPlatformKey, partnerId: string, purpose: PartnerSealPurpose, sealed: string): string {
+  return open(partnerOwner(partnerId), purpose, sealed, other.key);
 }
 
 /** Whether signatures can be made and checked here at all. */

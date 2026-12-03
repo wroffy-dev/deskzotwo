@@ -36,6 +36,8 @@ import { appElsewhere } from "@/lib/platform/app-servers";
 import { closeControlDb, controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { refreshEntitlements } from "@/lib/platform/entitlements";
 import { platformKeyFingerprint, sealForTenant } from "@/lib/platform/kek";
+import { resealFromOtherServer, type OtherServerKeys } from "@/lib/backup/at-rest";
+import { madeUnder, rekeyControlRows, type FromAnotherServer } from "@/lib/bundle/rekey";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
 import { createWorkspaceDatabase, dropWorkspaceDatabase, withoutRoleLimits, type WorkspaceDatabase } from "@/lib/platform/provisioner";
 import { WORKSPACE_STORE_KEY, forgetStorageBoxSettings, storageBox, storageBoxFor } from "@/lib/storage/box";
@@ -246,15 +248,23 @@ async function writeEntry(name: string, content: Readable, target: string, expec
 }
 
 /** An entry into a store under `key`, through a temporary file in `work` (stores take files, never a stream). */
-async function putEntry(store: OffsiteStore, key: string, name: string, content: Readable, expected: ManifestEntry | undefined, work: string): Promise<void> {
+async function putEntry(store: OffsiteStore, key: string, name: string, content: Readable, expected: ManifestEntry | undefined, work: string, reseal: Reseal | null = null): Promise<void> {
   const temp = path.join(work, `put-${process.pid}-${createHash("sha1").update(name).digest("hex").slice(0, 16)}`);
+  const resealed = `${temp}.here`;
   try {
     await writeEntry(name, content, temp, expected);
-    await store.putFile(key, temp);
+    if (reseal) {
+      await resealFromOtherServer(reseal.tenantId, temp, resealed, reseal.keys);
+      await store.putFile(key, resealed);
+    } else await store.putFile(key, temp);
   } finally {
     await rm(temp, { force: true }).catch(() => {});
+    await rm(resealed, { force: true }).catch(() => {});
   }
 }
+
+/** A file from another server's backup, to be sealed again under this server's key as it is written. */
+type Reseal = { tenantId: string; keys: OtherServerKeys };
 
 type WorkspaceEntry =
   | { what: "db" }
@@ -284,7 +294,7 @@ function classify(name: string, tenantId: string): WorkspaceEntry | null {
 }
 
 /** A support attachment kept on disk, written where the support pages look: SUPPORT_DIR/<id>/<request>/<file>. */
-async function writeSupportFile(tenantId: string, rel: string, name: string, content: Readable, expected: ManifestEntry | undefined): Promise<string> {
+async function writeSupportFile(tenantId: string, rel: string, name: string, content: Readable, expected: ManifestEntry | undefined, reseal: Reseal | null = null): Promise<string> {
   const root = supportDir();
   const parts = rel.split("/");
   if (!validId(tenantId) || parts.length === 0 || parts[0] === "staging") throw new BundleFormatError(`${name} is not a support attachment this server keeps.`);
@@ -293,6 +303,17 @@ async function writeSupportFile(tenantId: string, rel: string, name: string, con
   if (!inside || inside.startsWith("..") || path.isAbsolute(inside)) throw new BundleFormatError(`${name} would land outside the support folder.`);
   const temp = `${target}.${process.pid}.restoring`;
   await writeEntry(name, content, temp, expected);
+  if (reseal) {
+    const resealed = `${temp}.here`;
+    try {
+      await resealFromOtherServer(reseal.tenantId, temp, resealed, reseal.keys);
+      await rename(resealed, target);
+    } finally {
+      await rm(temp, { force: true }).catch(() => {});
+      await rm(resealed, { force: true }).catch(() => {});
+    }
+    return target;
+  }
   await rename(temp, target);
   return target;
 }
@@ -310,24 +331,27 @@ async function writeWorkspaceFile(
   work: string,
   written: Written | null,
   disk: string[] | null,
+  other: OtherServerKeys | null = null,
 ): Promise<boolean> {
+  // A backup from another server: every file sealed there is sealed again under this server's key as it is written.
+  const reseal: Reseal | null = other ? { tenantId, keys: other } : null;
   if (entry.what === "box" || entry.what === "support-box") {
     // A workspace's files go where it keeps them now (a store of its own, or the box); support files to the box.
     const box = entry.what === "box" ? await storageBoxFor(tenantId) : await storageBox();
     if (!box) throw new RestoreRefused("The storage box is not set up on this server — set up the storage box first.");
-    await putEntry(box, entry.key, name, content, expected, work);
+    await putEntry(box, entry.key, name, content, expected, work, reseal);
     written?.push({ store: box, key: entry.key });
     return true;
   }
   if (entry.what === "recording") {
     const store = await rawRecordingStoreFor(tenantId);
     if (!store) throw new RestoreRefused("This server has nowhere to keep call recordings — set up the storage box first.");
-    await putEntry(store, entry.key, name, content, expected, work);
+    await putEntry(store, entry.key, name, content, expected, work, reseal);
     written?.push({ store, key: entry.key });
     return true;
   }
   if (entry.what === "support-disk") {
-    const file = await writeSupportFile(tenantId, entry.rel, name, content, expected);
+    const file = await writeSupportFile(tenantId, entry.rel, name, content, expected, reseal);
     disk?.push(file);
     return true;
   }
@@ -347,6 +371,10 @@ export type Checked = {
   control: ControlRowsFile | null;
   /** This server's workspace of that id (IN_PLACE). */
   here: Tenant | null;
+  /** A backup from another server, restored with its keys (src/lib/bundle/rekey.ts); null for one made here. */
+  from: FromAnotherServer | null;
+  /** A closed workspace here holding its address name, renamed before it is added (`renameClosedClash`). */
+  closedClash: { id: string; slug: string; renameTo: string } | null;
   /** For a full restore: whether this server holds workspaces already (it is not a fresh install). */
   existing: {
     id: string;
@@ -449,14 +477,14 @@ async function otherRestoreRunning(runId: string | null, tenantId: string | null
   return null;
 }
 
-export type Quick = Pick<Checked, "header" | "mode" | "tenantId" | "slug" | "here" | "existing">;
+export type Quick = Pick<Checked, "header" | "mode" | "tenantId" | "slug" | "here" | "existing" | "from">;
 
 /**
  * The checks that take a moment — the file, its header, the kind, the platform key, the schemas, the passphrase, no
  * other restore running — and the mode decided. What the console runs before it starts the worker, so a refusal is
  * said at once; the worker runs them again as the first part of `precheck`. Throws `RestoreRefused`.
  */
-export async function quickChecks(kind: RestoreKind, source: RestoreSource, passphrase: string, runId: string | null): Promise<Quick> {
+export async function quickChecks(kind: RestoreKind, source: RestoreSource, passphrase: string, runId: string | null, fromAnother: FromAnotherServer | null = null): Promise<Quick> {
   if (!controlConfigured()) throw new RestoreRefused("This server has no control plane (CONTROL_DATABASE_URL), so it can't take a restore. Set one up first.");
   const info = await stat(source.file).catch(() => null);
   if (!info?.isFile()) throw new RestoreRefused("The backup's file is no longer on this server — upload it again.");
@@ -480,7 +508,14 @@ export async function quickChecks(kind: RestoreKind, source: RestoreSource, pass
     throw new RestoreRefused(
       "This server has no PLATFORM_MASTER_KEY. Set the one the backup was made with (the same value as on the server it came from), restart, and restore again. Nothing has been changed.",
     );
-  if (header.keyFingerprint !== here) {
+  if (fromAnother && kind !== "workspace") throw new RestoreRefused("A backup from another server is restored one workspace at a time: give --workspace. Nothing has been changed.");
+  // A backup from another server, with that server's key given here: opened under it, sealed again under this one's.
+  const from = fromAnother && header.keyFingerprint !== here && madeUnder(header.keyFingerprint, fromAnother.keys.platform) ? fromAnother : null;
+  if (fromAnother && !from && header.keyFingerprint !== here)
+    throw new RestoreRefused(
+      "This backup wasn't made under the other server's key given (SOURCE_PLATFORM_MASTER_KEY) either: give the PLATFORM_MASTER_KEY of the server it was made on. Nothing has been changed.",
+    );
+  if (header.keyFingerprint !== here && !from) {
     throw new RestoreRefused(
       header.keyFingerprint
         ? "This backup was made with a different PLATFORM_MASTER_KEY. Set that key on this server — the same value as on the server it came from — and restore again. Nothing has been changed."
@@ -490,8 +525,10 @@ export async function quickChecks(kind: RestoreKind, source: RestoreSource, pass
 
   const summary = headerSummary(header);
   const compat = summary ? compatibilityOf(summary, await serverFacts()) : null;
-  if (!compat || compat.verdict === "blocked") {
-    const why = compat ? compat.lines.filter((l) => l.tone === "danger").map((l) => l.text) : ["Its header can't be read."];
+  // Its key is the other server's, given: that line of the report is answered; every other one still counts.
+  const blocking = compat ? compat.lines.filter((l) => l.tone === "danger" && !(from && l.key === "key")) : [];
+  if (!compat || blocking.length) {
+    const why = compat ? blocking.map((l) => l.text) : ["Its header can't be read."];
     throw new RestoreRefused(`This backup can't be restored on this server: ${why.join(" ")} Nothing has been changed.`);
   }
   if (!bundlePassphraseOpens(header, passphrase)) throw new RestoreRefused("That passphrase doesn't open this backup. Nothing has been changed.");
@@ -533,15 +570,22 @@ export async function quickChecks(kind: RestoreKind, source: RestoreSource, pass
   }
   const busy = await otherRestoreRunning(runId, tenantId);
   if (busy) throw new RestoreRefused(busy);
-  return { header, mode, tenantId, slug, here: hereTenant, existing };
+  return { header, mode, tenantId, slug, here: hereTenant, existing, from };
 }
 
 /**
  * Everything checked before anything is touched — and the mode decided. Throws `RestoreRefused` saying what is wrong
  * in words a person can act on; the caller records it. `runId`: the run asking (left out of "another is running").
  */
-export async function precheck(kind: RestoreKind, source: RestoreSource, passphrase: string, runId: string | null, say: (message: string) => Promise<void> = async () => {}): Promise<Checked> {
-  const { header, mode, tenantId, slug, here: hereTenant, existing } = await quickChecks(kind, source, passphrase, runId);
+export async function precheck(
+  kind: RestoreKind,
+  source: RestoreSource,
+  passphrase: string,
+  runId: string | null,
+  say: (message: string) => Promise<void> = async () => {},
+  fromAnother: FromAnotherServer | null = null,
+): Promise<Checked> {
+  const { header, mode, tenantId, slug, here: hereTenant, existing, from } = await quickChecks(kind, source, passphrase, runId, fromAnother);
   // The whole file, read once: its sha256, every frame and entry against the manifest, and control.json kept.
   await say("Reading the whole backup through once to check it before anything is changed…");
   let read: Awaited<ReturnType<typeof readThrough>>;
@@ -589,6 +633,7 @@ export async function precheck(kind: RestoreKind, source: RestoreSource, passphr
   }
 
   let control: ControlRowsFile | null = null;
+  let closedClash: Checked["closedClash"] = null;
   if (kind === "workspace") {
     const raw = read.kept.get(`workspaces/${tenantId}/control.json`);
     try {
@@ -596,15 +641,33 @@ export async function precheck(kind: RestoreKind, source: RestoreSource, passphr
     } catch (err) {
       throw new RestoreRefused(`The workspace's records in the backup can't be read on this server: ${err instanceof Error ? err.message : String(err)}`);
     }
+    if (from) {
+      if (!control) throw new RestoreRefused("This backup from another server carries no records for its workspace, so its keys can't be brought over. Nothing has been changed.");
+      try {
+        const rekeyed = rekeyControlRows(control, tenantId!, from.keys.platform);
+        control = rekeyed.file;
+        for (const note of rekeyed.notes) await say(note);
+      } catch (err) {
+        throw new RestoreRefused(`${err instanceof Error ? err.message : String(err)} Nothing has been changed.`);
+      }
+    }
     const tenantRow = control?.models?.Tenant?.[0] ?? null;
     if (mode === "AS_NEW") {
       if (!tenantRow)
         throw new RestoreRefused(`This backup was made where ${slug} had no record in a control plane, so it can only be restored over the same workspace — and it isn't on this server.`);
       const clash = await controlDb().tenant.findFirst({
         where: { slug: String(tenantRow.slug), NOT: { id: tenantId! } },
-        select: { slug: true, name: true },
+        select: { id: true, slug: true, name: true, status: true },
       });
-      if (clash) throw new RestoreRefused(`Its address name “${clash.slug}” is already used on this server by the workspace ${clash.name}. Nothing has been changed.`);
+      if (clash && clash.status === "DEPROVISIONED" && fromAnother?.renameClosedClash) {
+        closedClash = { id: clash.id, slug: clash.slug, renameTo: await freeClosedSlug(clash.slug) };
+        await say(`Its address name “${clash.slug}” is held here by a closed workspace (${clash.name}); that one will be renamed “${closedClash.renameTo}” first.`);
+      } else if (clash)
+        throw new RestoreRefused(
+          clash.status === "DEPROVISIONED"
+            ? `Its address name “${clash.slug}” is held on this server by the closed workspace ${clash.name}. Rename that one out of the way (--rename-closed-clash), then restore. Nothing has been changed.`
+            : `Its address name “${clash.slug}” is already used on this server by the workspace ${clash.name}. Nothing has been changed.`,
+        );
       const hosts = (control?.models?.TenantDomain ?? []).map((d) => String(d.host));
       if (hosts.length) {
         const taken = await controlDb().tenantDomain.findFirst({
@@ -647,7 +710,19 @@ export async function precheck(kind: RestoreKind, source: RestoreSource, passphr
     control,
     here: hereTenant,
     existing,
+    from,
+    closedClash,
   };
+}
+
+/** A free address name for a closed workspace moved out of the way: "<slug>-closed-<yyyymmdd>", then "-2", "-3"… */
+async function freeClosedSlug(slug: string): Promise<string> {
+  const day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  for (let n = 1; n < 100; n++) {
+    const candidate = `${slug}-closed-${day}${n > 1 ? `-${n}` : ""}`.slice(0, 63);
+    if (!(await controlDb().tenant.findUnique({ where: { slug: candidate }, select: { id: true } }))) return candidate;
+  }
+  throw new RestoreRefused(`No free name to move the closed workspace ${slug} to. Nothing has been changed.`);
 }
 
 // ─── The run's row ───────────────────────────────────────────────────────────────────────────────
@@ -834,7 +909,7 @@ async function restoreInPlace(runId: string, source: RestoreSource, passphrase: 
           return;
         }
         if (!state.changed) throw new BundleFormatError("The backup's files come before its database — it was not made by this app.");
-        if (await writeWorkspaceFile(entry, tenant.id, name, content, expected.get(name), work, null, null)) files += 1;
+        if (await writeWorkspaceFile(entry, tenant.id, name, content, expected.get(name), work, null, null, checked.from?.keys ?? null)) files += 1;
       });
       if (!state.changed) throw new RestoreRefused("The backup's database never came — nothing was changed.");
       forgetRememberedFiles();
@@ -1045,6 +1120,18 @@ async function restoreAsNew(runId: string, source: RestoreSource, passphrase: st
   const bundleTenant = checked.control!.models.Tenant![0]!;
   const finalStatus = String(bundleTenant.status ?? "ACTIVE");
   try {
+    if (checked.from) await log.say("checks", "A backup from another server: its workspace's keys and every file sealed there are sealed again under this server's key as they are restored.");
+    // A closed workspace here holding its address name, moved out of the way first (asked for: --rename-closed-clash).
+    if (checked.closedClash) {
+      const c = checked.closedClash;
+      const moved = await controlDb().tenant.updateMany({ where: { id: c.id, slug: c.slug, status: "DEPROVISIONED" }, data: { slug: c.renameTo } });
+      if (moved.count !== 1) throw new RestoreRefused(`The closed workspace ${c.slug} changed since the checks, so it wasn't renamed. Nothing has been changed.`);
+      await controlDb()
+        .platformAuditLog.create({ data: { actorKind: "SYSTEM", actor: "restore", action: "tenant.slug.closed-moved", tenantId: c.id, detail: { from: c.slug, to: c.renameTo, runId } } })
+        .catch(() => {});
+      forgetRegistry();
+      await log.say("checks", `The closed workspace that held “${c.slug}” is now “${c.renameTo}”.`);
+    }
     let files = 0;
     await readBundle(source.file, passphrase, async (name, content) => {
       const entry = name.startsWith(base) ? classify(name, tenantId) : null;
@@ -1102,7 +1189,7 @@ async function restoreAsNew(runId: string, source: RestoreSource, passphrase: st
         return;
       }
       if (!st.made) throw new BundleFormatError("The backup's files come before its database — it was not made by this app.");
-      if (await writeWorkspaceFile(entry, tenantId, name, content, expected.get(name), work, written, disk)) files += 1;
+      if (await writeWorkspaceFile(entry, tenantId, name, content, expected.get(name), work, written, disk, checked.from?.keys ?? null)) files += 1;
     });
     if (!st.made || !st.inserted) throw new RestoreRefused("The backup's database or records never came — nothing was kept.");
     await log.say("files", `${files} file${files === 1 ? "" : "s"} written into this server's storage.`);
@@ -1880,6 +1967,7 @@ async function runRestore(
   options: RestoreOptions,
   startedById: string | null,
   scriptLabel?: string,
+  fromAnother: FromAnotherServer | null = null,
 ): Promise<RestoreOutcome> {
   const label = scriptLabel ?? (await staffLabel(startedById));
   if (kind === "full") {
@@ -1904,7 +1992,7 @@ async function runRestore(
   await log.say("checks", `Restoring ${source.label}, started by ${label}. Checking it before anything is changed…`);
   let checked: Checked;
   try {
-    checked = await precheck("workspace", source, passphrase, runId, (m) => log.say("checks", m));
+    checked = await precheck("workspace", source, passphrase, runId, (m) => log.say("checks", m), fromAnother);
   } catch (err) {
     return refuseRun(runId, log, err instanceof RestoreRefused ? err.message : `The checks could not be finished: ${message(err)}. Nothing has been changed.`);
   }
@@ -1930,7 +2018,15 @@ async function runRestore(
  * for a server whose console can't be used. `workspace`: the slug the file must be a backup of; without it, the file
  * must be a full backup. Recorded as a RestoreRun like the console's.
  */
-export async function restoreFromFile(input: { file: string; workspace: string | null; passphrase: string; putBackControlRows?: boolean; by: string }): Promise<RestoreOutcome> {
+export async function restoreFromFile(input: {
+  file: string;
+  workspace: string | null;
+  passphrase: string;
+  putBackControlRows?: boolean;
+  by: string;
+  /** A workspace backup from another server, with its keys — kept in memory for this run, never on its record. */
+  fromAnother?: FromAnotherServer | null;
+}): Promise<RestoreOutcome> {
   if (!controlConfigured())
     return {
       status: "FAILED",
@@ -1976,7 +2072,7 @@ export async function restoreFromFile(input: { file: string; workspace: string |
     select: { id: true },
   });
   if (kind === "full") await openFullRestore(row.id, null, null);
-  return runRestore(row.id, kind, source, input.passphrase, { putBackControlRows: !!input.putBackControlRows }, null, input.by || `script:${os.userInfo().username}`);
+  return runRestore(row.id, kind, source, input.passphrase, { putBackControlRows: !!input.putBackControlRows }, null, input.by || `script:${os.userInfo().username}`, input.fromAnother ?? null);
 }
 
 /**

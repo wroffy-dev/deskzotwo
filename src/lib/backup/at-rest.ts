@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { copyFile, open, rename, rm, stat } from "node:fs/promises";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { platformKeyConfigured, platformKeyFor } from "@/lib/platform/kek";
+import { platformKeyConfigured, platformKeyFor, type OtherPlatformKey } from "@/lib/platform/kek";
 
 /**
  * Backups encrypted on the server's disk (owner, 22 Oct 2026). A full backup's file and every piece of a
@@ -39,8 +39,10 @@ function keyFor(tenantId: string, kind: KeyKind): Buffer {
   if (kind === 1) return platformKeyFor(tenantId, "backup-at-rest");
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error("This backup was encrypted under AUTH_SECRET, which isn't set here.");
-  return Buffer.from(hkdfSync("sha256", secret, "deskzo/backup-at-rest/env", tenantId, 32));
+  return authSecretKey(secret, tenantId);
 }
+
+const authSecretKey = (secret: string, tenantId: string) => Buffer.from(hkdfSync("sha256", secret, "deskzo/backup-at-rest/env", tenantId, 32));
 
 /** The kind of key a new backup is encrypted under here. */
 const currentKind = (): KeyKind => (platformKeyConfigured() ? 1 : 2);
@@ -172,4 +174,66 @@ export async function sealFileInPlace(tenantId: string, file: string, what: Seal
     await rm(temp, { force: true }).catch(() => {});
     throw err;
   }
+}
+
+// ─── Another server's files ──────────────────────────────────────────────────────────────────────
+
+/** Another server's keys, for files sealed there: its PLATFORM_MASTER_KEY, and its AUTH_SECRET for files from before it had one. */
+export type OtherServerKeys = { platform: OtherPlatformKey; authSecret: string | null };
+
+/** What a sealed file can have been sealed as — each is tried, since the associated data isn't in the file. */
+const WHATS: readonly SealedWhat[] = ["file", "chunk", "dump", "log"];
+
+/**
+ * A file sealed on another server, sealed again under this server's key, at `target` (src/lib/bundle/rekey.ts): opened
+ * under that server's key (its PLATFORM_MASTER_KEY, or its AUTH_SECRET for one sealed before it had one), checked by
+ * GCM, and sealed here as the same kind of thing for the same workspace. A file that was never sealed (a recording
+ * from before sealing) is copied as it is. Throws `SealedBackupError` when the other server's keys don't open it,
+ * leaving no `target`.
+ */
+export async function resealFromOtherServer(tenantId: string, source: string, target: string, other: OtherServerKeys): Promise<"copied" | "resealed"> {
+  if (!(await isSealedFile(source))) {
+    await copyFile(source, target);
+    return "copied";
+  }
+  const { size } = await stat(source);
+  if (size < HEADER + TAG) throw new SealedBackupError("A sealed file in the backup is cut short.");
+  const handle = await open(source, "r");
+  const head = Buffer.alloc(HEADER);
+  const tag = Buffer.alloc(TAG);
+  try {
+    await handle.read(head, 0, HEADER, 0);
+    await handle.read(tag, 0, TAG, size - TAG);
+  } finally {
+    await handle.close();
+  }
+  const kind = head[MAGIC.length] as KeyKind;
+  let key: Buffer;
+  if (kind === 1) key = platformKeyFor(tenantId, "backup-at-rest", other.platform.key);
+  else if (kind === 2) {
+    if (!other.authSecret) throw new SealedBackupError("A file in the backup was sealed under the other server's AUTH_SECRET: give that too (SOURCE_AUTH_SECRET).");
+    key = authSecretKey(other.authSecret, tenantId);
+  } else throw new SealedBackupError("A sealed file in the backup names a key this app doesn't know.");
+  const opened = `${target}.${process.pid}.opened`;
+  try {
+    for (const what of WHATS) {
+      const decipher = createDecipheriv("aes-256-gcm", key, head.subarray(MAGIC.length + 1, HEADER));
+      decipher.setAAD(aad(tenantId, what));
+      decipher.setAuthTag(tag);
+      try {
+        if (size - TAG > HEADER) await pipeline(createReadStream(source, { start: HEADER, end: size - TAG - 1 }), decipher, createWriteStream(opened, { mode: 0o600 }));
+        else await pipeline(async function* () {}, decipher, createWriteStream(opened, { mode: 0o600 }));
+      } catch (err) {
+        await rm(opened, { force: true }).catch(() => {});
+        if (err instanceof Error && /unable to authenticate|auth/i.test(err.message)) continue;
+        throw err;
+      }
+      await pipeline(createReadStream(opened), sealingStream(tenantId, what), createWriteStream(target, { mode: 0o600 }));
+      return "resealed";
+    }
+  } finally {
+    await rm(opened, { force: true }).catch(() => {});
+  }
+  await rm(target, { force: true }).catch(() => {});
+  throw new SealedBackupError("A sealed file in the backup doesn't open under the other server's keys — the key given is not the one its files were sealed under.");
 }
