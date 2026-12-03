@@ -31,7 +31,36 @@ export async function WorkbookResults({ rows, filters, canMessage = false }: { r
     ) ?? row.locations[0];
 
   return (
-    <Card className="relative overflow-x-auto p-0">
+    <>
+    {/* On a phone (owner, 29 Nov 2026): a card a company — name, where, owner, last call, then Call and Mail. */}
+    <div className="space-y-2 md:hidden">
+      {rows.map((row) => {
+        const site = matchingSite(row);
+        const lastCall = row.calls[0];
+        return (
+          <Card key={row.id} className="px-3.5 py-3">
+            <div className="flex items-start justify-between gap-2">
+              <CompanyLink href={companyPath(row.companySeq)} className="min-w-0 truncate text-sm font-medium text-text">
+                {row.name}
+              </CompanyLink>
+              <Badge tone={row.stage === "CUSTOMER" ? "green" : row.stage === "LEAD" ? "blue" : "default"}>{row.stage}</Badge>
+            </div>
+            <p className="mt-0.5 truncate text-xs text-muted">
+              {[site ? [site.city, site.state].filter(Boolean).join(", ") : "", row.owner?.name ?? "Unassigned", headcountLabel(row.employeeCount)].filter(Boolean).join(" · ")}
+            </p>
+            <p className="text-xs text-subtle">
+              Last call: {lastCall ? `${clock.date(lastCall.startedAt)}, ${lastCall.outcome.replaceAll("_", " ").toLowerCase()}` : "never"}
+            </p>
+            <div className="mt-2 flex items-center gap-1 border-t border-line pt-2">
+              <CallButton companyId={row.id} companyName={row.name} size="sm" variant="ghost" />
+              {canMessage && <QuickMessageButton ask={{ moment: "AFTER_CALL", companyId: row.id }} title={`Mail ${row.name}`} label="Mail" start="EMAIL" variant="ghost" size="sm" />}
+            </div>
+          </Card>
+        );
+      })}
+      {rows.length === 0 && <Card className="px-4 py-8 text-center text-sm text-subtle">Nothing matches these filters.</Card>}
+    </div>
+    <Card className="relative overflow-x-auto p-0 max-md:hidden">
       <table className="w-full text-sm">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>
@@ -116,5 +145,6 @@ export async function WorkbookResults({ rows, filters, canMessage = false }: { r
         </tbody>
       </table>
     </Card>
+    </>
   );
 }

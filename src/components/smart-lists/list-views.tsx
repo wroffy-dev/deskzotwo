@@ -5,13 +5,21 @@ import { CompanyLink } from "@/components/companies/company-link";
 import { ChevronLeft, ChevronRight, Eye, PanelRightOpen, Pin, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { BoardProperty } from "@/actions/smart-list-board";
-import { CellEditor, CellValue, OptionChip, TotalCell } from "@/components/smart-lists/cells";
+import { CellEditor, CellValue, FaceOf, OptionChip, TotalCell } from "@/components/smart-lists/cells";
 import type { ListTotals } from "@/lib/smart-lists/totals";
 import { LinkLabels } from "@/components/smart-lists/link-labels";
 import type { BoardRow } from "@/components/smart-lists/smart-list-board";
 import { CallButton } from "@/components/calls/call-button";
 import { QuickMessageButton } from "@/components/messages/quick-message";
 import { ScrollX } from "@/components/ui/scroll-x";
+import { crmColumn } from "@/lib/smart-lists/columns";
+
+/** One column of a company list's table, in the order its setup gives (owner, 30 Nov 2026 — src/lib/smart-lists/columns.ts). */
+type TableCol =
+  | { key: string; kind: "where" }
+  | { key: string; kind: "owner" }
+  | { key: string; kind: "prop"; p: BoardProperty }
+  | { key: string; kind: "crm"; label: string; wide: boolean };
 
 /**
  * A Smart List's three ways of looking (owner, 20 Nov 2026 — src/lib/smart-lists): a table with its columns edited in
@@ -86,7 +94,16 @@ export function TableView({
   totals = null,
   groupBy = null,
   readOnly = false,
+  columns = null,
+  crm = {},
 }: Common & {
+  /**
+   * The columns it shows, in order (owner, 30 Nov 2026 — src/lib/smart-lists/columns.ts): "where", "owner", the list's
+   * own columns by id, and "crm:…" fields read from the CRM. Null: Where, Owner and every column of the list.
+   */
+  columns?: string[] | null;
+  /** companyId → CRM column → its text, as this person may see it. */
+  crm?: Record<string, Record<string, string>>;
   /** View-only for this person (Smart Lists phase 4): nothing changes from here. */
   readOnly?: boolean;
   /** The column the rows are grouped by (Smart Lists phase 3). */
@@ -108,10 +125,108 @@ export function TableView({
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
   const [editing, setEditing] = useState<{ row: string; prop: string } | null>(null);
   const heads = groupHeads(rows, values, groupBy, names);
+  // The columns in order: Where and Owner, the list's own, and the CRM's (owner, 30 Nov 2026).
+  const cols = useMemo(() => {
+    const byId = new Map(properties.map((p) => [p.id, p]));
+    return (columns ?? ["where", "owner", ...properties.map((p) => p.id)]).flatMap((key): TableCol[] => {
+      if (key === "where") return [{ key, kind: "where" }];
+      if (key === "owner") return [{ key, kind: "owner" }];
+      const p = byId.get(key);
+      if (p) return [{ key, kind: "prop", p }];
+      const c = crmColumn(key);
+      return c ? [{ key, kind: "crm", label: c.label, wide: !!c.wide }] : [];
+    });
+  }, [columns, properties]);
+  const showWhere = cols.some((c) => c.kind === "where");
+  const showOwner = cols.some((c) => c.kind === "owner");
+
+  // On a phone (owner, 29 Nov 2026: the grid showed the company and one column), a card a company: its name, where it
+  // is and its owner's face, the first three columns that hold something, then Call, Mail and its page.
+  const phoneCards = (
+    <div className="space-y-2 md:hidden">
+      {rows.map((row) => {
+        const shown = cols
+          .filter((c) => {
+            if (c.kind === "crm") return !!crm[row.id]?.[c.key];
+            if (c.kind !== "prop") return false;
+            const v = values[row.id]?.[c.key];
+            return v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0);
+          })
+          .slice(0, 3);
+        return (
+          <div key={row.id} className="rounded-card border border-line bg-surface px-3.5 py-3">
+            {heads.get(row.id) && (
+              <p className="-mt-1 mb-2 text-xs font-semibold text-muted">
+                {heads.get(row.id)!.label} <span className="font-normal text-subtle">{heads.get(row.id)!.count}</span>
+              </p>
+            )}
+            <div className="flex items-start gap-2">
+              {onSelect && selected && <input type="checkbox" className="mt-1" aria-label={`Tick ${row.name}`} checked={selected.has(row.id)} onChange={(e) => onSelect([row.id], e.target.checked)} />}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <CompanyLink href={row.href} className="truncate text-sm font-medium text-text">
+                    {row.name}
+                  </CompanyLink>
+                  {pinned.has(row.id) && <Pin className="h-3 w-3 shrink-0 text-subtle" aria-label="Added by hand" />}
+                </div>
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                  {showWhere && row.place && <span className="truncate">{row.place}</span>}
+                  {showWhere && showOwner && row.place && <span className="text-subtle">·</span>}
+                  {showOwner &&
+                    (row.ownerName ? (
+                      <span className="inline-flex min-w-0 items-center gap-1">
+                        <FaceOf name={row.ownerName} />
+                        <span className="truncate">{row.ownerName}</span>
+                      </span>
+                    ) : (
+                      <span className="text-subtle">Unassigned</span>
+                    ))}
+                </div>
+              </div>
+            </div>
+            {shown.length > 0 && (
+              <div className="mt-1.5 space-y-0.5">
+                {shown.map((c) => (
+                  <div key={c.key} className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                    <span className="shrink-0 text-subtle">{c.kind === "prop" ? c.p.name : c.kind === "crm" ? c.label : ""}:</span>
+                    <span className="min-w-0 truncate">
+                      {c.kind === "prop" ? <CellValue property={c.p} value={values[row.id]?.[c.key] ?? null} people={names} /> : crm[row.id]?.[c.key]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-2 flex items-center gap-1 border-t border-line pt-2">
+              <CallButton companyId={row.id} companyName={row.name} size="sm" variant="ghost" />
+              {canMessage && <QuickMessageButton ask={{ moment: "AFTER_CALL", companyId: row.id }} title={`Mail ${row.name}`} label="Mail" start="EMAIL" variant="ghost" size="sm" />}
+              <button type="button" onClick={() => onOpen(row)} className="ml-auto inline-flex items-center gap-1 rounded-base px-2 py-1 text-xs text-muted hover:text-text">
+                <PanelRightOpen className="h-3.5 w-3.5" />
+                {readOnly ? "Open" : "Open · edit"}
+              </button>
+              {canAddRows && pinned.has(row.id) && (
+                <button type="button" onClick={() => onUnpin(row)} aria-label={`Take ${row.name} off this list`} className="rounded-base p-1.5 text-subtle hover:text-danger">
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {rows.length === 0 && <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-sm text-subtle">Nothing in this list yet. Loosen a filter, or add a company by hand.</p>}
+      {totals && rows.length > 0 && (
+        <p className="px-1 text-xs text-subtle">
+          {totals.count.toLocaleString("en-IN")} compan{totals.count === 1 ? "y" : "ies"}
+        </p>
+      )}
+    </div>
+  );
+
   return (
-    // `relative`: the header's screen-reader label is absolutely placed — anchored here, it stays inside the scroll box
-    // instead of widening the whole page.
-    <ScrollX className="relative rounded-card border border-line bg-surface">
+    <>
+    {phoneCards}
+    {/* `relative`: the header's screen-reader label is absolutely placed — anchored here, it stays inside the scroll box
+        instead of widening the whole page. */}
+    <ScrollX className="relative rounded-card border border-line bg-surface max-md:hidden">
       {/* Columns as wide as they need, not stretched: a wide Company column, kept in view, would hide the rest on a phone. */}
       <table className="w-max min-w-full border-collapse text-sm">
         <thead>
@@ -129,24 +244,32 @@ export function TableView({
                 Company
               </span>
             </th>
-            <th scope="col" className="min-w-32 border-l border-line px-3 py-2 font-medium">
-              Where
-            </th>
-            <th scope="col" className="min-w-28 border-l border-line px-3 py-2 font-medium">
-              Owner
-            </th>
-            {properties.map((p) => (
-              <th key={p.id} scope="col" className="min-w-40 border-l border-line px-1 py-1 font-medium">
-                {canEdit ? (
-                  <button type="button" className="flex w-full items-center gap-1.5 truncate rounded-base px-2 py-1 text-left hover:bg-surface-sunken" onClick={() => onEditColumn(p)} title="Change this column">
-                    <span className="truncate">{p.name}</span>
-                    {p.guestVisible && <Eye className="h-3 w-3 shrink-0 text-info" aria-label={p.guestEditable ? "Guests see and edit it" : "Guests see it"} />}
-                  </button>
-                ) : (
-                  <span className="block truncate px-2 py-1">{p.name}</span>
-                )}
-              </th>
-            ))}
+            {cols.map((c) =>
+              c.kind === "where" ? (
+                <th key={c.key} scope="col" className="min-w-32 border-l border-line px-3 py-2 font-medium">
+                  Where
+                </th>
+              ) : c.kind === "owner" ? (
+                <th key={c.key} scope="col" className="min-w-28 border-l border-line px-3 py-2 font-medium">
+                  Owner
+                </th>
+              ) : c.kind === "crm" ? (
+                <th key={c.key} scope="col" className={cn("border-l border-line px-3 py-2 font-medium", c.wide ? "min-w-48" : "min-w-32")} title="From the CRM — change it on the company">
+                  {c.label}
+                </th>
+              ) : (
+                <th key={c.key} scope="col" className="min-w-40 border-l border-line px-1 py-1 font-medium">
+                  {canEdit ? (
+                    <button type="button" className="flex w-full items-center gap-1.5 truncate rounded-base px-2 py-1 text-left hover:bg-surface-sunken" onClick={() => onEditColumn(c.p)} title="Change this column">
+                      <span className="truncate">{c.p.name}</span>
+                      {c.p.guestVisible && <Eye className="h-3 w-3 shrink-0 text-info" aria-label={c.p.guestEditable ? "Guests see and edit it" : "Guests see it"} />}
+                    </button>
+                  ) : (
+                    <span className="block truncate px-2 py-1">{c.p.name}</span>
+                  )}
+                </th>
+              ),
+            )}
             {canEdit && (
               <th scope="col" className="w-10 border-l border-line px-1 py-1">
                 <button type="button" onClick={onAddColumn} aria-label="Add a column" title="Add a column" className="rounded-base p-1.5 text-subtle hover:bg-surface-sunken hover:text-text">
@@ -182,9 +305,11 @@ export function TableView({
                   {pinned.has(row.id) && <Pin className="h-3 w-3 shrink-0 text-subtle" aria-label="Added by hand" />}
                 </div>
               </th>
-              <td className="border-l border-line px-3 py-1.5 text-muted">{row.place || "—"}</td>
-              <td className="border-l border-line px-3 py-1.5 text-muted">{row.ownerName ?? "Unassigned"}</td>
-              {properties.map((p) => {
+              {cols.map((c) => {
+                if (c.kind === "where") return <td key={c.key} className="border-l border-line px-3 py-1.5 text-muted">{row.place || "—"}</td>;
+                if (c.kind === "owner") return <td key={c.key} className="border-l border-line px-3 py-1.5 text-muted">{row.ownerName ?? "Unassigned"}</td>;
+                if (c.kind === "crm") return <td key={c.key} className={cn("border-l border-line px-3 py-1.5 text-muted", c.wide ? "max-w-72 truncate" : "whitespace-nowrap")}>{crm[row.id]?.[c.key] ?? <span className="text-subtle">—</span>}</td>;
+                const p = c.p;
                 const value = values[row.id]?.[p.id] ?? null;
                 const isEditing = editing?.row === row.id && editing.prop === p.id;
                 return (
@@ -237,7 +362,7 @@ export function TableView({
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={properties.length + 5} className="px-4 py-12 text-center text-subtle">
+              <td colSpan={cols.length + 3} className="px-4 py-12 text-center text-subtle">
                 Nothing in this list yet. Loosen a filter, or add a company by hand.
               </td>
             </tr>
@@ -249,13 +374,15 @@ export function TableView({
               <th scope="row" className="sticky left-0 z-[1] bg-surface px-3 py-1.5 text-left text-xs font-medium text-muted">
                 {totals.count.toLocaleString("en-IN")} compan{totals.count === 1 ? "y" : "ies"}
               </th>
-              <td className="border-l border-line" />
-              <td className="border-l border-line" />
-              {properties.map((p) => (
-                <td key={p.id} className="border-l border-line py-1.5">
-                  <TotalCell property={p} total={totals.columns[p.id]} />
-                </td>
-              ))}
+              {cols.map((c) =>
+                c.kind === "prop" ? (
+                  <td key={c.key} className="border-l border-line py-1.5">
+                    <TotalCell property={c.p} total={totals.columns[c.key]} />
+                  </td>
+                ) : (
+                  <td key={c.key} className="border-l border-line" />
+                ),
+              )}
               {canEdit && <td className="border-l border-line" />}
               <td className="border-l border-line" />
             </tr>
@@ -263,6 +390,7 @@ export function TableView({
         )}
       </table>
     </ScrollX>
+    </>
   );
 }
 

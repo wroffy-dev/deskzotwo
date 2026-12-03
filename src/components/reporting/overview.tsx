@@ -41,7 +41,28 @@ export function ReportingOverview({ home: initial, today }: { home: ReportingHom
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {/* On a phone (owner, 29 Nov 2026): "Reports" with Create beside it, then one sliding row. */}
+      <div className="md:hidden">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-lg font-semibold text-text">Reports</h1>
+          <Link href="/reports/new" className="inline-flex h-8 items-center rounded-base bg-brand px-3 text-sm font-medium text-brand-contrast">
+            + Create
+          </Link>
+        </div>
+        <div className="-mx-4 mt-2 flex items-center gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0">
+          <DateRangeMenu value={home.range} today={today} onChange={changeRange} disabled={loadingKpis} />
+          <Link href="/reports/templates" className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium text-text">
+            Templates
+          </Link>
+          <Link href="/reports/library" className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium text-text">
+            Library
+          </Link>
+          <Link href="/reports/library?tab=favourites" className="inline-flex h-8 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium text-text">
+            Favourites
+          </Link>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end justify-between gap-3 max-md:hidden">
         <div>
           <p className="text-[12.5px] text-muted">Insights</p>
           <h1 className="text-[22px] font-semibold text-text">Reporting &amp; Analytics</h1>
@@ -70,11 +91,11 @@ export function ReportingOverview({ home: initial, today }: { home: ReportingHom
           None of the sources Reporting reads are open to your role yet, so there are no headline figures to show.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 max-md:grid-cols-2 max-md:gap-2">
           {home.kpis.map((k) => (
-            <div key={k.key} className="flex flex-col rounded-xl border border-line bg-surface p-4 shadow-sm">
+            <div key={k.key} className="flex flex-col rounded-xl border border-line bg-surface p-4 shadow-sm max-md:p-3">
               <ReportChartBody chart={{ ...blankChart(`k-${k.key}`, "score", null, null), title: k.label }} run={loadingKpis ? "loading" : k.run} />
-              <p className="mt-3 border-t border-line pt-2.5 text-[12px] text-subtle">{k.footer}</p>
+              <p className="mt-3 border-t border-line pt-2.5 text-[12px] text-subtle max-md:hidden">{k.footer}</p>
             </div>
           ))}
         </div>
@@ -257,7 +278,7 @@ function RecentReports({ initial, total }: { initial: ReportRow[]; total: number
             value={search}
             onChange={(e) => (setSearch(e.target.value), setTouched(true))}
             placeholder="Search reports…"
-            className="h-9 w-52 rounded-lg border border-line bg-surface pl-8 pr-2.5 text-[13px] text-text outline-none focus:border-brand"
+            className="h-9 w-52 rounded-lg border border-line bg-surface pl-8 pr-2.5 text-[13px] text-text outline-none focus:border-brand max-md:w-40"
           />
         </label>
         <div className="flex gap-0.5 rounded-lg bg-surface-sunken p-[3px]">
@@ -268,7 +289,26 @@ function RecentReports({ initial, total }: { initial: ReportRow[]; total: number
           ))}
         </div>
       </div>
-      <div className="overflow-x-auto">
+      {/* On a phone (owner, 29 Nov 2026), a card a report instead of the table that slid sideways. */}
+      <ul className={cn("divide-y divide-line md:hidden", state === "loading" && "opacity-50")}>
+        {typeof state === "object" ? (
+          <li className="px-4 py-6 text-center text-[13px] text-danger">{state.error}</li>
+        ) : rows.length === 0 ? (
+          <li className="px-4 py-6 text-center text-[13px] text-muted">{search ? "No reports match." : tab === "shared" ? "Nothing has been shared with you yet." : "No reports here yet."}</li>
+        ) : (
+          rows.map((r) => (
+            <li key={r.id}>
+              <Link href={`/reports/${r.id}`} className="block px-4 py-3">
+                <span className="block text-sm font-medium text-text">{r.name}</span>
+                <span className="mt-0.5 block truncate text-xs text-muted">
+                  {r.sourceLabel} · {r.owner.name} · <When iso={r.updatedAt} />
+                </span>
+              </Link>
+            </li>
+          ))
+        )}
+      </ul>
+      <div className="overflow-x-auto max-md:hidden">
         <table className="w-full min-w-[620px] text-[13px]">
           <thead>
             <tr className="border-b border-line text-left text-[11.5px] uppercase tracking-[0.05em] text-subtle">

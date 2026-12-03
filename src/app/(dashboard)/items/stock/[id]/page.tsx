@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { isModuleEnabled } from "@/actions/module";
 import { getStockDocument, inventoryCapabilities } from "@/actions/inventory";
@@ -109,9 +110,9 @@ export default async function StockVoucherPage({ params }: { params: Promise<{ i
                 {doc.lines.map((l) => (
                   <tr key={l.id} className="border-b border-line align-top last:border-0">
                     <td className="px-5 py-2">
-                      <Link href={`/items/${l.item.id}`} className="text-text hover:underline">
+                      <RecordLink href={`/items/${l.item.id}`} className="text-text hover:underline">
                         {l.item.name}
-                      </Link>
+                      </RecordLink>
                       <div className="text-xs text-subtle">
                         {l.item.sku && <span className="mr-2 font-mono">{l.item.sku}</span>}
                         {(l.batch?.batchNo ?? l.batchNo) && <span className="mr-2">Batch {l.batch?.batchNo ?? l.batchNo}</span>}

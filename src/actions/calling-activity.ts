@@ -18,6 +18,8 @@ import { companyMasker, maskCompanyWith } from "@/lib/companies/masking";
 import { maskContactRows } from "@/lib/contacts/masking";
 import type { ActionResult } from "@/actions/company";
 import { clip, TEXT_MAX } from "@/lib/text/bounded";
+import { isFixedList, setKeepCalling } from "@/lib/smart-lists/follow";
+import { listMembersWhere } from "@/lib/smart-lists/membership";
 
 /**
  * Turns a saved segment into a calling campaign.
@@ -33,6 +35,8 @@ export async function startCallingActivity(input: {
   method: CallerAllocationMethod;
   dueAt?: string;
   note?: string;
+  /** Companies that match later join the callers' queues too (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts). */
+  keepAdding?: boolean;
 }): Promise<ActionResult<{ records: number; callers: number }>> {
   // The note is capped where it is read (owner, 15 Nov 2026 — input bounds): it goes on every caller's task too.
   input = { ...input, note: clip(input.note, TEXT_MAX.paragraph) };
@@ -62,8 +66,14 @@ export async function startCallingActivity(input: {
   // Only accounts whoever starts it may see (security review, 23 Oct 2026), as runWorkbook lists them
   // (src/actions/workspace.ts): the filters alone made a call sheet of every company in the business, contacts and all.
   // `AND`, not a spread — both may write ownerUserId.
+  // A fixed list (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts) is called through the companies it holds, not its
+  // filters — and, holding no more later, can't keep adding.
+  const fixed = await isFixedList(workbook.id);
+  if (fixed && input.keepAdding) return { ok: false, error: "This list is fixed, so no new companies come to it. Untick Keep adding new matches, or make the list live first." };
   const companies = await db.company.findMany({
-    where: { AND: [await companyScope(user.id), buildWhere((workbook.filters ?? {}) as WorkbookFilters, await workspaceClock())] },
+    where: fixed
+      ? await listMembersWhere(user.id, workbook.id, (workbook.filters ?? {}) as WorkbookFilters)
+      : { AND: [await companyScope(user.id), buildWhere((workbook.filters ?? {}) as WorkbookFilters, await workspaceClock())] },
     orderBy: { name: "asc" },
     select: { id: true, ownerUserId: true },
   });
@@ -139,6 +149,7 @@ export async function startCallingActivity(input: {
     entityId: workbook.id,
     entityLabel: `Started calling activity: ${companies.length} records across ${callerIds.length} caller(s)`,
   });
+  if (input.keepAdding === true) await setKeepCalling(workbook.id, true);
   revalidatePath(`/smart-lists/${workbook.id}`);
   revalidatePath("/smart-lists");
   return { ok: true, data: { records: companies.length, callers: callerIds.length } };

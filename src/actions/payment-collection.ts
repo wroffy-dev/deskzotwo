@@ -7,7 +7,8 @@ import { z } from "zod";
 import { Prisma, type MsmeCategory, type PaymentGatewayMode, type PaymentGatewayProvider } from "@prisma/client";
 import { db } from "@/lib/db";
 import { moduleAvailableForTenant, requireModuleAccess, requireModuleUser } from "@/lib/modules-access";
-import { refuseWhileViewingAs } from "@/lib/session";
+import { refuseWhileViewingAs, requireUser } from "@/lib/session";
+import { linkRightsOf } from "@/lib/collect/link-rights";
 import { can } from "@/lib/authz/resolve";
 import { documentAccess, mayAccess } from "@/lib/authz/access";
 import { recordAudit } from "@/lib/audit";
@@ -16,10 +17,10 @@ import { tenantOrigin } from "@/lib/tenancy/resolve";
 import { mergeTemplate, MERGE_FIELDS } from "@/lib/documents/email-template";
 import { GatewayError } from "@/lib/billing/gateway";
 import { GATEWAY_NAMES, gatewayApi } from "@/lib/collect/gateway-api";
-import { heldLinkFor, openLinkFor, payLinkFor, retireLink, type PayLink } from "@/lib/collect/links";
+import { heldLinkFor, openLinkFor, owedOnDocument, payLinkFor, retireLink, type PayLink } from "@/lib/collect/links";
+import { CHARGE_TAX_RATE, gatewayChargePercent, MAX_CHARGE_PERCENT, saveGatewayChargePercent } from "@/lib/collect/charges";
 import { gatewayFor, internationalGatewayIds } from "@/lib/collect/gateways";
 import { notMigratedYet } from "@/lib/not-migrated";
-import { invoiceBalance } from "@/lib/collect/balance";
 import { mayLogFollowUps } from "@/lib/collections/load";
 import { fillReminderFields, WHATSAPP_VALUES } from "@/lib/collect/reminders";
 import { collectionInsights, type CollectionInsights } from "@/lib/collect/insights";
@@ -86,6 +87,8 @@ export type PaymentCollectionView = {
   defaultSteps: ReminderStep[];
   whatsappValues: readonly string[];
   recent: ReminderLogRow[];
+  /** The gateway charge passed on to customers on pay-now links, % (owner, 30 Nov 2026); 0 for none. */
+  gatewayChargePercent: number;
 };
 
 async function seesEveryInvoice(userId: string): Promise<boolean> {
@@ -138,6 +141,7 @@ export async function paymentCollectionView(): Promise<ActionResult<PaymentColle
       fields: [...MERGE_FIELDS.map((f) => ({ key: f.key, label: f.label, example: f.example })), ...REMINDER_FIELDS.map((f) => ({ key: f.key, label: f.label, example: f.example }))],
       defaultSteps: DEFAULT_STEPS,
       whatsappValues: WHATSAPP_VALUES,
+      gatewayChargePercent: await gatewayChargePercent(),
       recent: recent.map((r) => ({
         at: r.sentAt ?? r.createdAt,
         customer: companyName.get(r.companyId) ?? "A customer since removed",
@@ -422,15 +426,46 @@ export async function saveMsmeDetails(input: unknown): Promise<ActionResult<null
   return { ok: true, data: null };
 }
 
+const chargeSchema = z.object({ percent: z.number().min(0).max(MAX_CHARGE_PERCENT) });
+
+/**
+ * The gateway charge passed on to customers on pay-now links (owner, 30 Nov 2026 — src/lib/collect/charges.ts): a %
+ * of what is paid, GST at 18% on top, raised as a debit note. 0 switches it off. Links already made keep theirs.
+ */
+export async function saveGatewayCharge(input: unknown): Promise<ActionResult<null>> {
+  const { user, error } = await settingsUser();
+  if (error) return { ok: false, error };
+  const parsed = chargeSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: `Give the charge as a % from 0 to ${MAX_CHARGE_PERCENT}, like 2 or 2.5.` };
+  const saved = await saveGatewayChargePercent(parsed.data.percent, user.id);
+  if (!saved.ok) return saved;
+  await recordAudit({
+    userId: user.id,
+    action: "UPDATE",
+    entityType: "CollectionSettings",
+    entityId: "default",
+    entityLabel: parsed.data.percent > 0
+      ? `Pay-now links add ${parsed.data.percent}% gateway charges and ${CHARGE_TAX_RATE}% GST on them`
+      : "Pay-now links add no gateway charges",
+  });
+  revalidatePath("/settings/payment-collection");
+  return { ok: true, data: null };
+}
+
 // ─── Everyday: a pay-now link, a customer's reminders paused ────────────────────────────────────
 
-/** The pay-now link for an invoice — the open one, or a new one — for whoever may send it documents. */
+/**
+ * The pay-now link for an invoice or a proforma — the open one, or a new one. Made only by somebody with
+ * payments.makeLink (accounts); seen by somebody with payments.seeLink too (sales — owner, 2 Dec 2026,
+ * src/lib/collect/link-rights.ts). Seeing needs no Receivables module: a salesperson opens the invoice, not Receivables.
+ */
 export async function invoicePayLink(invoiceId: string, make = true): Promise<ActionResult<PayLink | null>> {
-  const user = await requireModuleUser("receivables");
+  const user = make ? await requireModuleUser("receivables") : await requireUser();
   const id = String(invoiceId ?? "");
   if (!id || !(await mayAccess(user.id, "documents", "view", id))) return { ok: false, error: "That invoice no longer exists." };
-  if (!make) return { ok: true, data: await openLinkFor(id) };
-  if (!(await can(user.id, "documents.send"))) return { ok: false, error: "You can't send documents to customers, so can't make a pay-now link." };
+  const rights = await linkRightsOf(user.id);
+  if (!make) return rights.see ? { ok: true, data: await openLinkFor(id) } : { ok: false, error: "You can't see pay-now links." };
+  if (!rights.make) return { ok: false, error: "Pay-now links are made by accounts. Ask them to make one." };
   const viewingAs = await refuseWhileViewingAs();
   if (viewingAs) return { ok: false, error: viewingAs };
   const result = await payLinkFor(id, user.id);
@@ -445,13 +480,19 @@ export async function invoicePayLink(invoiceId: string, make = true): Promise<Ac
  */
 export async function invoicePayLinkState(
   invoiceId: string,
-): Promise<ActionResult<{ balance: number; currency: string; link: PayLink | null; gateway: string | null; unavailable: string | null; held: string | null; mayMake: boolean }>> {
-  const user = await requireModuleUser("receivables");
+): Promise<ActionResult<{ balance: number; currency: string; link: PayLink | null; gateway: string | null; unavailable: string | null; held: string | null; mayMake: boolean; chargePercent: number; proforma: boolean }>> {
+  // Sales see the link without the Receivables module (owner, 2 Dec 2026); only somebody who may see links gets this.
+  const user = await requireUser();
+  if (!(await moduleAvailableForTenant("receivables"))) return { ok: false, error: "Receivables isn't part of this workspace." };
   const id = String(invoiceId ?? "");
   if (!id || !(await mayAccess(user.id, "documents", "view", id))) return { ok: false, error: "That invoice no longer exists." };
-  const due = await invoiceBalance(id);
-  if (!due) return { ok: false, error: "Not an issued invoice." };
-  const [link, choice, held, mayMake] = await Promise.all([openLinkFor(id), gatewayFor(due.currency), heldLinkFor(id), can(user.id, "documents.send")]);
+  const rights = await linkRightsOf(user.id);
+  if (!rights.see) return { ok: false, error: "You can't see pay-now links." };
+  // An issued invoice's balance, or what is still to receive on a live proforma (owner, 30 Nov 2026).
+  const owing = await owedOnDocument(id);
+  if ("error" in owing) return { ok: false, error: owing.error };
+  const due = { balance: owing.owed, currency: owing.currency };
+  const [link, choice, held, mayMake, percent] = await Promise.all([openLinkFor(id), gatewayFor(due.currency), heldLinkFor(id), rights.make, gatewayChargePercent()]);
   return {
     ok: true,
     data: {
@@ -462,6 +503,9 @@ export async function invoicePayLinkState(
       unavailable: !choice.ok && choice.reason === "international" ? choice.error : null,
       held: held?.reason ?? null,
       mayMake,
+      // Rupee links only (src/lib/collect/charges.ts).
+      chargePercent: due.currency === "INR" ? percent : 0,
+      proforma: owing.proforma,
     },
   };
 }

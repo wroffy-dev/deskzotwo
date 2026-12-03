@@ -19,6 +19,9 @@
  * chosen page; photos and documents both ways, where the channel takes files; "How did we do?" once it's
  * closed; and nothing more for a visitor the team blocked.
  *
+ * Where the channel offers one of the team's WhatsApp numbers (src/lib/inbox/whatsapp-button.ts), "WhatsApp" in the
+ * header opens wa.me with the channel's message ready to send — the config gives only the number's digits.
+ *
  * Kept free of backticks and dollar-brace, so it can sit in this String.raw as it is.
  */
 export const WIDGET_SCRIPT = String.raw`(function () {
@@ -127,8 +130,19 @@ export const WIDGET_SCRIPT = String.raw`(function () {
   titles.appendChild(title);
   titles.appendChild(sub);
   var close = button("close", "×", "Close chat");
+  // "Chat on WhatsApp", where the channel offers one of the team's numbers: wa.me with the message ready to send.
+  var waLink = el("a", "wa");
+  waLink.hidden = true;
+  waLink.target = "_blank";
+  waLink.rel = "noopener noreferrer";
+  waLink.setAttribute("aria-label", "Chat on WhatsApp");
+  waLink.title = "Chat on WhatsApp";
+  waLink.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg><span>WhatsApp</span>';
+  var headEnd = el("div", "hend");
+  headEnd.appendChild(waLink);
+  headEnd.appendChild(close);
   head.appendChild(titles);
-  head.appendChild(close);
+  head.appendChild(headEnd);
   var awayLine = el("div", "awayline");
   awayLine.hidden = true;
   var list = el("div", "list");
@@ -219,7 +233,7 @@ export const WIDGET_SCRIPT = String.raw`(function () {
     return [
       ":host{all:initial}",
       ".bubble{position:fixed;bottom:20px;" + side + "z-index:2147483646;width:56px;height:56px;border-radius:50%;border:0;background:" + colour + ";color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;justify-content:center}",
-      ".bubble:focus-visible,.close:focus-visible,.send:focus-visible,.attach:focus-visible,.rbtn:focus-visible,.rsend:focus-visible,.ttext:focus-visible,.tclose:focus-visible{outline:3px solid #111;outline-offset:2px}",
+      ".bubble:focus-visible,.close:focus-visible,.send:focus-visible,.attach:focus-visible,.rbtn:focus-visible,.rsend:focus-visible,.ttext:focus-visible,.tclose:focus-visible,.wa:focus-visible{outline:3px solid #111;outline-offset:2px}",
       ".dot{position:absolute;top:6px;right:6px;width:12px;height:12px;border-radius:50%;background:#e11d48;border:2px solid #fff}",
       ".panel{position:fixed;bottom:88px;" + side + "z-index:2147483647;width:360px;max-width:calc(100vw - 32px);height:520px;max-height:calc(100vh - 120px);background:#fff;color:#111;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}",
       ".panel[hidden],.dot[hidden],.awayline[hidden],.sub[hidden],.rate[hidden],.rmore[hidden],.details[hidden],.attach[hidden],.teaser[hidden],.field[hidden]{display:none}",
@@ -227,6 +241,10 @@ export const WIDGET_SCRIPT = String.raw`(function () {
       ".titles{display:flex;flex-direction:column;min-width:0}",
       ".sub{font-size:12px;font-weight:400;opacity:.9}",
       ".awayline{background:#fef3c7;color:#92400e;font-size:12px;padding:8px 14px}",
+      ".hend{display:flex;align-items:center;gap:8px;flex-shrink:0}",
+      ".wa{display:inline-flex;align-items:center;gap:4px;background:#fff;color:#128c7e;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;line-height:1.2;text-decoration:none}",
+      ".wa:hover{background:#f0fdf4}",
+      ".wa[hidden]{display:none}",
       ".close{background:transparent;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer;padding:0 4px}",
       ".list{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#f6f7f9}",
       ".msg{max-width:80%;padding:8px 12px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;animation:pop .18s ease-out}",
@@ -822,6 +840,10 @@ export const WIDGET_SCRIPT = String.raw`(function () {
     panel.setAttribute("aria-label", r.title || "Chat");
     if (r.away) { awayLine.textContent = r.away; awayLine.hidden = false; }
     if (r.replyIn) { sub.textContent = r.replyIn; sub.hidden = false; }
+    if (r.whatsapp && /^\d{8,15}$/.test(String(r.whatsapp.digits))) {
+      waLink.href = "https://wa.me/" + r.whatsapp.digits + (r.whatsapp.text ? "?text=" + encodeURIComponent(String(r.whatsapp.text)) : "");
+      waLink.hidden = false;
+    }
     refreshControls();
     (document.body || document.documentElement).appendChild(host);
     // Back on the site with a conversation: the team sees they're here, and on which page.

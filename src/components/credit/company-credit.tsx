@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import type { getCreditProfile } from "@/actions/credit";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { CreditBadge } from "@/components/credit/credit-badge";
@@ -142,9 +142,9 @@ export async function CompanyCredit({ companyId, profile }: { companyId: string;
               <tr key={b.id} className="border-b border-line last:border-0">
                 <td className="px-4 py-2.5">
                   {/* An order's ref is its ORD- reference, the order page's own address. */}
-                  <Link href={b.kind === "INVOICE" ? `/documents/${b.id}` : `/orders/${b.ref}`} className="font-mono text-xs text-text hover:underline">
+                  <RecordLink href={b.kind === "INVOICE" ? `/documents/${b.id}` : `/orders/${b.ref}`} className="font-mono text-xs text-text hover:underline">
                     {b.ref}
-                  </Link>
+                  </RecordLink>
                 </td>
                 <td className="px-4 py-2.5 text-muted">{billDay(b.kind, b.issuedOn)}</td>
                 <td className="px-4 py-2.5 text-muted">{billDay(b.kind, b.dueOn)}</td>

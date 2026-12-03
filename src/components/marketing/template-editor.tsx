@@ -22,6 +22,7 @@ const BLOCKS = [
 ];
 import { TOPICS } from "@/lib/marketing/topics";
 import { cn } from "@/lib/utils";
+import { ApprovedTemplateList } from "@/components/inbox/approved-template-list";
 
 type Template = Awaited<ReturnType<typeof listTemplates>>[number];
 type Preview = { subject: string | null; html: string | null; problems: string[] };
@@ -207,7 +208,8 @@ export function TemplateEditor({ template, trigger, onSaved }: { template?: Temp
             ) : (
               <div className="space-y-1.5">
                 <Label htmlFor="twa">Approved template name</Label>
-                <Input id="twa" value={form.whatsappTemplateName} onChange={set("whatsappTemplateName")} />
+                <Input id="twa" list="twa-approved" value={form.whatsappTemplateName} onChange={set("whatsappTemplateName")} />
+                <ApprovedTemplateList id="twa-approved" />
                 <p className="text-xs text-warning">WhatsApp rejects anything that isn&apos;t a template it has already approved.</p>
               </div>
             )}

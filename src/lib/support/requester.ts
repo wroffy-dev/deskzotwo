@@ -6,7 +6,7 @@ import { dlpApplies, hasAnyDeterrent } from "@/lib/security/policy";
 import { getSecurityPolicy } from "@/lib/security/store";
 import { currentUser, viewAsContext } from "@/lib/session";
 import { cachedSupportConfig, getSupportSettings, type SupportConfig } from "@/lib/support/settings";
-import type { RecordingBlockedReason } from "@/lib/support/types";
+import { supportForCountry, type RecordingBlockedReason } from "@/lib/support/types";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import type { Tenant } from "@/lib/tenancy/state";
 
@@ -72,6 +72,8 @@ export async function resolveRequester({ fresh }: { fresh: boolean }): Promise<R
   }
   if (!config) return refuse(503, "Contact support can't be reached right now — please try again in a minute, or call the helpline.");
   if (!config.enabled) return refuse(403, "Contact support isn't available right now.");
+  // This workspace's country's own contact, where the console gave it one.
+  config = supportForCountry(config, tenant.country);
 
   const policy = await getSecurityPolicy();
   // Recording is refused for the restrictions an admin chose (blocking copy, print and the like, or no

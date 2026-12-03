@@ -22,7 +22,8 @@ import { clampPage } from "@/lib/pagination";
 import { recordAudit } from "@/lib/audit";
 import { actingAsSuperAdmin } from "@/lib/authz/super-admin";
 import { deleteItemRecord } from "@/lib/items/delete-item";
-import { changedLabel, customFieldsForCreate, customSearchWhere, fieldsFor, saveCustomFields, valuesFor } from "@/lib/custom-fields/server";
+import { changedLabel, customFieldsForCreate, customSearchWhere, definitionsFor, fieldsFor, saveCustomFields, valuesFor } from "@/lib/custom-fields/server";
+import { offBrandKeys } from "@/lib/custom-fields/rules";
 import { customFilterWhere, type CustomFilterInputs } from "@/lib/custom-fields/filters";
 import { customSheetFor, exportCells } from "@/lib/custom-fields/sheets";
 import { hasEffectivePermission } from "@/actions/permission";
@@ -118,7 +119,7 @@ export async function createItem(input: unknown): Promise<ActionResult<{ id: str
   if (familyError) {
     return { ok: false, error: familyError };
   }
-  const custom = await customFieldsForCreate("ITEM", user.id, parsed.data.customFields);
+  const custom = await customFieldsForCreate("ITEM", user.id, parsed.data.customFields, { brandId: rest.brandId || null });
   if (!custom.ok) return { ok: false, error: custom.error };
   // The revenue pattern is Revenue & Close's: without it the field isn't on the form, and is ignored.
   const revenueCapture = await isModuleEnabled("revenue_close");
@@ -623,6 +624,8 @@ const ITEM_OPTION_SELECT = {
   sellingPrice: true,
   taxRatePercent: true,
   hsnCode: true,
+  // Which of an order's own fields it has, where a field belongs to some brands only.
+  brandId: true,
 } as const;
 
 /**
@@ -925,6 +928,8 @@ export async function importItems(formData: FormData): Promise<ActionResult<Impo
   // The workspace's own fields, read from their columns by label. A blank cell leaves a value alone —
   // unlike the built-in columns here — so a file made before a field existed never clears it.
   const customSheet = await customSheetFor("ITEM", user.id, await csvBuiltIns(user.id));
+  // A field that belongs to some brands takes a value only on a row of one of them; the rest are ignored (owner, 29 Nov 2026).
+  const itemDefs = await definitionsFor("ITEM");
 
   // Every SKU the file names, in one query rather than one per row.
   const skus = [...new Set(parsed.data.map((r) => String(r.sku ?? "").trim()).filter(Boolean))];
@@ -1023,7 +1028,7 @@ export async function importItems(formData: FormData): Promise<ActionResult<Impo
     const hsnCode = hasHsn ? data.hsnCode || null : undefined;
     // Read back without the formula guard the export put on its text cells (src/lib/csv.ts).
     const cells = Object.fromEntries(Object.entries(parsed.data[i]!).map(([k, v]) => [k, desanitizeCsvCell(String(v ?? ""))]));
-    const custom = customSheet ? await customSheet.merge(existing ? await valuesFor("ITEM", existing.id) : {}, cells) : null;
+    const custom = customSheet ? await customSheet.merge(existing ? await valuesFor("ITEM", existing.id) : {}, cells, { skip: offBrandKeys(itemDefs, brandId) }) : null;
     if (custom && !custom.ok) {
       result.errors.push({ row: rowNumber, message: custom.error });
       continue;

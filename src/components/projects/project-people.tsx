@@ -11,13 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Label, Select } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { IconButton } from "@/components/ui/icon-button";
+import { Avatar, type AvatarUser } from "@/components/ui/avatar";
 import { toast } from "@/components/ui/toast";
 
 type Stakeholder = {
   id: string;
   role: ProjectStakeholderRole;
   note: string | null;
-  user: { id: string; name: string; email: string; phone: string | null } | null;
+  user: { id: string; name: string; email: string; phone: string | null; photoUpdatedAt?: Date | string | null } | null;
   contact: { id: string; name: string; email: string | null; phone: string | null; designation: string | null } | null;
 };
 
@@ -65,6 +66,7 @@ export function ProjectPeople({
             ours.map((s) => (
               <Row
                 key={s.id}
+                face={{ id: s.user!.id, name: s.user!.name, photoUpdatedAt: s.user!.photoUpdatedAt ?? null }}
                 title={s.user!.name}
                 subtitle={stakeholderRoleLabels[s.role]}
                 detail={[s.user!.email, s.user!.phone].filter(Boolean).join(" · ")}
@@ -100,6 +102,7 @@ export function ProjectPeople({
             theirs.map((s) => (
               <Row
                 key={s.id}
+                face={{ id: s.contact!.id, name: s.contact!.name }}
                 title={s.contact!.name}
                 subtitle={`${stakeholderRoleLabels[s.role]}${s.contact!.designation ? ` · ${s.contact!.designation}` : ""}`}
                 detail={[s.contact!.email, s.contact!.phone].filter(Boolean).join(" · ")}
@@ -126,12 +129,15 @@ export function ProjectPeople({
 }
 
 function Row({
+  face,
   title,
   subtitle,
   detail,
   note,
   onRemove,
 }: {
+  /** Their photo, or their initials (owner, 29 Nov 2026 — "show people on it faces"). */
+  face: AvatarUser;
   title: string;
   subtitle: string;
   detail: string;
@@ -140,7 +146,8 @@ function Row({
 }) {
   return (
     <div className="flex items-start justify-between gap-2 border-b border-line pb-2.5 last:border-0 last:pb-0">
-      <div className="min-w-0">
+      <Avatar user={face} size="md" />
+      <div className="min-w-0 flex-1">
         <div className="text-sm text-text">{title}</div>
         <div className="text-xs text-muted">{subtitle}</div>
         {detail && <div className="text-xs text-subtle">{detail}</div>}

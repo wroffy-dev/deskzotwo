@@ -54,6 +54,116 @@ function CellView({ cell, column }: { cell: Cell | undefined; column: ReportColu
   return <span className={cn(numeric(column.kind) && "whitespace-nowrap tabular-nums", negative && "text-danger")}>{text}</span>;
 }
 
+/** A figure with its column's name before it — "Debit ₹1,200.00" — for a phone card, where there is no header row. */
+function Figure({ cell, column }: { cell: Cell | undefined; column: ReportColumn }) {
+  if (cell === null || cell === undefined || cell === "" || cell === 0) return null;
+  return (
+    <span className="flex items-baseline justify-between gap-3 text-xs">
+      <span className="text-subtle">{column.label}</span>
+      <CellView cell={cell} column={column} />
+    </span>
+  );
+}
+
+/**
+ * Any accounts report on a phone (owner, 29 Nov 2026: the day book ran to 13,545 px with debit and credit off the
+ * screen). An entry of several lines — the day book's, the journal's — is one card: what groups them on top, then a
+ * line each with its account and figures. A report without such groups is a card a row: its first column as the
+ * title, the other words under it, and each figure with its column's name.
+ */
+function PhoneCards({ table, emptyText, hasTotals }: { table: ReportTable; emptyText?: string; hasTotals: boolean }) {
+  const groupCols = table.columns.filter((c) => c.group);
+  const textCols = table.columns.filter((c) => !c.group && !numeric(c.kind));
+  const figureCols = table.columns.filter((c) => !c.group && numeric(c.kind));
+  const groups: ReportRow[][] = [];
+  for (const r of table.rows) {
+    if (r.continues && groups.length) groups[groups.length - 1]!.push(r);
+    else groups.push([r]);
+  }
+  return (
+    <div className="space-y-2 md:hidden">
+      {groups.map((rows) => {
+        const head = rows[0]!;
+        return (
+          <Card key={head.id} className={cn("px-3.5 py-3", head.tone && toneClass[head.tone])}>
+            {groupCols.length > 0 ? (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
+                  {groupCols.map((c, i) => (
+                    <span key={c.key} className={i === 0 ? "font-medium text-text" : "text-xs text-subtle"}>
+                      <CellView cell={head.cells[c.key]} column={c} />
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-2 space-y-2">
+                  {rows.map((r) => (
+                    // A line's account and words on the left, its figure on the right — "Debit ₹625.00".
+                    <div key={r.id} className={cn("flex items-start justify-between gap-3 border-t border-line pt-2 first:border-0 first:pt-0", r.tone && toneClass[r.tone])}>
+                      <div className="min-w-0">
+                        {textCols.map((c, i) => (
+                          <div key={c.key} className={cn("truncate text-sm", i > 0 && "text-xs text-muted")}>
+                            <CellView cell={r.cells[c.key]} column={c} />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {figureCols.map((c) => {
+                          const cell = r.cells[c.key];
+                          if (cell === null || cell === undefined || cell === "" || cell === 0) return null;
+                          return (
+                            <div key={c.key} className="text-xs">
+                              <span className="text-subtle">{c.label} </span>
+                              <CellView cell={cell} column={c} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                {textCols.slice(0, 1).map((c) => (
+                  <div key={c.key} className="text-sm font-medium text-text">
+                    <CellView cell={head.cells[c.key]} column={c} />
+                  </div>
+                ))}
+                {textCols.length > 1 && (
+                  <div className="mt-0.5 space-y-0.5 text-xs text-muted">
+                    {textCols.slice(1).map((c) =>
+                      head.cells[c.key] === null || head.cells[c.key] === undefined || head.cells[c.key] === "" ? null : (
+                        <div key={c.key}>
+                          <span className="text-subtle">{c.label}: </span>
+                          <CellView cell={head.cells[c.key]} column={c} />
+                        </div>
+                      ),
+                    )}
+                  </div>
+                )}
+                <div className="mt-1.5 space-y-0.5">
+                  {figureCols.map((c) => (
+                    <Figure key={c.key} cell={head.cells[c.key]} column={c} />
+                  ))}
+                </div>
+              </>
+            )}
+          </Card>
+        );
+      })}
+      {table.rows.length === 0 && <Card className="px-4 py-10 text-center text-sm text-subtle">{emptyText ?? "Nothing matches these filters."}</Card>}
+      {hasTotals && table.rows.length > 0 && (
+        <Card className="space-y-0.5 px-3.5 py-3 font-semibold">
+          <div className="text-sm text-text">Total{table.total > table.rows.length ? ` (all ${table.total.toLocaleString("en-IN")})` : ""}</div>
+          {table.columns.map((c) =>
+            numeric(c.kind) ? <Figure key={c.key} cell={table.totals![c.key]} column={c} /> : null,
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
 const toneClass: Record<NonNullable<ReportRow["tone"]>, string> = {
   muted: "text-subtle",
   strong: "font-semibold",
@@ -66,7 +176,8 @@ export function ReportView({ table, emptyText }: { table: ReportTable; emptyText
   const hasTotals = !!table.totals && Object.keys(table.totals).length > 0;
   return (
     <div className="mt-4">
-      <Card className="overflow-x-auto p-0">
+      <PhoneCards table={table} emptyText={emptyText} hasTotals={hasTotals} />
+      <Card className="overflow-x-auto p-0 max-md:hidden">
         <table className="w-full text-sm">
           <caption className="sr-only">
             {table.title}

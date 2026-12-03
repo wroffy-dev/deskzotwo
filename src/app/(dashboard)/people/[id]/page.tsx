@@ -26,6 +26,7 @@ import { assetsHeldBy } from "@/actions/it-asset";
 import { AssetsHeldCard } from "@/components/hr/assets-held-card";
 import { resignationFor } from "@/actions/resignation";
 import { ResignationDecisionCard } from "@/components/hr/resignation";
+import { PhoneFold } from "@/components/ui/phone-fold";
 
 export default async function PersonPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const enabled = await isModuleEnabled("hr");
@@ -102,7 +103,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         <Link href="/people" className="text-sm text-muted hover:text-text">
           ← People
         </Link>
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4 max-md:hidden">
           {/* Their ID card (owner, 31 Oct 2026), for HR while they still work here — src/lib/id-cards. */}
           {caps.manage && !profile?.exitedOn && person.active && (
             <a href={`/id-cards/print?ids=${person.id}`} target="_blank" rel="noopener" className="text-sm text-brand hover:underline">
@@ -124,8 +125,15 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
           canHandOver={caps.handover}
           canMove={caps.manage && caps.payroll}
           isSelf={caps.userId === person.id}
+          links={[
+            ...(caps.manage && !profile?.exitedOn && person.active ? [{ label: "Print ID card", href: `/id-cards/print?ids=${person.id}`, newTab: true }] : []),
+            ...(seesWork ? [{ label: "Work activity", href: `/activity/work?person=${person.id}` }] : []),
+          ]}
         />
       </div>
+
+      {/* On a phone (owner, 29 Nov 2026), the rest of the record folds into one tap. */}
+      <PhoneFold title="Salary, checklist, assets and files" className="mt-5 md:mt-0">
 
       {/* Pay sits behind its own permission, so the card only renders for payroll or for the
           person themselves — and salaryHistory returns nothing to anybody else regardless. */}
@@ -207,6 +215,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
           templates={letterTemplates.map((t) => ({ id: t.id, name: t.name }))}
         />
       </div>
+      </PhoneFold>
     </div>
   );
 }

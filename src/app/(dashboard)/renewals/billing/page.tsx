@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import type { ReactNode } from "react";
 import { isModuleEnabled } from "@/actions/module";
 import { billingCheck, type BillingCheck } from "@/actions/billing-check";
@@ -210,9 +210,9 @@ function Stat({ label, value, note }: { label: string; value: number | null; not
 }
 
 const OrderLink = ({ seq }: { seq: number }) => (
-  <Link href={orderPath(seq)} className="text-primary hover:underline">
+  <RecordLink href={orderPath(seq)} className="text-primary hover:underline">
     {formatOrderId(seq)}
-  </Link>
+  </RecordLink>
 );
 
 const NamedCompany = ({ company }: { company: { companySeq: number; name: string } }) => (

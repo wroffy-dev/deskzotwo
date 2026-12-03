@@ -6,7 +6,7 @@ import { SplitRow } from "@/components/ui/split-list";
 import { SELECTED_PARAM } from "@/lib/view-mode";
 import { formatCurrency } from "@/lib/utils";
 import { formatCalendarDay } from "@/lib/time/zone";
-import { LeadStatusBadge } from "@/components/leads/lead-status-badge";
+import { StageTag, type StageOption } from "@/components/leads/lead-stage";
 import type { LeadStageDef } from "@/lib/pipeline/rules";
 
 type LeadRow = {
@@ -27,7 +27,8 @@ type LeadRow = {
  * The narrow pane beside an open lead. A lead is identified by what it's for and who it's with, so
  * the title leads and the company sits under it — the reverse of the company lists.
  */
-export function LeadSplitList({ leads, selectedId }: { leads: LeadRow[]; selectedId: string | null }) {
+/** `stages`: the pipeline's, so each ring shows how far along (owner, 28 Nov 2026). */
+export function LeadSplitList({ leads, selectedId, stages }: { leads: LeadRow[]; selectedId: string | null; stages?: StageOption[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -49,7 +50,7 @@ export function LeadSplitList({ leads, selectedId }: { leads: LeadRow[]; selecte
           subtitle={lead.company.name}
           badges={
             <>
-              <LeadStatusBadge status={lead.status} stage={lead.stage} lostReason={lead.lostReason} />
+              {lead.stage && <StageTag stage={lead.stage} stages={stages} lostReason={lead.lostReason} />}
               {lead.expectedCloseDate && (
                 <span className="text-xs text-subtle">Closes {formatCalendarDay(lead.expectedCloseDate)}</span>
               )}

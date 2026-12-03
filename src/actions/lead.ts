@@ -61,6 +61,8 @@ import { mayChangeLeadOwner, mayLeaveUnassigned, reassignRights } from "@/lib/au
 import { refreshLeadScore } from "@/lib/leads/score-store";
 import { leadQuoteWhere, type QuoteFilter } from "@/lib/leads/quotes";
 import { leadQuotes, seesLeadQuotes } from "@/lib/leads/quote-status";
+import { leadListParamsFrom } from "@/lib/leads/list-params";
+import { leadKpis, type LeadKpis } from "@/lib/leads/kpis";
 import { leadBoardExtras } from "@/lib/leads/board-extras";
 import { BOARD_COLUMN_SIZE } from "@/lib/leads/board";
 import { leadPath } from "@/lib/record-links";
@@ -68,6 +70,7 @@ import { detailLeadMasker, leadAccountView, leadRedactor, leadSecrets, listLeadM
 import { customFieldKey } from "@/lib/authz/field-policy";
 import { seqSearchTerm } from "@/lib/order-id";
 import { assignRefusal } from "@/lib/companies/assign-teams";
+import { splitParamList } from "@/lib/filters/param-list";
 
 /** A person's name for the activity log — or "nobody". */
 async function ownerName(userId: string | null | undefined): Promise<string> {
@@ -513,6 +516,21 @@ export type LeadListParams = {
   quote?: QuoteFilter;
   /** One company's leads — its Leads tab, which shows them as the Leads list does (owner, 27 Oct 2026). */
   companyId?: string;
+  /**
+   * Leads asking for a product of this brand, or for this one product — by the requirement lines on the lead (owner,
+   * 28 Nov 2026: "any lead for a particular product or products within a brand"). Both given, the line must be both.
+   */
+  brandId?: string;
+  itemId?: string;
+  /**
+   * Where the lead's company is — any of its locations (owner, 28 Nov 2026: "filters for city, state, country"), one
+   * location matching all that are given. Only for somebody who sees addresses in the clear, or it would tell them.
+   */
+  country?: string;
+  state?: string;
+  city?: string;
+  /** Added in the last so many days — the KPI strip's New leads, clicked (owner, 29 Nov 2026). */
+  addedDays?: number;
 };
 
 const GRADE_RANGES = {
@@ -638,10 +656,39 @@ async function leadListWhere(userId: string, params?: LeadListParams): Promise<P
         ? { ownerUserId: null }
         : { ownerUserId: params.ownerUserId }
       : {}),
-    ...(params?.accountManagerId ? { company: { ownerUserId: params.accountManagerId === "unassigned" ? null : params.accountManagerId } } : {}),
+    ...(params?.accountManagerId || ((params?.country || params?.state || params?.city) && readable("address"))
+      ? {
+          company: {
+            ...(params?.accountManagerId ? { ownerUserId: params.accountManagerId === "unassigned" ? null : params.accountManagerId } : {}),
+            ...((params?.country || params?.state || params?.city) && readable("address")
+              ? {
+                  locations: {
+                    some: {
+                      ...(params.country ? { country: { equals: params.country, mode: "insensitive" as const } } : {}),
+                      ...(params.state ? { state: { equals: params.state, mode: "insensitive" as const } } : {}),
+                      ...(params.city ? { city: { equals: params.city, mode: "insensitive" as const } } : {}),
+                    },
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
     ...(expectedCloseDate ? { expectedCloseDate } : {}),
     ...(params?.source && readable("source") ? { source: params.source } : {}),
     ...(params?.grade && GRADE_RANGES[params.grade] ? { score: GRADE_RANGES[params.grade] } : {}),
+    ...(params?.addedDays ? { createdAt: { gte: new Date(Date.now() - params.addedDays * 86_400_000) } } : {}),
+    // Products: one or several (owner, 2 Dec 2026 — `item=a,b`); a lead wanting any of them.
+    ...(params?.brandId || params?.itemId
+      ? {
+          requirements: {
+            some: {
+              ...(params.itemId ? { itemId: { in: splitParamList(params.itemId) } } : {}),
+              ...(params.brandId ? { item: { brandId: params.brandId } } : {}),
+            },
+          },
+        }
+      : {}),
     AND: [await leadAccess(userId, "view"), ...narrowing],
   };
 }
@@ -649,7 +696,8 @@ async function leadListWhere(userId: string, params?: LeadListParams): Promise<P
 const leadListInclude = {
   company: { select: { id: true, name: true, companySeq: true } },
   contact: { select: { id: true, name: true } },
-  owner: { select: { id: true, name: true } },
+  // The face beside the name on the list (owner, 28 Nov 2026): whether there's a photo, never the photo.
+  owner: { select: { id: true, name: true, photoUpdatedAt: true } },
 } as const;
 
 export async function listLeads(params?: LeadListParams) {
@@ -735,6 +783,67 @@ export async function listLeadBoardColumn(params: LeadListParams, stageId: strin
  * is `contacts.view`'s to give, so without it they aren't read at all (`contactDetails` is false and
  * the columns aren't drawn) — and with it they are masked as the list masks them for this person.
  */
+/**
+ * The Product and Brand filters' choices (owner, 28 Nov 2026): only products some lead asks for, and their brands — a
+ * catalogue of thousands where most were never on a lead would bury the few that were. Names only.
+ */
+export async function leadProductFilterOptions(): Promise<{ brands: { id: string; name: string }[]; items: { id: string; name: string; brandId: string | null; brandName: string | null }[] }> {
+  const user = await requireModuleUser("leads");
+  if (!(await canViewLeads(user.id))) return { brands: [], items: [] };
+  const items = await db.item.findMany({
+    where: { leadRequirements: { some: {} } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, brand: { select: { id: true, name: true } } },
+  });
+  const brands = new Map<string, string>();
+  for (const i of items) if (i.brand) brands.set(i.brand.id, i.brand.name);
+  return {
+    brands: [...brands].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    items: items.map((i) => ({ id: i.id, name: i.name, brandId: i.brand?.id ?? null, brandName: i.brand?.name ?? null })),
+  };
+}
+
+/**
+ * The Country, State and City filters' choices (owner, 28 Nov 2026): the places of companies that have leads, each once,
+ * as written. None for somebody who doesn't see addresses in the clear.
+ */
+export async function leadPlaceFilterOptions(): Promise<{ country: string; state: string; city: string }[]> {
+  const user = await requireModuleUser("leads");
+  if (!(await canViewLeads(user.id))) return [];
+  if ((await listLeadMasker(user.id)).visibility("address") !== "clear") return [];
+  const rows = await db.companyLocation.findMany({
+    where: { company: { leads: { some: {} } } },
+    distinct: ["country", "state", "city"],
+    select: { country: true, state: true, city: true },
+    take: 5000,
+  });
+  return rows.map((r) => ({ country: r.country?.trim() ?? "", state: r.state?.trim() ?? "", city: r.city?.trim() ?? "" }));
+}
+
+/**
+ * The KPI strip above the Leads list (owner, 29 Nov 2026 — src/lib/leads/kpis.ts): for the leads these filters match,
+ * within this person's own reach.
+ */
+export async function leadKpisFor(params: LeadListParams): Promise<LeadKpis | null> {
+  const user = await requireModuleUser("leads");
+  if (!(await canViewLeads(user.id))) return null;
+  // The order means nothing to a count: only what narrows.
+  return leadKpis(await leadListWhere(user.id, { ...params, sort: undefined, dir: undefined }));
+}
+
+/**
+ * How many leads More filters' choices would show, before they apply (owner, 29 Nov 2026 — "Show N leads"): the address
+ * they would write, read as the page reads it, counted with this person's own reach. `pipeline` is bound by the page.
+ */
+export async function countLeadsFor(pipeline: string, query: string): Promise<number | null> {
+  const user = await requireModuleUser("leads");
+  if (!(await canViewLeads(user.id))) return null;
+  if (typeof query !== "string" || query.length > 4000) return null;
+  const sp = Object.fromEntries(new URLSearchParams(query));
+  const params = leadListParamsFrom(sp, { pipeline, quotes: await seesLeadQuotes(user.id) });
+  return db.lead.count({ where: await leadListWhere(user.id, params) });
+}
+
 export async function listLeadsPaged(params: LeadListParams & { page: number; pageSize: number }) {
   const user = await requireModuleUser("leads");
   // One `where` for both queries: the count has to be the count of the rows this viewer can see,
@@ -745,7 +854,7 @@ export async function listLeadsPaged(params: LeadListParams & { page: number; pa
     contact: { select: contactDetails ? { id: true, name: true, email: true, phone: true } : { id: true, name: true } },
     // The company's account manager and caller, and who added the lead — the list's columns (owner, 30 Oct 2026).
     company: { select: { id: true, name: true, companySeq: true, owner: { select: { id: true, name: true } }, assignedTo: { select: { id: true, name: true } } } },
-    createdBy: { select: { id: true, name: true } },
+    createdBy: { select: { id: true, name: true, photoUpdatedAt: true } },
   } satisfies Prisma.LeadInclude;
   // Last activity, next follow-up and moved stage are ranked across every lead the filters match, then the page cut.
   const s = resolveSort(LEAD_SORTS, params.sort, params.dir);
@@ -783,8 +892,9 @@ export async function getLead(id: string) {
           linkedinUrl: true,
           // The account's own sales rep, which is not the same as the lead's owner: a rep can be
           // working a deal on an account somebody else manages, and both are worth showing.
-          owner: { select: { id: true, name: true } },
-          assignedTo: { select: { id: true, name: true } },
+          // With whether each has a photo, for the faces in the header (owner, 28 Nov 2026).
+          owner: { select: { id: true, name: true, photoUpdatedAt: true } },
+          assignedTo: { select: { id: true, name: true, photoUpdatedAt: true } },
           industry: { select: { id: true, name: true } },
           customerCategory: { select: CATEGORY_SELECT },
           locations: {
@@ -794,7 +904,7 @@ export async function getLead(id: string) {
         },
       },
       contact: true,
-      owner: { select: { id: true, name: true } },
+      owner: { select: { id: true, name: true, photoUpdatedAt: true } },
       sourcedBy: { select: { id: true, name: true } },
       qualifiedBy: { select: { id: true, name: true } },
       // Who opened it — "Raised by" on the page, and whose incentive a win passed on pays (owner, 1 Nov 2026).

@@ -16,9 +16,9 @@
  *   · Tara and Ved (src/lib/mail-reading/tara.ts): a nurtured lead's email goes to the nurture-reply reader, a customer's
  *     answer after a check-in to the check-in reader — not emailed again to an owner whose own mailbox it's in; any
  *     other open lead's email goes on its activity, its owner told. Each once.
- *   · Support (src/lib/mail-reading/support.ts): a customer's email about a problem opens a ticket under their company —
- *     nothing sent to them — with Kabir's draft as an internal comment; one carrying the ticket's tag goes on it as a
- *     reply; one not about a problem, or that Arjun took as money mail, doesn't. Each once.
+ *   · Support (src/lib/mail-reading/support.ts): only an email marked with a ticket's number is read — it goes on that
+ *     ticket as a reply, nothing sent to them, with Kabir's draft beside the reply box; one about a problem without a
+ *     number isn't read and makes no ticket; a number that isn't ours makes none; Arjun's money mail stays his. Each once.
  *
  * Against the local database, with the mailboxes standing in; everything made is removed.
  *
@@ -286,7 +286,7 @@ async function main() {
     ok("every one logged as Tara's read", (await db.mailReadLog.count({ where: { agent: "tara", message: { providerId: { in: ["o11", "o12", "o13"] } } } })) === 3);
     await db.nurtureEnrolment.delete({ where: { id: enrol.id } });
 
-    section("Support: a customer's email about a problem, to a ticket");
+    section("Support: only an email marked with a ticket's number, onto that ticket");
     const sup = await mkCo("Helped");
     // A deal open with them too: Tara notes their emails on the lead, and a problem still gets its ticket.
     const supLead = await db.lead.create({ data: { companyId: sup.co, title: "Zz " + run + " renewal", ownerUserId: admin.id } as never, select: { id: true } });
@@ -297,31 +297,42 @@ async function main() {
       drafted.push(question);
       return "Sorry about that. Could you send a screenshot of the error and when it started?";
     });
-    extraGraph.push(mail("o14", sup.email, 33, "Login not working — error 500 since morning"), mail("o15", sup.email, 34, "Team lunch next week"));
-    if (payer) extraGraph.push(mail("o16", `payer@payer-${run}.example`, 35, "Payment failed with an error on the bank's site"));
+    // Only an email marked with a ticket's number is read (owner, 29 Nov 2026) — never a new ticket from an email's words.
+    const { ticketTag } = await import("../src/lib/support-mail/rules");
+    const open = await db.ticket.create({ data: { companyId: sup.co, contactId: sup.contact, title: "Login not working", createdByUserId: admin.id }, select: { id: true, ticketSeq: true } });
+    extraGraph.push(
+      mail("o14", sup.email, 33, "Login not working — error 500 since morning"),
+      mail("o15", sup.email, 34, "Team lunch next week"),
+      mail("o17", sup.email, 36, `Re: Login not working ${ticketTag(open.ticketSeq)} — error 500 still`),
+      mail("o18", sup.email, 37, "Re: an old one [TCK-987654321] — please check"),
+    );
+    // A colleague at our own domain answering on the ticket's thread, the customer copied in — staff, not the customer.
+    const ourDomain = admin.email.split("@")[1]!.toLowerCase();
+    const staffMail = !/^(gmail|yahoo|outlook|hotmail)\./.test(ourDomain);
+    if (staffMail) extraGraph.push({ ...graphMsg("o19", `colleague-${run}@${ourDomain}`, [mailboxOf(outlook), sup.email], 38, `RE: Login not working ${ticketTag(open.ticketSeq)}`), body: { contentType: "text", content: "Dear customer, when can we connect?" } });
+    if (payer) extraGraph.push(mail("o16", `payer@payer-${run}.example`, 35, `Payment failed ${ticketTag(open.ticketSeq)} on the bank's site`));
     await server.mailReadingChores({ budgetMs: 60_000 });
     await arjunMail.arjunMoneyMail();
     await taraMail.taraReadsReplies();
     const s1 = await supportMail.supportReadsMail();
-    const made = await db.ticket.findMany({ where: { companyId: sup.co }, select: { id: true, ticketSeq: true, title: true, contactId: true } });
-    ok("a customer's email about a problem: a ticket under their company, from them", made.length === 1 && made[0]!.title.startsWith("Login not working") && made[0]!.contactId === sup.contact, { s1, made });
-    const keptMail = made[0] ? await db.supportEmail.findMany({ where: { ticketId: made[0].id }, select: { direction: true, note: true } }) : [];
-    ok("  nothing sent to the customer, and the email says whose mailbox it came to", keptMail.length === 1 && keptMail[0]!.direction === "INBOUND" && (keptMail[0]!.note ?? "").includes("mailbox"), keptMail);
-    const notes = made[0] ? await db.ticketComment.findMany({ where: { ticketId: made[0].id }, select: { body: true } }) : [];
-    ok("  Kabir's draft answer on it, as an internal comment", notes.length === 1 && notes[0]!.body.startsWith("Kabir's draft answer — not sent") && notes[0]!.body.includes("screenshot") && drafted[0]?.includes("error 500") === true);
+    ok("an email about a problem without a ticket's number: no ticket, and not even read", (await db.ticket.count({ where: { companyId: sup.co } })) === 1 && (await db.mailReadLog.count({ where: { agent: "support", message: { providerId: { in: ["o14", "o15"] } } } })) === 0, s1);
+    const keptMail = await db.supportEmail.findMany({ where: { ticketId: open.id }, select: { direction: true, note: true, state: true } });
+    ok("one marked with the ticket's number: on that ticket as a reply", s1?.replies === 1 && s1.tickets === 0 && keptMail.length === 1 && keptMail[0]!.state === "REPLY", { s1, keptMail });
+    ok("  nothing sent to the customer, and the email says whose mailbox it came to", keptMail[0]?.direction === "INBOUND" && (keptMail[0]?.note ?? "").includes("mailbox"), keptMail);
+    // Kept with the ticket beside its reply box (owner, 29 Nov 2026 — src/lib/tickets/kabir.ts), not as a comment.
+    const notes = await db.ticketAiNote.findMany({ where: { ticketId: open.id, kind: "DRAFT" }, select: { text: true, chargedToId: true } });
+    ok("  Kabir's draft answer kept with it, for the reply box, charged to the mailbox's owner", notes.length === 1 && notes[0]!.text.includes("screenshot") && drafted.some((d) => d.includes("error 500 still")) && (await db.ticketComment.count({ where: { ticketId: open.id } })) === 0, notes);
     ok("  with a deal open, Tara noted it on the lead as well", (await db.activity.count({ where: { leadId: supLead.id, type: "EMAIL" } })) >= 1);
-    ok("their email that isn't about a problem: no ticket", !(await db.supportEmail.count({ where: { subject: "Team lunch next week" } })));
-    if (payer) ok("one Arjun took as money mail: not a ticket too", !(await db.supportEmail.count({ where: { subject: "Payment failed with an error on the bank's site" } })));
-    const s2 = await supportMail.supportReadsMail();
-    ok("run again: nothing handled twice", s2?.tickets === 0 && s2.replies === 0 && (await db.ticket.count({ where: { companyId: sup.co } })) === 1, s2);
-    if (made[0]) {
-      const { ticketTag } = await import("../src/lib/support-mail/rules");
-      extraGraph.push(mail("o17", sup.email, 36, `Re: Login not working ${ticketTag(made[0].ticketSeq)} — still failing`));
-      await server.mailReadingChores({ budgetMs: 60_000 });
-      const s3 = await supportMail.supportReadsMail();
-      ok("one carrying the ticket's tag: on that ticket as a reply, with a new draft", s3?.replies === 1 && (await db.supportEmail.count({ where: { ticketId: made[0].id, state: "REPLY" } })) === 1 && (await db.ticketComment.count({ where: { ticketId: made[0].id } })) === 2, s3);
+    ok("a number that isn't one of our tickets: no ticket made, passed", !(await db.supportEmail.count({ where: { subject: { contains: "TCK-987654321" } } })) && (await db.mailReadLog.count({ where: { agent: "support", message: { providerId: "o18" }, purpose: { contains: "no such ticket" } } })) === 1);
+    if (staffMail) {
+      const staffRead = await db.mailReadLog.findMany({ where: { agent: "support", message: { providerId: "o19" } }, select: { purpose: true } });
+      const stored = await db.mailMessage.count({ where: { providerId: "o19", companyId: sup.co } });
+      ok("our own staff on the ticket's thread: not the customer — not on the ticket, not in the Support inbox", !(await db.supportEmail.count({ where: { fromAddress: { startsWith: `colleague-${run}@` } } })) && (stored === 0 || staffRead.some((l) => l.purpose.includes("our own staff"))), { stored, staffRead });
     }
-    ok("every one logged as Support's read", (await db.mailReadLog.count({ where: { agent: "support", message: { providerId: { in: ["o14", "o17"] } }, purpose: { startsWith: "ticket: a customer" } } })) === (made[0] ? 2 : 1));
+    if (payer) ok("one Arjun took as money mail: not on the ticket too", !(await db.supportEmail.count({ where: { subject: { startsWith: "Payment failed" } } })));
+    const s2 = await supportMail.supportReadsMail();
+    ok("run again: nothing handled twice", s2?.tickets === 0 && s2.replies === 0 && (await db.supportEmail.count({ where: { ticketId: open.id } })) === 1, s2);
+    ok("every one logged as Support's read", (await db.mailReadLog.count({ where: { agent: "support", message: { providerId: "o17" }, purpose: { startsWith: "ticket: a customer" } } })) === 1);
     supportMail.setTestTicketDrafter(null);
 
     await actions.setMailReadingOn(false);

@@ -14,6 +14,7 @@ import { SelectParamFilter } from "@/components/ui/select-param-filter";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { VisitsTable } from "@/components/visits/visits-table";
 import { Pagination } from "@/components/ui/pagination";
+import { workspaceClock } from "@/lib/time/workspace";
 import { PAGE_SIZES, resolvePage, resolvePageSize, totalPages } from "@/lib/pagination";
 import { visitPurposeValues, visitPurposeLabels, visitStatusValues, visitStatusLabels } from "@/lib/visits";
 
@@ -56,6 +57,24 @@ export default async function VisitsPage({
   ]);
   const w = await getWording();
 
+  // Quick views on a phone (owner, 29 Nov 2026): today, what's coming, what's under way, what's done.
+  const today = (await workspaceClock()).today();
+  const quickHref = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(
+      Object.entries(params).filter(([k, v]) => typeof v === "string" && k !== "page" && k !== "status" && k !== "from" && k !== "to") as [string, string][],
+    );
+    for (const [k, v] of Object.entries(changes)) if (v !== null) next.set(k, v);
+    const q = next.toString();
+    return q ? `/visits?${q}` : "/visits";
+  };
+  const quick = [
+    { label: "Today", href: quickHref({ from: today, to: today }), on: params.from === today && params.to === today && !params.status },
+    { label: "Coming up", href: quickHref({ status: "PLANNED", from: today }), on: params.status === "PLANNED" && params.from === today && !params.to },
+    { label: "Checked in", href: quickHref({ status: "CHECKED_IN" }), on: params.status === "CHECKED_IN" && !params.from },
+    { label: "Done", href: quickHref({ status: "COMPLETED" }), on: params.status === "COMPLETED" && !params.from },
+    { label: "All", href: quickHref({}), on: !params.status && !params.from && !params.to },
+  ];
+
   return (
     <div className="animate-fade-rise">
       <ListHeader
@@ -96,12 +115,29 @@ export default async function VisitsPage({
             <ClearFilters params={["q", "status", "purpose", "rep", "from", "to"]} />
           </>
         }
+        primary={
+          <Link href="/visits/new" className="md:hidden">
+            <Button size="sm">+ Plan</Button>
+          </Link>
+        }
         actions={
-          <Link href="/visits/new">
+          <Link href="/visits/new" className="max-md:hidden">
             <Button size="sm">{slot(w, "Plan visit", "visit", "Plan {one:lower}")}</Button>
           </Link>
         }
       />
+      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0 md:hidden">
+        {quick.map((c) => (
+          <Link
+            key={c.label}
+            href={c.href}
+            aria-current={c.on ? "page" : undefined}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${c.on ? "border-brand bg-brand-subtle text-brand" : "border-line bg-surface text-muted"}`}
+          >
+            {c.label}
+          </Link>
+        ))}
+      </div>
 
       {result.total === 0 && !params.q && !params.status && (
         <Card className="mt-5 px-4 py-3 text-sm text-muted">

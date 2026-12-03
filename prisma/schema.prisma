@@ -571,6 +571,8 @@ enum NotificationType {
   SMART_LIST_MENTION
   /// An answer to a Smart List's public form waits to be accepted (owner, 20 Nov 2026 — Smart Lists phase 4).
   SMART_LIST_SUBMISSION
+  /// Companies newly match a Smart List whose builder asked to be told (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts).
+  SMART_LIST_NEW_MATCHES
   /// A colleague's request came to your help desk, or to you (owner, 25 Nov 2026 — src/lib/desks).
   DESK_REQUEST_NEW
   /// A reply or a change on a help desk request you made or have.
@@ -579,6 +581,20 @@ enum NotificationType {
   DESK_REQUEST_OVERDUE
   /// A help desk request waits for your approval (phase 2).
   DESK_REQUEST_APPROVAL
+  /// A customer's email in your mailbox still waits for your reply — or, as their manager, somebody's (owner, 27 Nov 2026 —
+  /// src/lib/email-followups/unanswered.ts).
+  EMAIL_UNANSWERED
+  /// An email to one of your customer's contacts bounced, or an auto-reply says they've left (src/lib/email-followups/notices.ts).
+  CONTACT_EMAIL_PROBLEM
+  /// A follow-up to a quote you emailed is drafted, waiting for you to send (src/lib/email-followups/quotes.ts).
+  QUOTE_FOLLOW_UP
+  /// The morning summary of the kinds a person chose to have in it (owner, 29 Nov 2026 — src/lib/notifications/triage.ts).
+  NOTIFICATION_DIGEST
+  /// The morning's note of contacts filled from email signatures and new senders waiting (owner, 29 Nov 2026 —
+  /// src/lib/email-contacts/morning.ts).
+  CONTACTS_FROM_EMAIL
+  /// A biometric terminal went quiet during office hours, or came back (owner, 30 Nov 2026 — src/lib/hr/terminal-watch.ts).
+  BIOMETRIC_TERMINAL
 }
 
 /// A statutory filing marked done (owner, 29 Oct 2026 — src/lib/compliance/deadlines.ts): GSTR-1 for October, TDS for
@@ -1463,7 +1479,12 @@ model Company {
   customerStats   CustomerStats?
   /// What it uses that it didn't buy from us — another reseller's firewall, a maker's own subscription (owner, 2 Nov 2026).
   installedElsewhere InstalledElsewhere[]
+  /// The Insights tab (owner, 30 Nov 2026 — src/lib/customers/insights): remarks, the news watch, news found.
+  remarks          CompanyRemark[]
+  newsWatch        CompanyNewsWatch?
+  newsItems        CompanyNewsItem[]
 
+  emailSuggestions EmailContactSuggestion[]
   @@index([stage])
   @@index([legalNameKey])
   @@index([assignedToUserId])
@@ -1794,11 +1815,13 @@ model Contact {
   conversations Conversation[] @relation("ConversationContact")
   webVisitors   WebVisitor[]
 
+  privacyNotices PrivacyNoticeSend[] @relation("PrivacyNoticeSends")
   @@index([companyId])
   @@index([emailStatus])
   @@index([designationId])
   @@map("contacts")
   mailMessages MailMessage[]
+  leftHint     ContactLeftHint?
 }
 
 /**
@@ -3517,6 +3540,8 @@ model TradeDocument {
   revenueAdjustments  RevenueScheduleAdjustment[] @relation("RevenueAdjustmentCreditNote")
   accountingSchedules AccountingSchedule[]        @relation("AccountingScheduleSource")
   paymentFollowUps    PaymentFollowUp[]
+  /// A quote's follow-ups, drafted for its salesperson (src/lib/email-followups/quotes.ts).
+  quoteFollowUps      QuoteFollowUp[]
 
   recurringBillingPeriods RecurringBillingPeriod[]
   tdsChallanLink          TdsChallanLink?          @relation("TdsChallanLinks")
@@ -4958,6 +4983,12 @@ model CollectionSettings {
   senderMode          String  @default("PERSON")
   collectionsFromName String?
   collectionsEmail    String?
+  /**
+   * The payment gateway's charge passed on to the customer on a pay-now link, as a % of what is paid (owner, 30 Nov
+   * 2026); null or 0 for none. GST at 18% goes on top, and the charge is raised as a debit note against the tax invoice
+   * (src/lib/collect/charges.ts). Read and written by name: listed in NOT_YET_EVERYWHERE.
+   */
+  gatewayChargePercent Decimal? @db.Decimal(5, 2)
   updatedByUserId  String?
   updatedAt        DateTime      @updatedAt
 
@@ -5651,6 +5682,27 @@ model Ticket {
   @@map("tickets")
 }
 
+/// What Kabir wrote for a ticket's team (owner, 29 Nov 2026 — src/lib/tickets/kabir.ts): DRAFT, an answer to the
+/// customer's last message for an agent to check and send; SUMMARY, the thread so far, for whoever picks it up. Never
+/// sent to anybody by itself. `basedOn` is what it was written from — the customer's message, or the thread's length —
+/// so a new one is written only when there's something new. No foreign key: it goes with its ticket in the code that
+/// removes one, and a workspace not migrated yet keeps none.
+model TicketAiNote {
+  id           String    @id @default(cuid())
+  ticketId     String
+  kind         String
+  text         String
+  basedOn      String
+  messageCount Int       @default(0)
+  chargedToId  String
+  createdAt    DateTime  @default(now())
+  usedAt       DateTime?
+  dismissedAt  DateTime?
+
+  @@index([ticketId, kind, createdAt])
+  @@map("ticket_ai_notes")
+}
+
 model TicketComment {
   id        String   @id @default(cuid())
   ticketId  String
@@ -6083,6 +6135,24 @@ model NotificationPreference {
 }
 
 /**
+ * Which desktop notifications one person wants (owner, 2 Dec 2026): the groups they turned off, whether the pop-ups
+ * make a sound, and whether they come only in office hours. A row only once they choose; until then the defaults in
+ * src/lib/notifications/desktop.ts. Whether a browser shows them at all is that browser's permission and switch.
+ */
+model DesktopAlertChoice {
+  userId          String   @id
+  /**
+   * Group keys turned off — "chat", "tasks", "people"… An unknown key is ignored, so a group added later is on.
+   */
+  off             String[] @default([])
+  sound           Boolean  @default(true)
+  officeHoursOnly Boolean  @default(false)
+  updatedAt       DateTime @updatedAt
+
+  @@map("desktop_alert_choices")
+}
+
+/**
  * Which notifications this workspace emails, chosen by an admin for everyone (Settings › Email
  * notifications). A row only where the admin has chosen; a type without one keeps its default —
  * src/lib/notifications/email-settings.ts. The admin's choice is final: a person can't turn an
@@ -6208,6 +6278,26 @@ model CustomerEmailSettings {
  * created twice — Postgres treats NULLs as distinct, so plain event-triggered notifications (no
  * dedupeKey) are never deduped against each other.
  */
+/// A notification put off until later from the bell (owner, 29 Nov 2026): out of Needs you until `until`.
+model NotificationSnooze {
+  notificationId String   @id
+  userId         String
+  until          DateTime
+
+  @@index([userId, until])
+  @@map("notification_snoozes")
+}
+
+/// A kind of notification this person would rather read in the morning summary than as it happens (owner, 29 Nov 2026).
+model NotificationDigestPick {
+  userId    String
+  type      NotificationType
+  createdAt DateTime         @default(now())
+
+  @@id([userId, type])
+  @@map("notification_digest_picks")
+}
+
 model Notification {
   id        String           @id @default(cuid())
   userId    String
@@ -6715,6 +6805,50 @@ enum JournalSource {
    * the payer, Cr AR the invoice's customer, so each one's account reads as its documents and payments do.
    */
   GROUP_TRANSFER
+  /**
+   * Money paid back to a customer out of what's left of their payment (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts):
+   * Dr AR the customer, Cr the bank or cash the payment went into; reversed when the gateway says the refund failed.
+   */
+  REFUND
+}
+
+/**
+ * Money paid back to a customer out of a payment's money not set against anything (owner, 29 Nov 2026 —
+ * src/lib/receivables/refunds.ts): by hand (a bank transfer, UPI, cash), or through the gateway the payment came in by
+ * (a Razorpay pay-now link). Counted against the payment wherever what's left of it is worked out — readers ask
+ * `refundedFrom` in a separate query, never as a relation, so a workspace not migrated yet reads none.
+ *
+ * status: DONE (paid back by hand), PENDING (asked of the gateway, not yet processed), PROCESSED, FAILED (the gateway
+ * refused or failed it — no longer counted, its entry reversed on failedAt).
+ */
+model CustomerRefund {
+  id                String        @id @default(cuid())
+  paymentId         String
+  companyId         String
+  /** In the payment's currency, at the payment's own rate (exchangeRate) — so it carries no exchange difference. */
+  amount            Decimal       @db.Decimal(14, 2)
+  currency          String
+  exchangeRate      Decimal       @default(1) @db.Decimal(14, 6)
+  refundedOn        DateTime      @db.Date
+  method            PaymentMethod
+  reference         String?
+  reason            String
+  status            String        @default("DONE")
+  gatewayId         String?
+  providerPaymentId String?
+  providerRefundId  String?
+  failureReason     String?
+  failedAt          DateTime?
+  checkedAt         DateTime?
+  journalEntryId    String?
+  createdById       String
+  createdAt         DateTime      @default(now())
+
+  @@index([paymentId])
+  @@index([companyId])
+  @@index([status, checkedAt])
+  @@index([providerRefundId])
+  @@map("customer_refunds")
 }
 
 /**
@@ -7843,6 +7977,8 @@ model Workbook {
   members     WorkbookMember[]
   repeats     WorkbookRepeat[]
   rowSettings WorkbookRowSettings?
+  /// Which columns its tables show, and in what order (owner, 30 Nov 2026 — src/lib/smart-lists/columns.ts).
+  columnSetups WorkbookColumnSetup[]
 
   @@index([ownerUserId])
   @@index([shared])
@@ -8090,6 +8226,8 @@ model WorkbookView {
   query WorkbookViewQuery?
   /// A view's own settings — a timeline's end column (Smart Lists phase 4).
   options WorkbookViewOptions?
+  /// Which columns this table view shows, and in what order (owner, 30 Nov 2026).
+  columnSetup WorkbookColumnSetup[]
 
   @@index([workbookId, sortOrder])
   @@map("workbook_views")
@@ -8180,6 +8318,40 @@ model WorkbookRowPage {
 
   @@unique([workbookId, companyId])
   @@map("workbook_row_pages")
+}
+
+/**
+ * How a company Smart List keeps up with its filters (owner, 30 Nov 2026: "can smart list be auto updating? … let the admin
+ * decide while creating the smart list" — src/lib/smart-lists/follow.ts). No row is a live list that tells nobody.
+ *
+ *   · `fixed`: only the companies pinned when it was saved (and any added by hand) — filters no longer bring new ones.
+ *   · `keepCalling`: a calling activity takes companies that newly match into its callers' queues.
+ *   · `notifyNew`: the list's builder is told each morning which companies newly joined it.
+ */
+model WorkbookFollow {
+  workbookId  String    @id
+  fixed       Boolean   @default(false)
+  fixedAt     DateTime?
+  keepCalling Boolean   @default(false)
+  notifyNew   Boolean   @default(false)
+  /** When the calling queue was last topped up. */
+  calledAt    DateTime?
+  /** The workspace day the builder was last told. */
+  notifiedOn  String?
+  updatedAt   DateTime  @updatedAt
+
+  @@map("workbook_follows")
+}
+
+/// The companies a Smart List held when its builder was last told (`WorkbookFollow.notifyNew`): what is in it now and not
+/// here has newly joined. No foreign keys — a company or list removed leaves a row the next run clears.
+model WorkbookMemberSeen {
+  workbookId String
+  companyId  String
+  seenAt     DateTime @default(now())
+
+  @@id([workbookId, companyId])
+  @@map("workbook_members_seen")
 }
 
 /// A company added to a Smart List by hand, beside the ones its filters bring.
@@ -8295,6 +8467,23 @@ model WorkbookMember {
 }
 
 /// A view's own settings (Smart Lists phase 4): `{ endPropertyId, scale }` for a timeline.
+/// Which columns a Smart List's table shows and in what order (owner, 30 Nov 2026 — "is there any option to select what all
+/// columns need to be shown"; src/lib/smart-lists/columns.ts): `{ order, hidden }` of column keys — its own columns by id,
+/// Where and Owner, and columns read from the CRM ("crm:city", "crm:contact", …). One row a table: a saved view's
+/// (`viewId`), or the plain Table every list has (`viewId` null). No row: every column of the list, as before.
+model WorkbookColumnSetup {
+  id         String        @id @default(cuid())
+  workbookId String
+  workbook   Workbook      @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  viewId     String?
+  view       WorkbookView? @relation(fields: [viewId], references: [id], onDelete: Cascade)
+  columns    Json
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([workbookId, viewId])
+  @@map("workbook_column_setups")
+}
+
 model WorkbookViewOptions {
   viewId  String       @id
   view    WorkbookView @relation(fields: [viewId], references: [id], onDelete: Cascade)
@@ -9881,6 +10070,23 @@ enum TaxRegime {
 
 // ─── Biometric attendance (eSSL / ZKTeco) ─────────────────────────────────────
 
+/// The last time a terminal's call was refused, and why (owner, 30 Nov 2026: four terminals silent with nothing on
+/// screen to say what was wrong — src/lib/hr/device-refusals.ts). Written at most once a minute a terminal; shown on
+/// Biometric while it is newer than the terminal's last good call. No foreign key: a terminal deleted leaves a row
+/// nobody reads.
+model BiometricDeviceRefusal {
+  deviceId    String   @id
+  /// ADDRESS, NO_ADDRESS, KEY_MISSING, KEY_WRONG, LOCKED_OUT or UPLOAD_NOT_ALLOWED.
+  reason      String
+  /// The address the call came from, as the server's proxy reported it; null where none was known.
+  fromAddress String?
+  at          DateTime @default(now())
+  /// Refusals since it last got through.
+  count       Int      @default(1)
+
+  @@map("biometric_device_refusals")
+}
+
 /**
  * A fingerprint or face terminal on the office network.
  * eSSL terminals are ZKTeco devices under the badge, and they speak the ADMS "iclock" protocol:
@@ -9958,8 +10164,22 @@ model BiometricDevice {
   updatedAt DateTime @updatedAt
 
   punches BiometricPunch[]
+  /// Whether HR was told it went quiet (owner, 30 Nov 2026 — src/lib/hr/terminal-watch.ts).
+  offlineAlert BiometricDeviceAlert?
 
   @@map("biometric_devices")
+}
+
+/// A terminal HR was told is offline (owner, 30 Nov 2026 — "shouldn't there be a green and red dot for live connection
+/// status"; src/lib/hr/terminal-watch.ts): when it was last heard from as the alert went out, so it is told once, and
+/// told again when it comes back — then the row goes.
+model BiometricDeviceAlert {
+  deviceId  String          @id
+  device    BiometricDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  lastSeen  DateTime
+  alertedAt DateTime        @default(now())
+
+  @@map("biometric_device_alerts")
 }
 
 /**
@@ -12808,6 +13028,8 @@ model MarketingMessage {
   @@index([contactId, sentAt])
   @@index([formInviteId])
   @@index([tradeDocumentId])
+  /// WhatsApp's delivered and read receipts find the message by Meta's id (src/lib/inbox/server.ts applyWhatsAppStatus).
+  @@index([providerMessageId])
   @@map("marketing_messages")
 }
 
@@ -12852,6 +13074,61 @@ enum ConsentSource {
   CONTRACT
   PREFERENCE_CENTRE
   CAMPAIGN_LINK
+  /**
+   * Somebody the business already dealt with, with no opt-in on record, told by the workspace's privacy notice what is
+   * kept and why and how to stop it (owner, 28 Nov 2026 — DPDP toolkit, src/lib/privacy): marketable until they withdraw.
+   */
+  NOTICE
+}
+
+/**
+ * The workspace's privacy settings for the people in its CRM (owner, 28 Nov 2026 — the DPDP toolkit, src/lib/privacy):
+ * who answers their grievances, and which version of its privacy notice is current.
+ */
+model PrivacySettings {
+  id             String   @id @default("default")
+  grievanceName  String?
+  grievanceEmail String?
+  /** The current notice's version (PrivacyNotice.version); 0 before one is written. */
+  noticeVersion  Int      @default(0)
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+
+  @@map("privacy_settings")
+}
+
+/** Each version of the workspace's privacy notice, kept as it was — what somebody was told is what they were sent. */
+model PrivacyNotice {
+  version     Int      @id
+  subject     String
+  body        String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  sends PrivacyNoticeSend[]
+
+  @@map("privacy_notices")
+}
+
+/** A privacy notice owed to one contact, and its sending: WAITING, SENT, FAILED or SKIPPED (with why). */
+model PrivacyNoticeSend {
+  id         String        @id @default(cuid())
+  contactId  String
+  contact    Contact       @relation("PrivacyNoticeSends", fields: [contactId], references: [id], onDelete: Cascade)
+  version    Int
+  notice     PrivacyNotice @relation(fields: [version], references: [version], onDelete: Restrict)
+  email      String
+  status     String        @default("WAITING")
+  reason     String?
+  /** "existing contacts", or the list it was owed for. */
+  origin     String
+  queuedById String?
+  queuedAt   DateTime      @default(now())
+  sentAt     DateTime?
+
+  @@unique([contactId, version])
+  @@index([status, queuedAt])
+  @@map("privacy_notice_sends")
 }
 
 /**
@@ -14993,6 +15270,27 @@ model AppOnceKey {
 }
 
 /**
+ * The gateway charge added to a pay-now link (owner, 30 Nov 2026 — src/lib/collect/charges.ts): the link's amount is
+ * what was owed plus `charge` plus `tax` on it. Once paid, the charge is raised as a draft debit note against the tax
+ * invoice (`debitNoteId`) — for a proforma's link, against the invoice raised from it — and the money already received
+ * is applied to that note when it is issued. Goes with its link; no foreign keys, as proforma_advances.
+ */
+model PaymentLinkCharge {
+  linkId         String   @id
+  /** The % it was worked out at, kept as it was when the link was made. */
+  percent        Decimal  @db.Decimal(5, 2)
+  /** The charge, before GST. */
+  charge         Decimal  @db.Decimal(12, 2)
+  taxRatePercent Decimal  @db.Decimal(5, 2)
+  tax            Decimal  @db.Decimal(12, 2)
+  debitNoteId    String?
+  createdAt      DateTime @default(now())
+
+  @@index([debitNoteId])
+  @@map("payment_link_charges")
+}
+
+/**
  * An advance received against a proforma invoice (owner, 17 Nov 2026): the payment itself is an ordinary one on the
  * customer's account — booked as an advance, unapplied — and this says which proforma it was for. When a tax invoice
  * converted from that proforma is issued (directly, or from the orders punched from it), what is still unapplied of
@@ -15922,11 +16220,31 @@ model VisitorEntry {
    * Set when this visit was pre-registered rather than walked in.
    */
   invite     VisitorInvite?     @relation("EntryFromInvite")
+  exit       VisitorExit?
 
   @@index([checkedInAt])
   @@index([hostUserId])
   @@index([status])
   @@map("visitor_entries")
+}
+
+/**
+ * How a visit can end and how it did (owner, 30 Nov 2026 — "Leaving? Sign out" on the reception tablet, and a sign-out
+ * link in the welcome email; src/lib/visitors/leaving.ts). Its own table, so visitor_entries and its readers are
+ * untouched. `tokenHash`: the SHA-256 of the one-time link the welcome email carried, kept after use so the link can
+ * say they have left (it signs out only once). `via`: TABLET
+ * or LINK when the visitor signed themselves out; null when reception did, or nobody yet.
+ */
+model VisitorExit {
+  entryId   String       @id
+  entry     VisitorEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  tokenHash String?      @unique
+  via       String?
+  emailedAt DateTime?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@map("visitor_exits")
 }
 
 /**
@@ -17624,9 +17942,25 @@ model CustomFieldDefinition {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
+  brandScope  CustomFieldBrandScope?
+
   @@unique([entity, key])
   @@index([entity, archivedAt, sortOrder])
   @@map("custom_field_definitions")
+}
+
+/**
+ * A product or order field that belongs to some brands only (owner, 29 Nov 2026 — "Tenant ID" on Microsoft orders,
+ * "Contract number" on Autodesk's): shown, asked for and required only where the product's brand is one of these. No
+ * row, every brand. Its own table, so the definitions table and its readers are untouched (src/lib/custom-fields/server.ts).
+ */
+model CustomFieldBrandScope {
+  definitionId String                @id
+  definition   CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
+  brandIds     String[]
+  updatedAt    DateTime @updatedAt
+
+  @@map("custom_field_brands")
 }
 
 /**
@@ -17851,6 +18185,69 @@ model MarketingAsset {
   @@map("marketing_assets")
 }
 
+/**
+ * A remark on a customer (owner, 30 Nov 2026 — the Insights tab, src/lib/customers/insights): what the account manager
+ * knows that the records don't. Added by anybody who may edit the customer, read by anybody who may see it. One may be
+ * pinned as the account plan. `kind`: RELATIONSHIP, RISK, OPPORTUNITY or NEXT_STEP — a RISK remark of the last 90 days
+ * lowers the health score.
+ */
+model CompanyRemark {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind       String    @default("RELATIONSHIP")
+  body       String
+  pinned     Boolean   @default(false)
+  authorId   String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  @@index([companyId, createdAt])
+  @@map("company_remarks")
+}
+
+/**
+ * News looked for weekly for this customer, because its account manager turned it on (owner, 30 Nov 2026). "Check for
+ * news" works on any customer without it.
+ */
+model CompanyNewsWatch {
+  companyId String   @id
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  byUserId  String?
+  checkedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@map("company_news_watch")
+}
+
+/**
+ * A piece of public news about a customer, from Google News (owner, 30 Nov 2026), with Deskzo AI's one line on it and
+ * the action it suggests. Only public facts were searched; nothing from the workspace went to the AI. `action`: LEAD,
+ * TASK, CONTACT, RISK or NONE.
+ */
+model CompanyNewsItem {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title       String
+  url         String
+  source      String?
+  publishedAt DateTime?
+  summary     String?
+  suggestion  String?
+  action      String    @default("NONE")
+  /// Set once somebody dismissed it, or acted on it.
+  dismissedAt DateTime?
+  actedAt     DateTime?
+  actedById   String?
+  createdAt   DateTime  @default(now())
+
+  @@unique([companyId, url])
+  @@index([companyId, publishedAt])
+  @@map("company_news_items")
+}
+
 /// A block or a run of blocks saved in the email builder to reuse in any email — a header with a partner's logo, a
 /// footer (owner, 1 Nov 2026). Shared by everybody who designs the workspace's emails; `blocks` is a list of
 /// src/lib/marketing/email-design.ts blocks, given new ids each time they're dropped in.
@@ -17863,6 +18260,11 @@ model InstalledElsewhere {
   company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   /// As typed — "Sophos XGS 136", "Google Workspace Business Standard". `itemId` when it is one of our own items.
   productName String
+  /// Who makes it, as typed — "Adobe", "Sophos", "Microsoft" (owner, 29 Nov 2026). Null when not said.
+  brand       String?
+  /// The customer's own number for it with the maker — an Adobe VIP number, a Microsoft tenant ID, an Autodesk contract
+  /// number (owner, 30 Nov 2026: "VIP/Tenant … these are product specific"). Shown as "VIP / Tenant ID". Null when not said.
+  licenceId   String?
   itemId      String?
   /// One of ELSEWHERE_CATEGORIES (src/lib/customers/elsewhere.ts), or null.
   category    String?
@@ -20866,6 +21268,7 @@ model InboxChannel {
   conversations Conversation[]
   knowledgePages InboxKnowledgePage[]
   webVisitors    WebVisitor[]
+  appLink        InboxWhatsAppLink?
 
   @@map("inbox_channels")
 }
@@ -20975,11 +21378,27 @@ model Conversation {
   messages ConversationMessage[]
   reads    ConversationRead[]
   webVisitors WebVisitor[]
+  snooze   ConversationSnooze?
 
   @@index([status, lastMessageAt])
   @@index([assignedToUserId, status])
   @@index([channelId, waId])
   @@map("conversations")
+}
+
+/**
+ * A conversation snoozed (owner, 27 Nov 2026 — Deskzo Inbox phase 1): out of the open lists until `until`, or until the
+ * customer writes, whichever is first. Its own table, so the conversations table and its readers are untouched.
+ */
+model ConversationSnooze {
+  conversationId String       @id
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  until          DateTime
+  byUserId       String?
+  createdAt      DateTime     @default(now())
+
+  @@index([until])
+  @@map("conversation_snoozes")
 }
 
 model ConversationMessage {
@@ -21008,10 +21427,37 @@ model ConversationMessage {
   mediaMime      String?
   mediaName      String?
   file           ConversationFile?
+  /**
+   * WHATSAPP: sent by the business from the WhatsApp Business app on the phone, on a number connected through it
+   * (InboxWhatsAppLink) — Meta's echo of it, not something sent from Deskzo.
+   */
+  fromPhoneApp   Boolean               @default(false)
   createdAt      DateTime              @default(now())
 
   @@index([conversationId, createdAt])
   @@map("conversation_messages")
+}
+
+/**
+ * A WhatsApp number connected from the WhatsApp Business app (owner, 27 Nov 2026 — Meta's "coexistence"): the
+ * business keeps chatting on the phone, and the number is on Deskzo's own Meta app too, through Embedded Signup.
+ * Its token is the business's own, from that sign-up, and only works for its WhatsApp Business account; Meta's calls
+ * come to Deskzo's one address (src/app/api/inbox/public/meta), which finds the workspace by the number
+ * (the control plane's WhatsAppNumberRoute). A number set up by hand has none of this.
+ */
+model InboxWhatsAppLink {
+  id            String       @id @default(cuid())
+  channelId     String       @unique
+  channel       InboxChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /** The WhatsApp Business account the number is in. */
+  wabaId        String
+  /** The business's token from the sign-up, encrypted with the workspace's key. */
+  tokenCipher   String
+  connectedById String?
+  connectedAt   DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@map("inbox_whatsapp_links")
 }
 
 /**
@@ -21742,6 +22188,89 @@ model MailReadGrant {
   @@map("mail_read_grants")
 }
 
+/// "Contacts from email" (owner, 27 Nov 2026 — src/lib/email-contacts): somebody who wrote to a mailbox it reads and isn't a
+/// contact yet, with what their signature says — offered on Contacts › Suggested from email to add in one click. One row
+/// an address; each email from them adds to it.
+/// A contact's blanks filled from an email signature (owner, 29 Nov 2026 — "Contacts from email", src/lib/email-contacts):
+/// what each field was and became, whose mailbox the email was read in, and the email — for Contacts › Updated from email
+/// and its Undo, which puts a field back only while it still holds what was filled. No foreign key: a contact deleted
+/// takes its fills with it in the code that removes one, and a workspace not migrated yet records none.
+model EmailContactFill {
+  id            String    @id @default(cuid())
+  contactId     String
+  companyId     String?
+  /// Whose mailbox the email was read in.
+  mailboxUserId String
+  fromEmail     String
+  subject       String?
+  /// [{ field: "phone" | "linkedinUrl" | "designationId", before, after, shown }] — `shown` is the value in words.
+  fields        Json
+  filledAt      DateTime  @default(now())
+  undoneAt      DateTime?
+  undoneById    String?
+
+  @@index([filledAt])
+  @@index([contactId])
+  @@index([mailboxUserId, filledAt])
+  @@map("email_contact_fills")
+}
+
+model EmailContactSuggestion {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  fullName       String?
+  company        String?
+  designation    String?
+  mobile         String?
+  officePhone    String?
+  alternateEmail String?
+  website        String?
+  linkedIn       String?
+  address        String?
+  /// Whose customer-or-vendor points it shares (src/lib/email-contacts/parse.ts `typeKey`): the company's domain, or the address.
+  typeKey        String
+  /// The company Deskzo has already by the sender's domain, when there is exactly one: the contact is added to it.
+  companyId      String?
+  company_       Company?  @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  /// The people whose mailboxes it was read in — who may see it.
+  seenBy         String[]  @default([])
+  emails         Int       @default(1)
+  lastSubject    String?
+  firstSeenAt    DateTime
+  lastSeenAt     DateTime
+  /// OPEN, ADDED (a contact made from it), DISMISSED ("Not now").
+  status         String    @default("OPEN")
+  contactId      String?
+  decidedById    String?
+  decidedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, lastSeenAt])
+  @@index([typeKey])
+  @@map("email_contact_suggestions")
+}
+
+/// Customer-or-vendor points summed over every email from one company (or one free-mail address), as the Excel sheet kept them.
+model EmailTypeScore {
+  key       String   @id
+  customer  Int      @default(0)
+  vendor    Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@map("email_type_scores")
+}
+
+/// The Skip List of "Contacts from email": an address, a domain (its subdomains too) or a word in the address — never read as a contact.
+model EmailContactSkip {
+  id          String   @id @default(cuid())
+  entry       String   @unique
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@map("email_contact_skips")
+}
+
 /// Where reading a person's mailbox has got to: mail received or sent after `since` is read next.
 model MailReadCursor {
   userId    String    @id
@@ -21783,7 +22312,8 @@ model MailMessage {
   contact        Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
   createdAt      DateTime @default(now())
 
-  readLogs MailReadLog[]
+  readLogs   MailReadLog[]
+  unanswered EmailUnanswered?
 
   @@unique([userId, providerId])
   @@index([companyId, sentAt])
@@ -21804,6 +22334,102 @@ model MailReadLog {
   @@index([messageId])
   @@index([agent, at])
   @@map("mail_read_logs")
+}
+
+/// Email follow-ups (owner, 27 Nov 2026 — src/lib/email-followups): three switches, each off until an admin turns it on.
+/// Waiting replies and bounced or left addresses read only the mailboxes the "Follow-ups" reader may read (MailReadGrant);
+/// quote follow-ups read no mailbox.
+model EmailFollowUpSettings {
+  id                 String   @id @default("global")
+  /// Remind people about a customer's email still waiting for their reply.
+  unansweredOn       Boolean  @default(false)
+  /// Hours after the email before the mailbox's owner is reminded.
+  nudgeAfterHours    Int      @default(24)
+  /// Hours after the email before their manager is told as well; 0 for never.
+  escalateAfterHours Int      @default(48)
+  /// A bounced email marks the contact's address as not working; an auto-reply saying they've left is passed on.
+  bouncesOn          Boolean  @default(false)
+  /// Follow-ups to an emailed quote, drafted for its salesperson to send.
+  quotesOn           Boolean  @default(false)
+  /// Days after the quote was emailed for the first and the second follow-up; 0 for none.
+  quoteFirstDays     Int      @default(3)
+  quoteSecondDays    Int      @default(7)
+  /// Days before the quote's valid-until date for the last one; 0 for none.
+  quoteExpiryDays    Int      @default(2)
+  updatedById        String?
+  updatedAt          DateTime @updatedAt
+
+  @@map("email_followup_settings")
+}
+
+/// A customer's email looked at for a reply (src/lib/email-followups/unanswered.ts): whether it needs one, its reader
+/// reminded once and their manager told once while it waits, and when a reply was seen. One row an email.
+model EmailUnanswered {
+  id          String      @id @default(cuid())
+  messageId   String      @unique
+  message     MailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  /// The mailbox's owner — whose reply it waits for.
+  userId      String
+  companyId   String
+  /// null while it waits; ANSWERED (a reply was seen) or PASSED (no reply needed — `reason` says why).
+  outcome     String?
+  reason      String?
+  nudgedAt    DateTime?
+  managerId   String?
+  escalatedAt DateTime?
+  closedAt    DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([outcome, createdAt])
+  @@index([userId, outcome])
+  @@map("email_unanswered")
+}
+
+/// An auto-reply saying a contact has left their company (src/lib/email-followups/notices.ts): their account manager told
+/// once, with any other address it gave. Marking them left stays a person's decision.
+model ContactLeftHint {
+  id          String   @id @default(cuid())
+  contactId   String   @unique
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  /// The line of the auto-reply that said so.
+  said        String
+  /// Other addresses it gave — "please write to …".
+  otherEmails String[] @default([])
+  /// The mailbox it arrived in.
+  userId      String
+  toldUserId  String?
+  createdAt   DateTime @default(now())
+
+  @@map("contact_left_hints")
+}
+
+/// A follow-up to a quote that was emailed (src/lib/email-followups/quotes.ts): drafted from a template a few days after
+/// it went and shortly before it expires, waiting for its salesperson — WAITING, SENT, or SKIPPED (set aside, stopped,
+/// or no longer needed: `error` says why) — and sent as a reply in the quote's own email thread.
+model QuoteFollowUp {
+  id         String        @id @default(cuid())
+  documentId String
+  document   TradeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// 1 and 2: days after it was emailed; 3: before it expires.
+  step       Int
+  /// The salesperson it waits for and goes from.
+  ownerId    String
+  status     String        @default("WAITING")
+  subject    String
+  body       String
+  /// Who it goes to: the people the quote was emailed to.
+  contactIds String[]      @default([])
+  sentAt     DateTime?
+  sentTo     String?
+  error      String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([documentId, step])
+  @@index([ownerId, status])
+  @@index([status, createdAt])
+  @@map("quote_follow_ups")
 }
 
 /// An order entered after the fact (owner, 23 Nov 2026: "can a temporary option be given so old orders can be added?" —
@@ -22237,4 +22863,187 @@ model QuoteRequestLine {
 
   @@index([requestId])
   @@map("quote_request_lines")
+}
+
+/// A reaction on a lead's note, from the Leads list's side preview (owner, 29 Nov 2026 — src/actions/lead-preview.ts): one of
+/// each emoji a person, toggled.
+model ActivityReaction {
+  id         String   @id @default(cuid())
+  activityId String
+  userId     String
+  emoji      String
+  createdAt  DateTime @default(now())
+
+  @@unique([activityId, userId, emoji])
+  @@index([activityId])
+  @@map("activity_reactions")
+}
+
+/// The stage path under a lead's title (owner, 28 Nov 2026 — src/lib/leads/stage-path.ts): on unless an admin switches it off.
+model LeadStagePath {
+  id          String   @id @default("global")
+  showPath    Boolean  @default(true)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("lead_stage_path")
+}
+
+/// Starting a WhatsApp chat from a lead or contact (owner, 27 Nov 2026 — src/lib/inbox/start-chat.ts): off until an admin
+/// switches it on, from the numbers they allow, with the templates they list, and at most so many a person a day.
+model InboxWhatsappStart {
+  id          String   @id @default("global")
+  enabled     Boolean  @default(false)
+  fromTeam    Boolean  @default(true)
+  fromOwn     Boolean  @default(true)
+  dailyCap    Int?
+  templates   Json     @default("[]")
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("inbox_whatsapp_start")
+}
+
+/**
+ * A WhatsApp message template as Meta has it (owner, 27 Nov 2026 — src/lib/inbox/templates.ts): written here and sent to
+ * Meta for approval, or brought in from WhatsApp Manager by a sync. One WhatsApp Business account's, by name and language.
+ * Status is Meta's own word (DRAFT until sent): APPROVED, PENDING, REJECTED, PAUSED, DISABLED…
+ */
+model WhatsAppTemplate {
+  id             String    @id @default(cuid())
+  wabaId         String
+  /** Meta's id for it, once sent. */
+  metaId         String?
+  name           String
+  language       String
+  /** MARKETING, UTILITY or AUTHENTICATION. */
+  category       String
+  status         String    @default("DRAFT")
+  /** TEXT, IMAGE, VIDEO, DOCUMENT or LOCATION; null, no header. */
+  headerFormat   String?
+  headerText     String?
+  body           String
+  footer         String?
+  /** [{ type: QUICK_REPLY | URL | PHONE_NUMBER, text, url?, phone? }] */
+  buttons        Json      @default("[]")
+  /** Sample words for each blank, {{1}} first — Meta asks for them. */
+  examples       Json      @default("[]")
+  rejectedReason String?
+  createdById    String?
+  submittedAt    DateTime?
+  syncedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([wabaId, name, language])
+  @@index([status, name])
+  @@map("whatsapp_templates")
+}
+
+/**
+ * The WhatsApp Business account behind the inbox's own token (Settings › Customer inbox), for its templates. A number
+ * connected from the WhatsApp Business app brings its account with it (InboxWhatsAppLink.wabaId).
+ */
+model InboxWhatsAppAccount {
+  id          String   @id @default("global")
+  wabaId      String
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("inbox_whatsapp_account")
+}
+
+/**
+ * What the workspace uses WhatsApp for besides the inbox (owner, 28 Nov 2026 — src/lib/whatsapp-uses): documents sent
+ * from their page, the pay-now link, and reminders — renewals, payments, appointments. One row a use, each off until an
+ * admin switches it on in Settings › WhatsApp messages, with the Meta-approved template it goes as.
+ */
+model WhatsAppUse {
+  /// The use's key in src/lib/whatsapp-uses/catalogue.ts.
+  key          String   @id
+  enabled      Boolean  @default(false)
+  /// The approved template's name, as Meta has it.
+  templateName String?
+  /// The use's own choices — an appointment's hours before, say.
+  options      Json     @default("{}")
+  updatedById  String?
+  updatedAt    DateTime @updatedAt
+
+  @@map("whatsapp_uses")
+}
+
+/**
+ * One WhatsApp a use sent by itself, by a key naming what it was about (`appt:<booking>:<hours>`, `renewal:<order>:<day>`)
+ * — so a reminder goes once, however many heartbeats see it due.
+ */
+model WhatsAppUseSend {
+  key       String   @id
+  useKey    String
+  ok        Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([useKey, createdAt])
+  @@map("whatsapp_use_sends")
+}
+
+/**
+ * Lead scoring's switches (owner, 28 Nov 2026 — Settings › Lead scoring, src/lib/leads/score.ts): the kinds of signal
+ * the workspace leaves out of its leads' scores. None by default.
+ */
+model LeadScoreSettings {
+  id          String   @id @default("global")
+  /// SignalGroup keys left out: replies, calls, quotes, meetings, email, website, tasks, learning.
+  off         String[] @default([])
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("lead_score_settings")
+}
+
+/**
+ * What the workspace's own won and lost leads teach the score (src/lib/leads/score-learn.ts), worked out again each day:
+ * each attribute's win rate and how far it moves that attribute's points.
+ */
+model LeadScoreModel {
+  id         String   @id @default("global")
+  /// { overall, closed, lessons: { "source:REFERRAL": { delta, rate, n }, … } }
+  data       Json
+  closed     Int
+  wins       Int
+  computedAt DateTime
+
+  @@map("lead_score_model")
+}
+
+/**
+ * A lead's last score before it was won or lost — what the accuracy report reads ("hot leads were won 41% of the time").
+ */
+model LeadScoreOutcome {
+  leadId   String   @id
+  score    Int
+  grade    String
+  /// WON, LOST or DISQUALIFIED.
+  outcome  String
+  closedAt DateTime @default(now())
+
+  @@index([closedAt])
+  @@map("lead_score_outcomes")
+}
+
+/**
+ * A note about a person (owner, 29 Nov 2026 — the contact card, src/lib/contacts/card.ts): written on the card that opens
+ * from their name on a lead, a company or the Contacts list — about them, not one deal.
+ */
+model ContactNote {
+  id        String   @id @default(cuid())
+  contactId String
+  /// Their company, kept so a note is read through the account it is on.
+  companyId String
+  authorId  String?
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([contactId, createdAt])
+  @@map("contact_notes")
 }

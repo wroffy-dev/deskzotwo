@@ -3,25 +3,21 @@ import { ListFilter, Plus } from "lucide-react";
 import type { ProjectHealth, ProjectStatus } from "@prisma/client";
 import { isModuleEnabled } from "@/actions/module";
 import { ModuleDisabledNotice } from "@/components/settings/module-disabled-notice";
-import { listProjects } from "@/actions/project";
+import { listProjectCards, listProjectTimeline } from "@/actions/project";
+import { listProjectTypes } from "@/actions/project-document";
+import { getProjectsView } from "@/actions/projects-view";
+import { ProjectBoard, ProjectList } from "@/components/projects/project-board";
+import { ProjectTimeline } from "@/components/projects/project-timeline";
+import { ProjectsViewSwitch } from "@/components/projects/projects-view-switch";
+import { workspaceClock } from "@/lib/time/workspace";
 import { hasEffectivePermission } from "@/actions/permission";
 import { requireUser } from "@/lib/session";
-import {
-  daysLate,
-  isClosed,
-  milestoneProgress,
-  projectHealthLabels,
-  projectHealthTone,
-  projectStatusLabels,
-  projectStatusTone,
-} from "@/lib/projects/status";
-import { Badge, Card, CardContent } from "@/components/ui/card";
+import { projectHealthLabels, projectStatusLabels } from "@/lib/projects/status";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ClearFilters, ToolbarSearch } from "@/components/ui/filter-toolbar";
 import { ListHeader } from "@/components/ui/list-header";
 import { SelectParamFilter } from "@/components/ui/select-param-filter";
-import { formatCurrency } from "@/lib/utils";
-import { formatCalendarDay } from "@/lib/time/zone";
 
 /**
  * Every project this person is on.
@@ -33,39 +29,54 @@ import { formatCalendarDay } from "@/lib/time/zone";
 export default async function ProjectsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; health?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; health?: string; view?: string; manager?: string; type?: string; mine?: string }>;
 }) {
   if (!(await isModuleEnabled("projects"))) return <ModuleDisabledNotice moduleKey="projects" />;
 
   const params = await searchParams;
   const user = await requireUser();
-  const [projects, canManage] = await Promise.all([
-    listProjects({
-      q: params.q,
-      status: (params.status as ProjectStatus) || undefined,
-      health: (params.health as ProjectHealth) || undefined,
-    }),
+  // Board or List (owner, 29 Nov 2026): the address says, else the one used last.
+  const view = params.view === "list" || params.view === "board" || params.view === "timeline" ? params.view : await getProjectsView();
+  const shared = {
+    q: params.q,
+    health: (params.health as ProjectHealth) || undefined,
+    managerId: params.manager || undefined,
+    typeId: params.type || undefined,
+    mineOnly: params.mine === "1",
+  };
+  const [projects, board, timeline, canManage, types, clock] = await Promise.all([
+    // The list shows what a card does (owner, 29 Nov 2026), so it reads the cards too.
+    view === "list" ? listProjectCards({ ...shared, status: (params.status as ProjectStatus) || undefined }).then((r) => r.cards) : Promise.resolve([]),
+    view === "board" ? listProjectCards(shared) : Promise.resolve(null),
+    view === "timeline" ? listProjectTimeline(shared) : Promise.resolve(null),
     hasEffectivePermission(user.id, "projects.manage"),
+    listProjectTypes(),
+    workspaceClock(),
   ]);
+  // Managers to filter by: those of the projects shown, and whoever is picked.
+  const managerRows = view === "board" ? (board?.cards ?? []).map((c) => c.manager) : view === "timeline" ? (timeline ?? []).map((p) => p.manager) : projects.map((p) => p.manager);
+  const managers = [...new Map(managerRows.filter((m): m is { id: string; name: string } => !!m).map((m) => [m.id, m])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const live = (board?.cards ?? []).filter((c) => c.status !== "COMPLETED" && c.status !== "CANCELLED").length;
 
-  const now = new Date();
 
   return (
     <div className="animate-fade-rise">
       <ListHeader
         title="Projects"
-        subtitle="Delivered work, visible to the people on it."
+        subtitle={view === "board" ? `${live} live · delivered work, visible to the people on it` : "Delivered work, visible to the people on it."}
         search={<ToolbarSearch paramName="q" placeholder="Search" label="Search projects, customers or references" />}
         filters={
           <>
-            <SelectParamFilter
-              variant="pill"
-              icon={<ListFilter />}
-              paramName="status"
-              label="Status"
-              allLabel="Any status"
-              options={Object.entries(projectStatusLabels).map(([value, label]) => ({ value, label }))}
-            />
+            {view === "list" && (
+              <SelectParamFilter
+                variant="pill"
+                icon={<ListFilter />}
+                paramName="status"
+                label="Status"
+                allLabel="Any status"
+                options={Object.entries(projectStatusLabels).map(([value, label]) => ({ value, label }))}
+              />
+            )}
             <SelectParamFilter
               variant="pill"
               icon={<ListFilter />}
@@ -74,22 +85,36 @@ export default async function ProjectsPage({
               allLabel="Any health"
               options={Object.entries(projectHealthLabels).map(([value, label]) => ({ value, label }))}
             />
-            <ClearFilters params={["q", "status", "health"]} />
+            <SelectParamFilter variant="pill" icon={<ListFilter />} paramName="manager" label="Manager" allLabel="Any manager" options={managers.map((m) => ({ value: m.id, label: m.name }))} />
+            {types.length > 0 && <SelectParamFilter variant="pill" icon={<ListFilter />} paramName="type" label="Type" allLabel="Any type" options={types.map((t) => ({ value: t.id, label: t.name }))} />}
+            <SelectParamFilter variant="pill" icon={<ListFilter />} paramName="mine" label="Whose" allLabel="All I can see" options={[{ value: "1", label: "Mine" }]} />
+            <ClearFilters params={["q", "status", "health", "manager", "type", "mine"]} />
           </>
         }
         actions={
-          canManage && (
-            <Link href="/projects/new">
-              <Button size="sm">
-                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                New project
-              </Button>
-            </Link>
-          )
+          <>
+            <ProjectsViewSwitch view={view} />
+            {canManage && (
+              <Link href="/projects/new">
+                <Button size="sm">
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  New project
+                </Button>
+              </Link>
+            )}
+          </>
         }
       />
 
-      {projects.length === 0 ? (
+      {view === "board" && board ? (
+        <div className="mt-5">
+          <ProjectBoard cards={board.cards} today={clock.today()} canManage={board.canManage} />
+        </div>
+      ) : view === "timeline" && timeline ? (
+        <div className="mt-5">
+          <ProjectTimeline projects={timeline} today={clock.today()} />
+        </div>
+      ) : projects.length === 0 ? (
         <Card className="mt-5">
           <CardContent className="py-10 text-center text-sm text-muted">
             Nothing here. Either there are no projects yet, or you haven&apos;t been added to any —
@@ -97,60 +122,8 @@ export default async function ProjectsPage({
           </CardContent>
         </Card>
       ) : (
-        <div className="mt-5 space-y-3">
-          {projects.map((p) => {
-            const progress = milestoneProgress(p.milestones.map((m) => ({ completedAt: m.completedAt ? new Date(m.completedAt) : null })));
-            const late = daysLate(
-              {
-                targetEndDate: p.targetEndDate ? new Date(p.targetEndDate) : null,
-                actualEndDate: p.actualEndDate ? new Date(p.actualEndDate) : null,
-                status: p.status,
-              },
-              now,
-            );
-            return (
-              <Link key={p.id} href={`/projects/${p.id}`} className="block">
-                <Card className="transition hover:border-line-strong">
-                  <CardContent className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs text-subtle">{p.code}</span>
-                        <span className="text-sm font-medium text-text">{p.name}</span>
-                        <Badge tone={projectStatusTone[p.status]}>{projectStatusLabels[p.status]}</Badge>
-                        {!isClosed(p.status) && p.health !== "ON_TRACK" && (
-                          <Badge tone={projectHealthTone[p.health]}>{projectHealthLabels[p.health]}</Badge>
-                        )}
-                      </div>
-                      <p className="mt-1 text-sm text-muted">
-                        {p.company.name}
-                        {p.type && ` · ${p.type.name}`}
-                        {p.manager && ` · ${p.manager.name}`}
-                      </p>
-                      <p className="mt-0.5 text-xs text-subtle">
-                        {/* A typed day, held at UTC midnight: the day itself. */}
-                        {p.targetEndDate && `Promised ${formatCalendarDay(p.targetEndDate)}`}
-                        {/* Said plainly, because a slipping project is the one thing a list of
-                            projects exists to surface. */}
-                        {late !== null && <span className="text-danger"> · {late} days late</span>}
-                        {p._count.risks > 0 && ` · ${p._count.risks} risk${p._count.risks === 1 ? "" : "s"}`}
-                      </p>
-                    </div>
-
-                    <div className="shrink-0 text-right">
-                      {p.value != null && (
-                        <div className="text-sm font-medium text-text">{formatCurrency(Number(p.value))}</div>
-                      )}
-                      {progress.percent !== null && (
-                        <div className="mt-1 text-xs text-muted">
-                          {progress.done}/{progress.total} milestones
-                        </div>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            );
-          })}
+        <div className="mt-5">
+          <ProjectList cards={projects} today={clock.today()} />
         </div>
       )}
     </div>

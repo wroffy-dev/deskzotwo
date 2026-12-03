@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Check, Eye, KeyRound, Laptop, Minus, ShieldAlert, Sparkles } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { shortRupees, weekly, type ActivityIcon, type ChartData, type ChartType, type RowsData, type SeriesData, type Tone } from "@/lib/dashboard/charts";
+import { DrillView, ForecastView, Headline, PeopleView, TabsView } from "@/components/dashboard/insight-charts";
 
 /**
  * The dashboard's charts, drawn from the figures src/lib/dashboard/data.ts hands over.
@@ -77,8 +78,28 @@ export function ChartView({
           empty="No tasks finished in this period."
         />
       );
-    case "series":
-      return <SeriesChart mode={type === "line" || type === "area" ? type : "bar"} plot={plotOf(data, type)} height={height} empty="Nothing in this period yet." />;
+    case "series": {
+      const plot = { ...plotOf(data, type), ...(data.percent ? { unit: "%", yMax: 100 } : {}) };
+      const mode = type === "line" || type === "area" ? type : "bar";
+      // A figure above the chart — retention, the conversion trend (owner, 29 Nov 2026).
+      if (data.headline) {
+        return (
+          <div className="flex flex-col gap-2" style={{ height }}>
+            <Headline {...data.headline} />
+            <SeriesChart mode={mode} plot={plot} height={height - 44} empty="Nothing to show yet." />
+          </div>
+        );
+      }
+      return <SeriesChart mode={mode} plot={plot} height={height} empty="Nothing in this period yet." />;
+    }
+    case "tabs":
+      return <TabsView data={data} height={height} />;
+    case "tree":
+      return <DrillView data={data} height={height} />;
+    case "people":
+      return <PeopleView data={data} asBars={type === "hbar"} height={height} />;
+    case "forecast":
+      return <ForecastView data={data} height={height} />;
     case "category":
       // A figure that is also a split of itself (receivables: current and overdue) draws as either.
       if (type === "number" && data.headline) return <NumberView {...data.headline} height={height} />;

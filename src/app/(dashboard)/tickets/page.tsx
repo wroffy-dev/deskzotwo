@@ -68,11 +68,38 @@ export default async function TicketsPage({
   const selected = viewMode === "split" ? resolveSelected(result.rows, params.sel) : null;
   const w = await getWording();
 
+  // Quick views on a phone (owner, 29 Nov 2026): each sets its one filter, keeping the rest.
+  const quickHref = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(Object.entries(params).filter(([k, v]) => typeof v === "string" && k !== "page" && k !== "sel") as [string, string][]);
+    for (const [k, v] of Object.entries(changes)) {
+      if (v === null) next.delete(k);
+      else next.set(k, v);
+    }
+    const q = next.toString();
+    return q ? `/tickets?${q}` : "/tickets";
+  };
+  const quick = [
+    { label: "All", href: quickHref({ status: null, assignedTo: null }), on: !params.status && !params.assignedTo },
+    { label: "Open", href: quickHref({ status: "OPEN" }), on: params.status === "OPEN" },
+    { label: "In progress", href: quickHref({ status: "IN_PROGRESS" }), on: params.status === "IN_PROGRESS" },
+    { label: "Mine", href: quickHref({ assignedTo: userId }), on: params.assignedTo === userId },
+    { label: "Unassigned", href: quickHref({ assignedTo: "unassigned" }), on: params.assignedTo === "unassigned" },
+    { label: "Resolved", href: quickHref({ status: "RESOLVED" }), on: params.status === "RESOLVED" },
+  ];
+  const newLabel = slot(w, "New ticket", "ticket", "New {one:lower}");
+
   return (
     <SplitListPage active={viewMode === "split"}>
       <ListHeader
         title={slot(w, "Tickets", "ticket")}
         subtitle={`${result.total} total · ${openCount} open`}
+        primary={
+          canCreate ? (
+            <Link href="/tickets/new" className="md:hidden">
+              <Button size="sm">{newLabel}</Button>
+            </Link>
+          ) : undefined
+        }
         search={<ToolbarSearch paramName="q" placeholder="Search" label={slot(w, "Search title or company", "company", "Search title or {one:lower}")} />}
         filters={
           <>
@@ -115,13 +142,26 @@ export default async function TicketsPage({
           <>
             <ViewModeToggle viewKey="tickets" mode={viewMode} />
             {canCreate && (
-              <Link href="/tickets/new">
-                <Button size="sm">{slot(w, "New ticket", "ticket", "New {one:lower}")}</Button>
+              <Link href="/tickets/new" className="max-md:hidden">
+                <Button size="sm">{newLabel}</Button>
               </Link>
             )}
           </>
         }
       />
+      {/* On a phone, quick views in one sliding row under the filters. */}
+      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0 md:hidden">
+        {quick.map((c) => (
+          <Link
+            key={c.label}
+            href={c.href}
+            aria-current={c.on ? "page" : undefined}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${c.on ? "border-brand bg-brand-subtle text-brand" : "border-line bg-surface text-muted"}`}
+          >
+            {c.label}
+          </Link>
+        ))}
+      </div>
 
       {viewMode === "split" ? (
         <SplitListShell

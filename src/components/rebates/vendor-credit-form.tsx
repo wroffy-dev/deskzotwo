@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordLink } from "@/components/companies/company-link";
 import { workspacePack } from "@/lib/country-pack";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -67,9 +68,9 @@ function SettlementPicker({
             options.rebates.map((r) => (
               <div key={r.orderRebateId} className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2 last:border-0">
                 <div className="min-w-0">
-                  <a href={`/orders/${r.orderLabel}`} className="font-medium text-text hover:underline">
+                  <RecordLink href={`/orders/${r.orderLabel}`} className="font-medium text-text hover:underline">
                     {r.orderLabel}
-                  </a>{" "}
+                  </RecordLink>{" "}
                   <span className="text-muted">
                     {r.customer} · {r.item}
                   </span>

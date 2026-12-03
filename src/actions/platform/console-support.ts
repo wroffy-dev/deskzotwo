@@ -15,6 +15,7 @@ import {
   LIMITS,
   SUPPORT_PRIORITIES,
   SUPPORT_STATUSES,
+  supportForCountry,
   type SupportPriorityKey,
   type SupportSettingsInput,
   type SupportSettingsView,
@@ -75,6 +76,7 @@ const REQUEST_SELECT = {
   requesterEmail: true,
   firstResponseAt: true,
   resolvedAt: true,
+  tenant: { select: { country: true } },
 } as const;
 
 async function requestByNumber(value: unknown) {
@@ -109,7 +111,8 @@ export async function replySupport(number: number, body: string): Promise<Consol
         requester: { name: r.requesterName, email: r.requesterEmail },
         staffName: staff.name,
         brandName,
-        supportEmail: settings.email,
+        // The workspace's country's own address, where it has one: the requester's replies come back there.
+        supportEmail: supportForCountry(settings, r.tenant.country).email,
       }),
       "reply",
       r.number,
@@ -242,6 +245,8 @@ export async function saveSupportSettings(input: SupportSettingsInput): Promise<
       emailChanged: next.email !== before.email,
       helplineChanged: next.helpline !== before.helpline,
       hoursChanged: next.hours !== before.hours,
+      countries: Object.keys(next.countries).sort(),
+      countriesChanged: JSON.stringify(next.countries) !== JSON.stringify(before.countries),
     });
     revalidateConsole();
     return next;

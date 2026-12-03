@@ -6,6 +6,8 @@ import { TOPICS } from "@/lib/marketing/topics";
 import { importMarketingList, previewMarketingList } from "@/lib/marketing/list-import";
 import { checkUploadRequest } from "@/lib/marketing/upload-request";
 import { readFormWithin } from "@/lib/http/body";
+import { db } from "@/lib/db";
+import { oweNotice, privacySettings } from "@/lib/privacy/notice";
 
 /**
  * Upload a list of people for a mass mail, as a CSV. Every row becomes a contact before anybody is
@@ -49,11 +51,29 @@ export async function POST(request: Request) {
 
   const name = String(form.get("name") ?? "").trim();
   if (!name) return NextResponse.json({ ok: false, error: "Give the list a name." }, { status: 400 });
+  // Where the list came from (owner, 28 Nov 2026 — the DPDP toolkit, src/lib/privacy): people who opted in, the business's
+  // own customers and contacts with no opt-in on record (the privacy notice owed to each), or a list bought or given.
+  const origin = form.get("origin") === "EXISTING" ? "EXISTING" : form.get("origin") === "THIRD_PARTY" ? "THIRD_PARTY" : "OPTED_IN";
   // Consent is the uploader's statement, and the send is refused without it. DPDP asks for the
   // artefact, not a tick: the words become the evidence on every consent row.
-  if (form.get("confirmed") !== "yes") return NextResponse.json({ ok: false, error: "Confirm that these people agreed to hear from us." }, { status: 400 });
-  const consentNote = String(form.get("consentNote") ?? "").trim();
-  if (consentNote.length < 10) return NextResponse.json({ ok: false, error: "Say how they agreed — for example “signed up at our Pune roundtable on 12 Sep”." }, { status: 400 });
+  if (form.get("confirmed") !== "yes") {
+    const say = origin === "EXISTING" ? "Confirm that these are people you already deal with." : origin === "THIRD_PARTY" ? "Confirm that you've read the warning about bought lists." : "Confirm that these people agreed to hear from us.";
+    return NextResponse.json({ ok: false, error: say }, { status: 400 });
+  }
+  const typed = String(form.get("consentNote") ?? "").trim();
+  if (origin !== "EXISTING" && typed.length < 10) {
+    const say = origin === "THIRD_PARTY" ? "Say where the list came from — for example “bought from X on 3 Nov”." : "Say how they agreed — for example “signed up at our Pune roundtable on 12 Sep”.";
+    return NextResponse.json({ ok: false, error: say }, { status: 400 });
+  }
+  if (origin === "EXISTING" && !(await privacySettings())?.version) {
+    return NextResponse.json({ ok: false, error: "Write your privacy notice in Settings › Privacy first — it goes to each of these people." }, { status: 400 });
+  }
+  const consentNote =
+    origin === "EXISTING"
+      ? `Our own customers and contacts, no opt-in on record${typed ? ` (${typed})` : ""}; the privacy notice is owed to each`
+      : origin === "THIRD_PARTY"
+        ? `Bought or from a third party: ${typed}`
+        : typed;
   if (topics.length === 0) return NextResponse.json({ ok: false, error: "Pick what they agreed to hear about." }, { status: 400 });
 
   const imported = await importMarketingList({
@@ -64,8 +84,15 @@ export async function POST(request: Request) {
     consentNote: consentNote.slice(0, 500),
     topics,
     leaveOutCustomers: form.get("leaveOutCustomers") === "yes",
+    consentSource: origin === "EXISTING" ? "NOTICE" : "IMPORT",
   });
   if (!imported.ok) return NextResponse.json(imported, { status: 422 });
+  // The privacy notice, owed to each of the business's own people on the list — sent by the heartbeat.
+  let noticesOwed = 0;
+  if (origin === "EXISTING") {
+    const members = await db.marketingListMember.findMany({ where: { listId: imported.data.listId }, select: { contactId: true } });
+    noticesOwed = await oweNotice({ contactIds: members.map((m) => m.contactId), origin: `the list "${name.slice(0, 120)}"`, userId: gate.userId });
+  }
 
   await recordAudit({
     userId: gate.userId,
@@ -77,5 +104,5 @@ export async function POST(request: Request) {
   revalidatePath("/marketing/send");
   revalidatePath("/marketing/lists");
   revalidatePath("/marketing/suppressions");
-  return NextResponse.json(imported);
+  return NextResponse.json({ ...imported, data: { ...imported.data, noticesOwed } });
 }

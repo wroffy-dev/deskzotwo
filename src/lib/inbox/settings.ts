@@ -154,6 +154,12 @@ export type ChannelSettings = {
    * Somebody known on a key page tells whoever looks after them.
    */
   activity: { on: boolean; consent: "notice" | "site"; notice: string; keyPages: string[] };
+  /**
+   * WEB: "Chat on WhatsApp" in the bubble (owner's inbox plan, Phase 1; src/lib/inbox/whatsapp-button.ts) — one of the
+   * workspace's WhatsApp numbers the whole team answers, opened on wa.me with `text` ready to send. Only the number's
+   * digits go to the website. Always off on a WhatsApp number.
+   */
+  whatsappButton: { on: boolean; channelId: string | null; text: string };
 };
 
 export const INBOX_LIMITS = {
@@ -178,6 +184,7 @@ export const INBOX_LIMITS = {
   suggestions: 4,
   suggestion: 40,
   pages: 20,
+  whatsappText: 200,
 } as const;
 
 /** WhatsApp lets a business write freely for 24 hours after the customer's last message; after that, only an approved template. */
@@ -188,6 +195,8 @@ export const DEFAULT_GREETING = "Hi there! 👋 How can I help you today?";
 export const DEFAULT_HANDOVER = "Thanks, {name}! I've let the team know — someone will be with you in a moment.";
 export const DEFAULT_AWAY = "Thanks for writing in, {name}! We're closed right now, but we'll get back to you as soon as we're back.";
 export const DEFAULT_COLOUR = "#0249FE";
+/** What a visitor's WhatsApp opens with, ready to send, from the bubble's "Chat on WhatsApp". */
+export const DEFAULT_WHATSAPP_TEXT = "Hi, I came from your website";
 /** As the bot has always asked: a name, then a phone number or an email. Also a website lead's default. */
 const DEFAULT_ASK: DetailNeeds = { name: true, company: false, email: true, phone: true, either: true };
 /** A WhatsApp number comes with its number: a lead from the first message. */
@@ -212,6 +221,7 @@ export function defaultChannelSettings(kind: InboxKind): ChannelSettings {
     look: { title: "Chat with us", colour: DEFAULT_COLOUR, position: "right" },
     allowedSites: [],
     activity: { on: false, consent: "notice", notice: DEFAULT_ACTIVITY_NOTICE, keyPages: ["/pricing"] },
+    whatsappButton: { on: false, channelId: null, text: DEFAULT_WHATSAPP_TEXT },
   };
 }
 
@@ -321,7 +331,18 @@ export function channelSettings(raw: unknown, kind: InboxKind): ChannelSettings 
           ? [...new Set(raw.activity.keyPages.map(keyPagePath).filter((p): p is string => !!p))].slice(0, 10)
           : d.activity.keyPages,
     },
+    whatsappButton: kind === "WEB" ? whatsappButtonOf(raw.whatsappButton, d.whatsappButton) : d.whatsappButton,
   };
+}
+
+/** A channel's id as kept: a cuid-like word, or null. */
+const CHANNEL_ID = /^[a-z0-9_-]{8,64}$/i;
+
+/** The bubble's WhatsApp button as stored; anything malformed is off, or the default message. */
+function whatsappButtonOf(raw: unknown, fallback: ChannelSettings["whatsappButton"]): ChannelSettings["whatsappButton"] {
+  if (!isObj(raw)) return { ...fallback };
+  const channelId = typeof raw.channelId === "string" && CHANNEL_ID.test(raw.channelId.trim()) ? raw.channelId.trim() : null;
+  return { on: raw.on === true && !!channelId, channelId, text: str(raw.text, INBOX_LIMITS.whatsappText).replace(/\s+/g, " ") || fallback.text };
 }
 
 /** A page's address as kept: http or https, without its #fragment; null for anything else. */
@@ -429,6 +450,15 @@ export function checkChannelSettings(input: unknown, kind: InboxKind): { ok: tru
   if (sites.length > INBOX_LIMITS.sites) return { ok: false, error: `Name at most ${INBOX_LIMITS.sites} sites.` };
   const bad = sites.find((s) => !siteOrigin(s));
   if (bad) return { ok: false, error: `“${bad.slice(0, 60)}” isn't a website address.` };
+  // Which number the button opens is checked against the workspace's numbers when saving (src/actions/inbox-admin.ts).
+  const wa = isObj(input.whatsappButton) ? input.whatsappButton : null;
+  if (kind === "WEB" && wa) {
+    if (typeof wa.text === "string" && wa.text.trim().length > INBOX_LIMITS.whatsappText) return { ok: false, error: `Keep the WhatsApp message under ${INBOX_LIMITS.whatsappText} characters.` };
+    if (wa.text !== undefined && typeof wa.text !== "string") return { ok: false, error: "The WhatsApp message wasn't sent as words." };
+    const id = typeof wa.channelId === "string" ? wa.channelId.trim() : "";
+    if (wa.on === true && !id) return { ok: false, error: "Choose which WhatsApp number the button opens — or switch it off." };
+    if (id && !CHANNEL_ID.test(id)) return { ok: false, error: "That WhatsApp number isn't in the inbox any more — choose another." };
+  }
   return { ok: true, settings: channelSettings({ ...input, bot: { ...bot, answers: filled }, proactive }, kind) };
 }
 

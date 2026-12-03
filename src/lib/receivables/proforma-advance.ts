@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { refundedFrom } from "@/lib/receivables/refunded";
 import { db } from "@/lib/db";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { recordAudit } from "@/lib/audit";
@@ -64,6 +65,8 @@ export async function proformaAdvances(proformaId: string): Promise<ProformaAdva
       allocations: { select: { amount: true, paymentAmount: true, documentId: true, companyProductId: true, document: { select: { docNumber: true } } } },
     },
   });
+  // Less what was paid back to the customer out of each (src/lib/receivables/refunds.ts).
+  const refundedOf = await refundedFrom(payments.map((p) => p.id));
   return payments.map((p) => ({
     paymentId: p.id,
     paymentSeq: p.paymentSeq,
@@ -73,7 +76,7 @@ export async function proformaAdvances(proformaId: string): Promise<ProformaAdva
     method: p.method,
     reference: p.reference,
     applied: p.allocations.filter((a) => a.documentId).map((a) => ({ documentId: a.documentId!, docNumber: a.document?.docNumber ?? null, amount: Number(a.amount) })),
-    unapplied: round2(Number(p.amount) - p.allocations.reduce((t, a) => t + takenFromPayment(a), 0)),
+    unapplied: round2(Number(p.amount) - p.allocations.reduce((t, a) => t + takenFromPayment(a), 0) - (refundedOf.get(p.id) ?? 0)),
   }));
 }
 
@@ -115,7 +118,7 @@ export async function applyProformaAdvances(invoiceId: string, userId: string): 
         select: { amount: true, paidOn: true, companyId: true, direction: true, allocations: { select: { amount: true, paymentAmount: true } } },
       });
       if (!payment || payment.companyId !== invoice.companyId || payment.direction !== "RECEIVED") continue;
-      const left = round2(Number(payment.amount) - payment.allocations.reduce((t, a) => t + takenFromPayment(a), 0));
+      const left = round2(Number(payment.amount) - payment.allocations.reduce((t, a) => t + takenFromPayment(a), 0) - ((await refundedFrom([advance.paymentId], tx)).get(advance.paymentId) ?? 0));
       const amount = round2(Math.min(left, owed));
       if (amount < 0.01) continue;
       await tx.paymentAllocation.create({ data: { paymentId: advance.paymentId, documentId: invoiceId, amount: new Prisma.Decimal(amount), allocatedByUserId: userId } });

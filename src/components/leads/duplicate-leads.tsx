@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { removeDuplicateLeadCopies } from "@/actions/duplicate-leads";
 import type { DuplicateGroup, DuplicateLead, RemoveResult } from "@/lib/leads/duplicates";
@@ -141,9 +140,9 @@ export function DuplicateLeads({ groups }: { groups: Group[] }) {
                       )}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2">
-                      <Link href={leadPath(lead.leadSeq)} className="font-mono text-xs text-brand hover:underline" target="_blank">
+                      <RecordLink href={leadPath(lead.leadSeq)} className="font-mono text-xs text-brand hover:underline" target="_blank">
                         {formatLeadId(lead.leadSeq)}
-                      </Link>
+                      </RecordLink>
                     </td>
                     <td className="px-2 py-2">{keep ? <Badge tone="green">Kept</Badge> : lead.imported ? <Badge tone="amber">Imported copy</Badge> : <Badge>Copy</Badge>}</td>
                     <td className="px-2 py-2 text-muted">{lead.stage ?? lead.status}</td>

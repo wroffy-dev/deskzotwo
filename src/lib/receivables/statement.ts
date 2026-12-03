@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { writeOffRowsFor } from "@/lib/receivables/write-off";
+import { refundLinesFor } from "@/lib/receivables/refunded";
 import { db } from "@/lib/db";
 import { round2 } from "@/lib/close/checks";
 import { PERSON_ENTRY, type TieOutDocument, type TieOutPayment, type TieOutSide } from "@/lib/close/tieout";
@@ -175,6 +176,10 @@ export async function partyStatement(side: StatementSide, companyId: string, opt
       entryNumbers: [],
     })),
   ];
+  // Paid back to the customer (src/lib/receivables/refunds.ts): off what's left of the payment, and a line of its own.
+  const refundLines = ar ? await refundLinesFor(paymentRows.map((p) => p.id)) : [];
+  const refundedOf = new Map<string, number>();
+  for (const r of refundLines) refundedOf.set(r.paymentId, round2((refundedOf.get(r.paymentId) ?? 0) + r.amount));
   const payments: TieOutPayment[] = paymentRows.map((p) => ({
     id: p.id,
     label: `Payment #${p.paymentSeq}`,
@@ -184,7 +189,7 @@ export async function partyStatement(side: StatementSide, companyId: string, opt
     currency: p.currency,
     rate: bookingRate(p),
     amount: Number(p.amount),
-    applied: round2(p.allocations.filter((a) => (a.documentId && live.has(a.documentId)) || elsewhere(a)).reduce((t, a) => t + takenFromPayment(a), 0)),
+    applied: round2(p.allocations.filter((a) => (a.documentId && live.has(a.documentId)) || elsewhere(a)).reduce((t, a) => t + takenFromPayment(a), 0) + (refundedOf.get(p.id) ?? 0)),
   }));
   const owed = (l: { debit: Prisma.Decimal; credit: Prisma.Decimal }) => (ar ? Number(l.debit) - Number(l.credit) : Number(l.credit) - Number(l.debit));
   const journals: JournalAmount[] = journalLines.map((l) => ({ companyId, companySeq: 0, name: "", amount: owed(l) }));
@@ -267,6 +272,22 @@ export async function partyStatement(side: StatementSide, companyId: string, opt
       down: r2(Number(p.amount), bookingRate(p)),
       href: null,
       foreign: foreignOf(p.currency, Number(p.amount)),
+    });
+  }
+  const paymentOf = new Map(paymentRows.map((p) => [p.id, p]));
+  for (const r of refundLines) {
+    const p = paymentOf.get(r.paymentId);
+    if (!p) continue;
+    lines.push({
+      id: `${r.id}:refund`,
+      date: r.refundedOn,
+      kind: "JOURNAL",
+      reference: r.reference ?? `Payment #${p.paymentSeq}`,
+      description: `Refunded from payment #${p.paymentSeq}`,
+      up: r2(r.amount, bookingRate(p)),
+      down: 0,
+      href: null,
+      foreign: foreignOf(p.currency, r.amount),
     });
   }
   // Set against another group company's invoice: the money leaves this account for that one's.

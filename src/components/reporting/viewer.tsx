@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronRight, Download, Ellipsis, Pencil, RefreshCw, Share2, SlidersHorizontal, Star, X } from "lucide-react";
 import { exportReportChart, setReportFavourite, type OpenedReport } from "@/actions/reporting";
 import { Button } from "@/components/ui/button";
-import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { DATE_PRESET_LABELS, type DateRange, type ReportChart, type ReportFilter } from "@/lib/reporting/definition";
 import { OTHER } from "@/lib/reporting/result";
@@ -104,9 +104,70 @@ export function ReportViewer({ report, source, today, openShare = false }: { rep
     </>
   );
 
+  const exportItems = (close: () => void) => (
+    <>
+      <MenuLabel>Download a chart as CSV</MenuLabel>
+      {!report.canExport ? (
+        <p className="px-3 pb-2 text-[12.5px] text-muted">You can read this report but not download it. Downloading this data needs the export permission.</p>
+      ) : (
+        page.charts.map((c) => (
+          <MenuItem key={c.id} onClick={() => (close(), void exportChart(c))}>
+            {chartTitle(c, source, def)}
+          </MenuItem>
+        ))
+      )}
+      {report.canExport && narrowed > 0 && <p className="border-t border-line px-3 py-2 text-[12px] text-subtle">Downloads the figures as narrowed on screen.</p>}
+    </>
+  );
+  const star = (
+    <button type="button" onClick={toggleFavourite} aria-pressed={favourite} aria-label={favourite ? "Remove from favourites" : "Add to favourites"} className="grid h-8 w-8 shrink-0 place-items-center rounded-md hover:bg-surface-sunken">
+      <Star className={cn("h-[18px] w-[18px]", favourite ? "fill-warning text-warning" : "text-subtle")} />
+    </button>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* On a phone (owner, 29 Nov 2026): back, star, ⋯ (Export, Share) and Edit in one row; the description folded. */}
+      <div className="md:hidden">
+        <div className="flex items-center gap-1">
+          <Link href={report.access === "owner" ? "/reports/library" : "/reports/shared"} className="mr-auto text-[13px] text-muted">
+            ‹ {report.access === "owner" ? "My reports" : "Shared with me"}
+          </Link>
+          {star}
+          <Menu label="More" icon={Ellipsis} width={280}>
+            {(close) => (
+              <>
+                {exportItems(close)}
+                {report.access === "owner" && (
+                  <>
+                    <MenuSeparator />
+                    <MenuItem onClick={() => (close(), setShareOpen(true))}>
+                      <Share2 className="h-3.5 w-3.5" /> Share
+                    </MenuItem>
+                  </>
+                )}
+              </>
+            )}
+          </Menu>
+          {canEdit && (
+            <Link href={`/reports/${report.id}/edit`} className="ml-1 inline-flex h-8 items-center gap-1 rounded-base bg-brand px-3 text-sm font-medium text-brand-contrast">
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </Link>
+          )}
+        </div>
+        <h1 className="mt-1 text-lg font-semibold leading-snug text-text">{report.name}</h1>
+        <p className="text-[12px] text-subtle">
+          {source.label} · {report.access === "owner" ? sharedWith : `Shared by ${report.owner.name}`}
+        </p>
+        {report.description && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs text-brand">About this report</summary>
+            <p className="mt-1 text-[13px] text-muted">{report.description}</p>
+          </details>
+        )}
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-3 max-md:hidden">
         <div className="min-w-0">
           <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[12.5px] text-muted">
             <Link href="/reports" className="hover:text-text hover:underline">
@@ -119,9 +180,7 @@ export function ReportViewer({ report, source, today, openShare = false }: { rep
           </nav>
           <h1 className="mt-1 flex items-center gap-2 text-[22px] font-semibold text-text">
             <span className="truncate">{report.name}</span>
-            <button type="button" onClick={toggleFavourite} aria-pressed={favourite} aria-label={favourite ? "Remove from favourites" : "Add to favourites"} className="grid h-8 w-8 shrink-0 place-items-center rounded-md hover:bg-surface-sunken">
-              <Star className={cn("h-[18px] w-[18px]", favourite ? "fill-warning text-warning" : "text-subtle")} />
-            </button>
+            {star}
           </h1>
           {report.description && <p className="mt-0.5 max-w-3xl text-[13.5px] text-muted">{report.description}</p>}
           <p className="mt-1 text-[12px] text-subtle">
@@ -131,21 +190,7 @@ export function ReportViewer({ report, source, today, openShare = false }: { rep
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Menu label="Export" width={280}>
-            {(close) => (
-              <>
-                <MenuLabel>Download a chart as CSV</MenuLabel>
-                {!report.canExport ? (
-                  <p className="px-3 pb-2 text-[12.5px] text-muted">You can read this report but not download it. Downloading this data needs the export permission.</p>
-                ) : (
-                  page.charts.map((c) => (
-                    <MenuItem key={c.id} onClick={() => (close(), void exportChart(c))}>
-                      {chartTitle(c, source, def)}
-                    </MenuItem>
-                  ))
-                )}
-                {report.canExport && narrowed > 0 && <p className="border-t border-line px-3 py-2 text-[12px] text-subtle">Downloads the figures as narrowed on screen.</p>}
-              </>
-            )}
+            {(close) => exportItems(close)}
           </Menu>
           {report.access === "owner" && (
             <Button type="button" variant="secondary" onClick={() => setShareOpen(true)}>

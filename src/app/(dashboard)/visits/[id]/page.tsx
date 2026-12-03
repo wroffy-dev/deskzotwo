@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { db } from "@/lib/db";
@@ -12,6 +12,7 @@ import { VisitActions } from "@/components/visits/visit-actions";
 import { RecordMeetings } from "@/components/calendar/record-meetings";
 import { isModuleEnabled } from "@/actions/module";
 import { EmailAddress } from "@/components/contacts/email-address";
+import { PhoneFold } from "@/components/ui/phone-fold";
 import { formatCurrency } from "@/lib/utils";
 import {
   formatVisitId,
@@ -67,13 +68,49 @@ export default async function VisitDetailPage({ params, searchParams }: { params
   const claimed = visit.expenses.reduce((sum, e) => sum + e.amount, 0);
   const duration = visitDuration(visit.checkInAt, visit.checkOutAt);
 
+  // On a phone, where to go and who to ask for, first (owner, 29 Nov 2026).
+  const placeWords = visit.address ?? visit.location?.label ?? null;
+  const directions = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeWords ?? visit.company.name)}`;
+  const dial = visit.contact?.phone ? visit.contact.phone.replace(/[^\d+]/g, "") : "";
+
   return (
-    <div className="animate-fade-rise">
+    <div className="animate-fade-rise max-md:pb-16">
       <Link href="/visits" className="text-sm text-muted hover:text-text">
         ← {slot(w, "Field visits", "visit")}
       </Link>
 
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
+      <div className="mt-2 md:hidden">
+        <h1 className="text-lg font-semibold text-text">{visit.company.name}</h1>
+        <p className="text-xs text-muted">
+          {formatVisitId(visit.visitSeq)} · {visitPurposeLabels[visit.purpose]} · {stamp(visit.scheduledFor)}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <Badge tone={visitStatusTone[visit.status]}>{visitStatusLabels[visit.status]}</Badge>
+          {duration !== null && <span className="text-xs text-subtle">{formatDuration(duration)} on site</span>}
+        </div>
+        <Card className="mt-3">
+          <CardContent className="space-y-2.5 py-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 text-text">{placeWords ?? <span className="text-subtle">No address on file</span>}</span>
+              <a href={directions} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 shrink-0 items-center rounded-full border border-line px-3 text-xs font-medium text-brand">
+                Directions
+              </a>
+            </div>
+            {visit.contact && (
+              <div className="flex items-center justify-between gap-3 border-t border-line pt-2.5">
+                <span className="min-w-0 truncate text-text">{visit.contact.name}</span>
+                {dial && (
+                  <a href={`tel:${dial}`} className="inline-flex h-8 shrink-0 items-center rounded-full border border-line px-3 text-xs font-medium text-brand">
+                    Call
+                  </a>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-4 max-md:hidden">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold text-text">{formatVisitId(visit.visitSeq)}</h1>
@@ -94,8 +131,9 @@ export default async function VisitDetailPage({ params, searchParams }: { params
         </div>
       </div>
 
-      <Card className="mt-5">
-        <CardContent>
+      {/* On a phone the actions sit in a bar fixed at the bottom, so this card steps aside. */}
+      <Card className="mt-5 max-md:contents">
+        <CardContent className="max-md:contents">
           <VisitActions
             id={visit.id}
             status={visit.status}
@@ -116,6 +154,7 @@ export default async function VisitDetailPage({ params, searchParams }: { params
             </CardContent>
           </Card>
 
+          <PhoneFold title={`Expenses claimed · ${formatCurrency(claimed)}`}>
           <Card>
             <CardHeader className="flex items-center justify-between text-sm font-medium text-text">
               <span>Expenses claimed</span>
@@ -159,8 +198,10 @@ export default async function VisitDetailPage({ params, searchParams }: { params
               )}
             </CardContent>
           </Card>
+          </PhoneFold>
         </div>
 
+        <PhoneFold title="Meetings, timings and more" className="space-y-5">
         <div className="space-y-5">
           {calendarEnabled && (
             <RecordMeetings
@@ -222,14 +263,15 @@ export default async function VisitDetailPage({ params, searchParams }: { params
             <Card>
               <CardHeader className="text-sm font-medium text-text">{slot(w, "Against lead", "lead", "Against {one:lower}")}</CardHeader>
               <CardContent className="text-sm">
-                <Link href={leadPath(visit.lead.leadSeq)} className="text-text hover:underline">
+                <RecordLink href={leadPath(visit.lead.leadSeq)} className="text-text hover:underline">
                   {visit.lead.title}
-                </Link>
+                </RecordLink>
                 <div className="mt-1 text-xs text-subtle">{visit.lead.status.replaceAll("_", " ")}</div>
               </CardContent>
             </Card>
           )}
         </div>
+        </PhoneFold>
       </div>
     </div>
   );

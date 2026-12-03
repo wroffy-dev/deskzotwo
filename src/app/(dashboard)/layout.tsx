@@ -72,6 +72,7 @@ import { platformDomain } from "@/lib/tenancy/host";
 import { WorkspaceSwitcher } from "@/components/linked/workspace-switcher";
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
 import { ChatLiveProvider } from "@/components/chat/chat-live";
+import { desktopChoicesOf } from "@/lib/notifications/desktop";
 import { ChatButton } from "@/components/chat/chat-button";
 import { ChatMentionWindows } from "@/components/chat/chat-mention-windows";
 import { unreadTotal } from "@/lib/chat/server";
@@ -80,9 +81,9 @@ import { wizardAutoOpens, wizardMounted } from "@/lib/help/onboarding";
 import { TeamStrip } from "@/components/ai/teammate-live";
 
 /** Chat's live connection around the app, or nothing at all where chat isn't open to this person. */
-function ChatGate({ on, meId, unread, sound, children }: { on: boolean; meId: string; unread: number; sound: boolean; children: React.ReactNode }) {
+function ChatGate({ on, meId, unread, sound, desktopChat, children }: { on: boolean; meId: string; unread: number; sound: boolean; desktopChat: boolean; children: React.ReactNode }) {
   return on ? (
-    <ChatLiveProvider meId={meId} initialUnread={unread} sound={sound}>
+    <ChatLiveProvider meId={meId} initialUnread={unread} sound={sound} desktopChat={desktopChat}>
       {children}
     </ChatLiveProvider>
   ) : (
@@ -273,6 +274,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         ),
       )
     : false;
+  // Chat's desktop pop-ups follow the person's desktop choices (Notifications › Preferences, owner 2 Dec 2026).
+  const desktopChat = chatOn ? !(await desktopChoicesOf(session!.user.id).catch(() => null))?.off.includes("chat") : false;
 
   // The Getting Started wizard (src/lib/help/onboarding.ts): for a person still being onboarded, signed in as
   // themselves; never while viewing as somebody (then `viewer` is them). It opens by itself once per sign-in — the
@@ -302,9 +305,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <WordingProvider initial={wording}>
     <ClockProvider zone={zone}>
     <TeammatesProvider teammates={teammates}>
-    {/* A company is a link only for somebody who may open one (src/components/companies/company-link.tsx). */}
-    <CompanyLinksProvider open={openModules.includes("companies")}>
-    <ChatGate on={chatOn} meId={session?.user?.id ?? ""} unread={chatUnread} sound={chatSound}>
+    {/* A company, lead, order or item is a link only for somebody who may open it (src/components/companies/company-link.tsx). */}
+    <CompanyLinksProvider open={openModules.includes("companies")} shut={(["leads", "orders", "items"] as const).filter((m) => !openModules.includes(m))}>
+    <ChatGate on={chatOn} meId={session?.user?.id ?? ""} unread={chatUnread} sound={chatSound} desktopChat={desktopChat}>
     <div className="flex min-h-screen bg-bg">
       {/* Not while impersonating: the heartbeat accrues "time spent on the CRM" against whoever the
           request resolves as, and an admin reading somebody's screen is not that person working. */}

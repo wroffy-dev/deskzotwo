@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, UserRound, UserX } from "lucide-react";
 import { bulkUpdateLeads } from "@/actions/lead";
+import { Avatar } from "@/components/ui/avatar";
 
 /**
  * A lead's owner, changed in its row of the Leads list (owner, 20 Nov 2026 — "assign or reassign owner like Notion has"):
@@ -17,7 +18,7 @@ export function OwnerCell({
   canUnassign,
 }: {
   leadId: string;
-  owner: { id: string; name: string } | null;
+  owner: { id: string; name: string; photoUpdatedAt?: Date | string | null } | null;
   people: { id: string; name: string }[];
   canUnassign: boolean;
 }) {
@@ -91,8 +92,10 @@ export function OwnerCell({
         aria-haspopup="listbox"
         aria-expanded={open}
         title={owner ? "Change the owner" : "Assign an owner"}
-        className="group -mx-1.5 inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 text-left hover:bg-surface-sunken"
+        className="group -mx-1.5 inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left hover:bg-surface-sunken"
       >
+        {/* Their face beside the name (owner, 28 Nov 2026) — initials where there's no photo. */}
+        {owner && !pending && <Avatar user={owner} size="xs" />}
         <span className={owner ? "truncate text-muted" : "truncate text-subtle"}>{pending ? "Saving…" : (owner?.name ?? "Unassigned")}</span>
         <ChevronDown className="h-3 w-3 shrink-0 text-subtle opacity-0 group-hover:opacity-100" aria-hidden="true" />
       </button>

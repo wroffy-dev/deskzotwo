@@ -1349,6 +1349,55 @@ export async function reverseInvoiceWriteOff(tx: Tx, journalEntryId: string, on:
   return writeEntry(tx, { date: on, narration: `Reversal of ${original.entryNumber} — write-off undone`, source: "WRITE_OFF", userId, lines: reversedLines(original.lines), reversesId: original.id, postingKey: `write-off-reversal:${original.id}` });
 }
 
+// ─── Refunds ──────────────────────────────────────────────────────────────────
+
+/**
+ * Money paid back to a customer out of what's left of their payment (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts):
+ * Dr AR the customer, Cr the pot the payment went into (its bank account, cash, or the default bank), in rupees at the
+ * payment's own rate — so a refund carries no exchange difference. Dated the refund's day, tagged to the payment's
+ * branch. Once only, by its key.
+ */
+export async function postRefundToLedger(tx: Tx, refundId: string, userId: string): Promise<{ id: string; entryNumber: string }> {
+  const refund = await tx.customerRefund.findUniqueOrThrow({ where: { id: refundId }, select: { id: true, paymentId: true, companyId: true, amount: true, exchangeRate: true, currency: true, refundedOn: true, reference: true } });
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: refund.paymentId },
+    select: { paymentSeq: true, method: true, bankAccountId: true, clearedOn: true, direction: true, branchId: true, company: { select: { name: true } } },
+  });
+  const rupees = Math.round(Number(refund.amount) * bookingRate({ currency: refund.currency, exchangeRate: refund.exchangeRate }) * 100) / 100;
+  const money = await resolveMoneyAccount(tx, payment);
+  const ar = (await resolveAccounts(tx, [SYSTEM_ACCOUNTS.AR])).get(SYSTEM_ACCOUNTS.AR)!;
+  const narration = `Refund to ${payment.company.name} from payment #${payment.paymentSeq}${refund.reference ? ` (${refund.reference})` : ""}`;
+  return writeEntry(tx, {
+    date: refund.refundedOn,
+    narration,
+    source: "REFUND",
+    userId,
+    lines: [
+      { accountId: ar, debit: rupees, credit: 0, companyId: refund.companyId },
+      { accountId: money.accountId, debit: 0, credit: rupees },
+    ],
+    companyId: refund.companyId,
+    branchId: payment.branchId ?? (await headOfficeOf(tx))?.id ?? null,
+    postingKey: `refund:${refund.id}`,
+  });
+}
+
+/** A refund the gateway failed, or one taken back: its entry reversed on the day. Quiet when it never posted or is reversed already. */
+export async function reverseRefundPosting(tx: Tx, journalEntryId: string, on: Date, userId: string, why: string): Promise<{ id: string; entryNumber: string } | null> {
+  const original = await tx.journalEntry.findUnique({ where: { id: journalEntryId }, select: { id: true, entryNumber: true, companyId: true, reversedBy: { select: { id: true } }, lines: { orderBy: { sortOrder: "asc" }, select: reversibleLineSelect } } });
+  if (!original || original.reversedBy) return null;
+  return writeEntry(tx, {
+    date: on,
+    narration: `Reversal of ${original.entryNumber} — ${why}`,
+    source: "REFUND",
+    userId,
+    lines: reversedLines(original.lines),
+    companyId: original.companyId,
+    reversesId: original.id,
+    postingKey: `refund-reversal:${original.id}`,
+  });
+}
+
 // ─── UAE payroll ──────────────────────────────────────────────────────────────
 
 /**

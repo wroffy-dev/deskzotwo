@@ -6,6 +6,8 @@ import { readTextWithin } from "@/lib/http/body";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
 import { applyWhatsAppStatus, inboxSettings, receiveWhatsApp } from "@/lib/inbox/server";
 import { parseWebhook, verifySignature } from "@/lib/inbox/whatsapp";
+import { applyTemplateUpdates } from "@/lib/inbox/templates";
+import { parseTemplateUpdates } from "@/lib/inbox/templates-shared";
 import { TenantHostMismatch, TenantNotFound, TenantNotResolved, currentTenant } from "@/lib/tenancy/resolve";
 
 /**
@@ -69,6 +71,8 @@ export async function POST(req: NextRequest) {
   try {
     for (const m of messages) await receiveWhatsApp(m);
     for (const st of statuses) await applyWhatsAppStatus(st);
+    // Meta's word on the workspace's templates (src/lib/inbox/templates.ts).
+    await applyTemplateUpdates(parseTemplateUpdates(body));
   } catch (err) {
     console.error("[inbox] a WhatsApp delivery couldn't be kept; Meta will retry", err instanceof Error ? err.message : err);
     return NextResponse.json({ ok: false }, { status: 500 });

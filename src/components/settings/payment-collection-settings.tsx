@@ -7,6 +7,7 @@ import {
   connectGateway,
   disconnectGateway,
   saveCreditHold,
+  saveGatewayCharge,
   saveMsmeDetails,
   saveReminderSettings,
   type GatewayView,
@@ -19,6 +20,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { useClock } from "@/components/time/clock-provider";
 import { confirmAction } from "@/components/ui/confirm";
+import Link from "next/link";
 
 /**
  * Settings › Payment collection (owner, 23 Oct 2026 — src/lib/collect): the business's gateways, the reminder
@@ -31,6 +33,8 @@ export function PaymentCollectionSettings({ view }: { view: PaymentCollectionVie
   return (
     <div className="space-y-6">
       <GatewaysCard view={view} />
+      {/* GST on the charge is India's; a link in another currency never carries one (src/lib/collect/charges.ts). */}
+      {workspacePack().india && <GatewayChargeCard view={view} />}
       <RemindersCard view={view} />
       <CreditHoldCard view={view} />
       {/* The MSMED Act is India's (owner, 14 Nov 2026). */}
@@ -247,7 +251,7 @@ function RemindersCard({ view }: { view: PaymentCollectionView }) {
   const [senderMode, setSenderMode] = useState(view.config.senderMode);
   const [sharedName, setSharedName] = useState(view.config.collectionsFromName ?? "");
   const [sharedEmail, setSharedEmail] = useState(view.config.collectionsEmail ?? "");
-  const [whatsapp, setWhatsapp] = useState(view.config.whatsappTemplate ?? "");
+  const [whatsapp] = useState(view.config.whatsappTemplate ?? "");
   const [editing, setEditing] = useState<string | null>(null);
 
   const change = (key: string, patch: Partial<ReminderStep>) => {
@@ -442,19 +446,68 @@ function RemindersCard({ view }: { view: PaymentCollectionView }) {
           On the 1st of each month, email each customer who owes something their statement of account
         </label>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="rem-whatsapp">WhatsApp template (optional)</Label>
-          <Input id="rem-whatsapp" value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="payment_reminder" className="max-w-sm font-mono" />
-          <p className="text-xs text-muted">
-            Where the workspace has WhatsApp, each reminder also goes as this approved template, with these values in order: {view.whatsappValues.join(", ")}.
-          </p>
-        </div>
+        {/* Moved (owner, 28 Nov 2026): every WhatsApp the workspace sends by itself is switched on in one place. */}
+        <p className="text-xs text-muted">
+          Reminders by WhatsApp as well are switched on, with their template, in{" "}
+          <Link href="/settings/whatsapp-messages" className="text-brand hover:underline">
+            Settings › WhatsApp messages
+          </Link>
+          {whatsapp ? ` — the template set here before, "${whatsapp}", is used until a choice is saved there.` : "."}
+        </p>
 
         <div className="flex items-center gap-3">
           <Button type="button" size="sm" onClick={save} disabled={pending}>
             Save
           </Button>
         </div>
+        {messages}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ─── Gateway charges ───────────────────────────────────────────────────────────────────────────
+
+/** The gateway charge passed on to customers on pay-now links (owner, 30 Nov 2026 — src/lib/collect/charges.ts). */
+function GatewayChargeCard({ view }: { view: PaymentCollectionView }) {
+  const { pending, run, messages } = useSave();
+  const [on, setOn] = useState(view.gatewayChargePercent > 0);
+  const [percent, setPercent] = useState(view.gatewayChargePercent > 0 ? String(view.gatewayChargePercent) : "2");
+  const n = Number(percent);
+  const example = Number.isFinite(n) && n > 0 ? Math.round(100000 * n) / 100 : 0;
+  return (
+    <Card>
+      <CardHeader className="text-sm font-medium text-text">Gateway charges</CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted">
+          Pass the gateway&apos;s fee on to the customer: a pay-now link asks for what&apos;s owed plus this % of it, with 18% GST on the charge. Once paid, the charge is
+          drafted as a debit note against the tax invoice — for a proforma, against the invoice raised from it. Issue the note and the money already received is applied to
+          it. Rupee links only; links already made keep what they ask for.
+        </p>
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex items-center gap-2 text-sm text-text">
+            <input type="checkbox" className="h-4 w-4" checked={on} onChange={(e) => setOn(e.target.checked)} />
+            Add gateway charges to pay-now links
+          </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="gateway-charge">Charge, %</Label>
+            <Input id="gateway-charge" type="number" min={0.01} max={10} step={0.01} value={percent} onChange={(e) => setPercent(e.target.value)} className="w-28" disabled={!on} />
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            disabled={pending}
+            onClick={() => run(() => saveGatewayCharge({ percent: on ? Number(percent) : 0 }).then((r) => (r.ok ? { ok: true as const } : r)), "Saved.")}
+          >
+            Save
+          </Button>
+        </div>
+        {on && example > 0 && (
+          <p className="text-xs text-subtle">
+            On ₹1,00,000 owed, the link asks for ₹{(100000 + example * 1.18).toLocaleString("en-IN", { maximumFractionDigits: 2 })}: ₹{example.toLocaleString("en-IN")} charge and ₹
+            {(Math.round(example * 18) / 100).toLocaleString("en-IN")} GST on it.
+          </p>
+        )}
         {messages}
       </CardContent>
     </Card>

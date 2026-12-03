@@ -233,17 +233,17 @@ export async function updateWorkProfile(input: unknown): Promise<ActionResult<nu
   const session = await requireUser();
   const admin = await actorContext(session.id);
   if (!(await hasEffectivePermission(admin.id, "users.manage"))) {
-    return { ok: false, error: "You can't change somebody's job title or work phone." };
+    return { ok: false, error: "You can't change somebody's name, job title or work phone." };
   }
   const parsed = updateWorkProfileSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
-  const { id, jobTitle, phone } = parsed.data;
+  const { id, jobTitle, phone, name } = parsed.data;
 
   const target = await db.user.findUnique({
     where: { id },
-    select: { id: true, isSuperAdmin: true, employeeProfile: { select: { id: true } } },
+    select: { id: true, name: true, isSuperAdmin: true, employeeProfile: { select: { id: true } } },
   });
   if (!target) return { ok: false, error: "That user no longer exists." };
   try {
@@ -252,8 +252,10 @@ export async function updateWorkProfile(input: unknown): Promise<ActionResult<nu
     return refuse(err);
   }
 
+  // Their name (owner, 27 Nov 2026): what every list, quote and conversation shows. Audited, as it was and as it is.
+  const renamed = name !== undefined && name !== target.name;
   await db.$transaction(async (tx) => {
-    await tx.user.update({ where: { id }, data: { phone: phone || null } });
+    await tx.user.update({ where: { id }, data: { phone: phone || null, ...(renamed ? { name } : {}) } });
     if (target.employeeProfile) {
       await tx.employeeProfile.update({ where: { userId: id }, data: { designation: jobTitle || null } });
     } else if (jobTitle) {
@@ -261,6 +263,10 @@ export async function updateWorkProfile(input: unknown): Promise<ActionResult<nu
     }
   });
 
+  if (renamed) {
+    await recordAudit({ userId: admin.id, action: "UPDATE", entityType: "User", entityId: id, entityLabel: `${target.name} renamed to ${name}`, changes: [{ field: "name", label: "Name", from: target.name, to: name! }] });
+    revalidatePath("/", "layout");
+  }
   revalidatePath("/settings", "layout");
   revalidatePath("/cards");
   return { ok: true, data: null };

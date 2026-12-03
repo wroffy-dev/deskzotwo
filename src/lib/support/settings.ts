@@ -3,7 +3,16 @@ import { platformBrandName } from "@/lib/platform/brand";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { setSetting, type PlainKey } from "@/lib/platform/settings";
-import { HELPLINE_PATTERN, RETENTION_DAYS, SETTINGS_LIMITS, SUPPORT_EMAIL_PLACEHOLDER, type SupportSettingsView } from "@/lib/support/types";
+import {
+  COUNTRY_CONTACT_FIELDS,
+  COUNTRY_CONTACT_LIMIT,
+  HELPLINE_PATTERN,
+  RETENTION_DAYS,
+  SETTINGS_LIMITS,
+  SUPPORT_EMAIL_PLACEHOLDER,
+  type CountrySupportContact,
+  type SupportSettingsView,
+} from "@/lib/support/types";
 import { shared } from "@/lib/cluster/hub";
 
 /**
@@ -18,6 +27,8 @@ import { shared } from "@/lib/cluster/hub";
  *   support.languages      the languages support answers in, shown with the helpline on the dashboard.
  *   support.recording      "1" / "0" — whether screen recording is offered at all. On unless switched off.
  *   support.retentionDays  how long after a request is closed its files are kept: 30–3650, 365 unless set.
+ *   support.countries      JSON, { "AE": { email, helpline, hours, languages } }: a country's own contact, field by
+ *                          field over the ones above (owner, 27 Nov 2026 — `supportForCountry` in types.ts).
  *
  * Two ways to read them: `getSupportSettings`, straight from the database (sending a request, the
  * console), and `cachedSupportConfig`, for the dashboard layout on every workspace page — one shared,
@@ -35,6 +46,7 @@ export const SUPPORT_SETTING_KEYS = [
   "support.languages",
   "support.recording",
   "support.retentionDays",
+  "support.countries",
 ] as const satisfies readonly PlainKey[];
 export type SupportSettingKey = (typeof SUPPORT_SETTING_KEYS)[number];
 
@@ -50,6 +62,7 @@ export const SUPPORT_DEFAULTS: SupportSettings = {
   languages: null,
   recording: true,
   retentionDays: RETENTION_DAYS.fallback,
+  countries: {},
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -70,6 +83,42 @@ function line(value: unknown): string {
 
 const chars = (s: string) => [...s].length;
 
+const COUNTRY = /^[A-Z]{2}$/;
+
+/** One stored or sent country contact, its fields as `check` takes them; only the fields set. */
+function contactOf(value: unknown, check: (field: (typeof COUNTRY_CONTACT_FIELDS)[number], text: string) => string | null): CountrySupportContact {
+  const x = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const out: CountrySupportContact = {};
+  for (const field of COUNTRY_CONTACT_FIELDS) {
+    const text = line(x[field]);
+    const kept = text ? check(field, text) : null;
+    if (kept) out[field] = kept;
+  }
+  return out;
+}
+
+/** The stored countries, each field kept only when it is one this would have saved. Pure. */
+function parseCountries(raw: string | null | undefined): Record<string, CountrySupportContact> {
+  let value: unknown;
+  try {
+    value = raw ? JSON.parse(raw) : null;
+  } catch {
+    return {};
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, CountrySupportContact> = {};
+  for (const [code, contact] of Object.entries(value).slice(0, COUNTRY_CONTACT_LIMIT)) {
+    if (!COUNTRY.test(code)) continue;
+    const kept = contactOf(contact, (field, text) => {
+      if (field === "email") return chars(text) <= LIMITS.email && EMAIL.test(text) ? text : null;
+      if (field === "helpline") return chars(text) <= LIMITS.helpline ? text : null;
+      return [...text].slice(0, LIMITS[field]).join("");
+    });
+    if (Object.keys(kept).length) out[code] = kept;
+  }
+  return out;
+}
+
 /** Stored values → typed settings, the defaults where a value is missing or not one this would have saved. Pure. */
 export function parseSupportSettings(values: Partial<Record<SupportSettingKey, string | null | undefined>>): SupportSettings {
   const email = line(values["support.email"]);
@@ -85,6 +134,7 @@ export function parseSupportSettings(values: Partial<Record<SupportSettingKey, s
     languages: languages ? [...languages].slice(0, LIMITS.languages).join("") : null,
     recording: values["support.recording"] !== "0",
     retentionDays: Number.isInteger(days) && days >= RETENTION_DAYS.min && days <= RETENTION_DAYS.max ? days : RETENTION_DAYS.fallback,
+    countries: parseCountries(values["support.countries"]),
   };
 }
 
@@ -115,7 +165,39 @@ export function validateSupportSettings(input: unknown): SupportSettings {
   if (!Number.isInteger(days) || days < RETENTION_DAYS.min || days > RETENTION_DAYS.max) {
     throw new ConsoleRefused(`Keep files for ${RETENTION_DAYS.min} to ${RETENTION_DAYS.max} days after a request is closed.`);
   }
-  return { enabled: x.enabled === true, email, helpline: helpline || null, hours: hours || null, languages: languages || null, recording: x.recording === true, retentionDays: days };
+  return {
+    enabled: x.enabled === true,
+    email,
+    helpline: helpline || null,
+    hours: hours || null,
+    languages: languages || null,
+    recording: x.recording === true,
+    retentionDays: days,
+    countries: validateCountries(x.countries),
+  };
+}
+
+/** Each country's own contact, checked as the every-country fields are; a country with nothing set is dropped. */
+function validateCountries(value: unknown): Record<string, CountrySupportContact> {
+  if (value == null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) throw new ConsoleRefused("The countries' contacts weren't sent as expected.");
+  const out: Record<string, CountrySupportContact> = {};
+  for (const [raw, contact] of Object.entries(value)) {
+    const code = raw.trim().toUpperCase();
+    if (!COUNTRY.test(code)) throw new ConsoleRefused(`"${raw.slice(0, 10)}" isn't a country code.`);
+    const kept = contactOf(contact, (field, text) => {
+      const where = ` for ${code}`;
+      if (field === "email" && (chars(text) > LIMITS.email || !EMAIL.test(text))) throw new ConsoleRefused(`The support email${where} isn't an email address.`);
+      if (field === "helpline" && (chars(text) > LIMITS.helpline || !PHONE.test(text))) {
+        throw new ConsoleRefused(`The helpline${where} doesn't look like a phone number — digits, spaces, brackets, + and - only, at most 30.`);
+      }
+      if ((field === "hours" || field === "languages") && chars(text) > LIMITS[field]) throw new ConsoleRefused(`Keep the ${field}${where} to ${LIMITS[field]} characters.`);
+      return text;
+    });
+    if (Object.keys(kept).length) out[code] = kept;
+  }
+  if (Object.keys(out).length > COUNTRY_CONTACT_LIMIT) throw new ConsoleRefused(`At most ${COUNTRY_CONTACT_LIMIT} countries can have their own contact.`);
+  return out;
 }
 
 /** Saves validated settings under the staff member's id, and forgets this process's cached copy. */
@@ -128,6 +210,7 @@ export async function saveSupportSettingsValues(values: SupportSettings, by: str
     ["support.languages", values.languages],
     ["support.recording", values.recording ? "1" : "0"],
     ["support.retentionDays", String(values.retentionDays)],
+    ["support.countries", Object.keys(values.countries).length ? JSON.stringify(values.countries) : null],
   ];
   for (const [key, value] of writes) await setSetting(key, value, by);
   forgetSupportSettings();

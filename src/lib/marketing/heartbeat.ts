@@ -12,6 +12,7 @@ import { runRevenueAndClose } from "@/lib/close/nightly";
 import { runOrderReleases } from "@/lib/orders/handoff";
 import { runCollectionsDaily } from "@/lib/collections/daily";
 import { sweepPayLinks } from "@/lib/collect/links";
+import { sweepRefunds } from "@/lib/receivables/refunds";
 import { runPaymentReminders } from "@/lib/collect/reminders";
 import { runRecurringBilling } from "@/lib/recurring-billing/run";
 import { calendarChores } from "@/lib/calendar/chores";
@@ -19,6 +20,7 @@ import { workTenant } from "@/lib/automate/engine";
 import { platformPausedForWorker } from "@/lib/automate/switches";
 import { signatureChores } from "@/lib/signatures/sync";
 import { mailReadingChores } from "@/lib/mail-reading/server";
+import { sendOwedNotices } from "@/lib/privacy/notice";
 import { arjunMoneyMail, tellMailBills } from "@/lib/mail-reading/arjun";
 import { taraReadsReplies } from "@/lib/mail-reading/tara";
 import { supportReadsMail } from "@/lib/mail-reading/support";
@@ -31,10 +33,13 @@ import { leadResponseChores } from "@/lib/leads/response";
 import { runRenewalLapses } from "@/lib/renewal-lapse";
 import { runRenewalTasks } from "@/lib/renewal-watch";
 import { runElsewhereReminders } from "@/lib/customers/elsewhere";
+import { runNewsWatch } from "@/lib/customers/insights";
 import { runListReminders } from "@/lib/smart-lists/reminders";
 import { runFormulaDay } from "@/lib/smart-lists/formula-server";
 import { runSmartListDay } from "@/lib/smart-lists/repeats";
+import { runSmartListFollow } from "@/lib/smart-lists/follow";
 import { runCustomerRenewalReminders } from "@/lib/renewal-customer-reminders";
+import { runAppointmentReminders } from "@/lib/whatsapp-uses/appointments";
 import { runCustomerStats } from "@/lib/customers/stats";
 import { fetchRatesInUse } from "@/lib/finance/rates";
 import { fillWebsitesFromEmail } from "@/lib/companies/website-from-email";
@@ -48,8 +53,13 @@ import { resumeMergeJobs } from "@/lib/companies/gstin-merge";
 import { runAutoPlans } from "@/lib/research/auto-plan";
 import { runNurture } from "@/lib/nurture/server";
 import { runReengage } from "@/lib/reengage/server";
+import { runUnanswered } from "@/lib/email-followups/unanswered";
+import { runQuoteFollowUps } from "@/lib/email-followups/quotes";
 import { readChaseReplies } from "@/lib/collections/chase-server";
 import { runArjunMorning, runArjunWeekly } from "@/lib/collections/arjun-auto";
+import { runContactsFromEmailMorning } from "@/lib/email-contacts/morning";
+import { kabirSweep } from "@/lib/tickets/kabir";
+import { terminalWatch } from "@/lib/hr/terminal-watch";
 import { sweepRecordings } from "@/lib/calls/recordings";
 import { sweepUnclaimedFieldFiles } from "@/lib/custom-fields/secure";
 import { sweepOldCopilotConversations } from "@/lib/copilot/retention";
@@ -90,6 +100,8 @@ export async function runHeartbeat() {
   // Service cycles' jobs now near become their owners' tasks (src/lib/service-cycles). Tasks are in every plan.
   // A background merge of duplicate companies the process stopped in the middle of (src/lib/companies/gstin-merge.ts).
   await resumeMergeJobs().catch((err) => console.error("company merge job failed", err));
+  // The privacy notice owed to existing contacts and to lists uploaded without opt-ins, a batch at a time (src/lib/privacy).
+  await sendOwedNotices({ budgetMs: 20_000 }).catch((err) => console.error("privacy notices failed", err));
   // New leads researched and planned by Deskzo AI by itself, where switched on (src/lib/research/auto-plan.ts).
   await runAutoPlans().catch((err) => console.error("auto research & plan failed", err));
   // Leads being nurtured: the next email drafted for its owner to send, or the nurture ended (src/lib/nurture).
@@ -100,7 +112,7 @@ export async function runHeartbeat() {
   await arjunMoneyMail().catch((err) => console.error("Arjun's money mail failed", err));
   // Leads' and customers' replies in the mailboxes Tara and Ved may read, to Tara's readers (src/lib/mail-reading/tara.ts).
   await taraReadsReplies().catch((err) => console.error("Tara's mailbox replies failed", err));
-  // Customers' emails about a problem, in the mailboxes Support may read, to tickets with Kabir's draft (src/lib/mail-reading/support.ts).
+  // Customers' emails marked with a ticket number, in the mailboxes Support may read, onto that ticket with Kabir's draft (src/lib/mail-reading/support.ts).
   await supportReadsMail().catch((err) => console.error("Support's mailbox tickets failed", err));
   // Customers' replies to chase emails, read by Arjun for a promise, a payment or a dispute (src/lib/collections).
   await readChaseReplies().catch((err) => console.error("reading chase replies failed", err));
@@ -113,6 +125,14 @@ export async function runHeartbeat() {
   await runTeamWeekly().catch((err) => console.error("the AI team's weekly note failed", err));
   // Each working morning after nine, once: what the team did yesterday and what waits (src/lib/ai/team-daily.ts).
   await runTeamDaily().catch((err) => console.error("the AI team's morning note failed", err));
+  // Kabir on every assigned open ticket (owner, 29 Nov 2026 — src/lib/tickets/kabir.ts): a draft for a customer's waiting
+  // message, a summary once a thread is long. A few a tick; nothing where Kabir or Deskzo AI is off.
+  if (await moduleAvailableForTenant("helpdesk")) await kabirSweep().catch((err) => console.error("Kabir's ticket sweep failed", err));
+  // Contacts from email's morning note (owner, 29 Nov 2026 — src/lib/email-contacts/morning.ts): once, after nine.
+  await runContactsFromEmailMorning().catch((err) => console.error("the contacts-from-email note failed", err));
+  // A biometric terminal silent six hours during office hours: HR and admins told, and again when it is back (owner,
+  // 30 Nov 2026 — src/lib/hr/terminal-watch.ts).
+  await terminalWatch().catch((err) => console.error("the biometric terminal watch failed", err));
   if (await moduleAvailableForTenant("tasks")) await openDueJobs().catch((err) => console.error("service cycle jobs failed", err));
   // The internal help desk: requests past their time told, and one whose person has left back with its desk (src/lib/desks).
   await deskChores().catch((err) => console.error("help desk chores failed", err));
@@ -195,6 +215,12 @@ export async function runHeartbeat() {
         console.error("pay link sweep failed", err);
         return null;
       });
+  // Refunds asked of Razorpay and not yet processed (src/lib/receivables/refunds.ts): asked again, whether a notice came or not.
+  if (receivablesOn) {
+    await sweepRefunds().catch((err) => {
+      console.error("refund sweep failed", err);
+    });
+  }
   const paymentReminders = !receivablesOn
     ? null
     : await runPaymentReminders(new Date(), { budgetMs: 60_000 }).catch((err) => {
@@ -233,6 +259,19 @@ export async function runHeartbeat() {
    */
   const mailRead = await mailReadingChores({ budgetMs: 45_000 }).catch((err) => {
     console.error("mail reading failed", err);
+    return null;
+  });
+  /**
+   * Email follow-ups (owner, 27 Nov 2026 — src/lib/email-followups), each where an admin switched it on: customers' emails
+   * in the mailboxes just read that still wait for a reply — their owner reminded, then their manager told — and follow-ups
+   * to emailed quotes drafted for their salespeople. Bounces and "has left" auto-replies are read with the mail, above.
+   */
+  const unanswered = await runUnanswered().catch((err) => {
+    console.error("unanswered customer emails failed", err);
+    return null;
+  });
+  const quoteFollowUps = await runQuoteFollowUps().catch((err) => {
+    console.error("quote follow-ups failed", err);
     return null;
   });
   /**
@@ -312,6 +351,12 @@ export async function runHeartbeat() {
     console.error("installed elsewhere reminders failed", err);
     return null;
   });
+  // Customer news (owner, 30 Nov 2026 — src/lib/customers/insights.ts): on Mondays, for the customers whose account
+  // manager turned the weekly watch on, as that person.
+  await runNewsWatch().catch((err) => {
+    console.error("customer news watch failed", err);
+    return null;
+  });
   /**
    * Smart Lists' Date-column reminders (src/lib/smart-lists/reminders.ts, owner 20 Nov 2026): somebody told the set
    * days before each row's date, once a date. Where Smart Lists are on; it asks for itself and never throws.
@@ -321,6 +366,9 @@ export async function runHeartbeat() {
   await runFormulaDay();
   // Smart Lists' repeating rows, and public form answers past keeping — once a day (phase 4). Never throws.
   await runSmartListDay();
+  // Smart Lists keeping up (owner, 30 Nov 2026 — src/lib/smart-lists/follow.ts): calling activities that keep adding take
+  // new matches each hour, and builders who asked are told each morning which companies joined. Never throws.
+  await runSmartListFollow();
   /**
    * The renewal reminder the customer gets by itself (src/lib/renewal-customer-reminders.ts), on Settings › Renewals'
    * customer days; off where none are set. It asks for itself whether Renewals is on.
@@ -329,6 +377,11 @@ export async function runHeartbeat() {
     console.error("customer renewal reminders failed", err);
     return null;
   });
+  /**
+   * WhatsApp reminders before meetings booked from a booking page (owner, 28 Nov 2026 — src/lib/whatsapp-uses), where an
+   * admin switched them on in Settings › WhatsApp messages. Never throws.
+   */
+  await runAppointmentReminders().catch((err) => console.error("appointment reminders failed", err));
   /**
    * Each customer's history with us and its loyalty tier (src/lib/customers/stats.ts, owner 31 Oct 2026): worked out
    * whole once a day, where Companies is on; it claims the day's run itself so two ticks never both start it.
@@ -393,6 +446,8 @@ export async function runHeartbeat() {
     meetingsHeld: calendars?.held ?? 0,
     signaturesSynced: signatures?.synced ?? 0,
     mailRead: mailRead?.kept ?? 0,
+    unansweredReminders: (unanswered?.nudged ?? 0) + (unanswered?.escalated ?? 0),
+    quoteFollowUpsDrafted: quoteFollowUps?.drafted ?? 0,
     chatMessagesPurged: chatPurge?.deleted ?? 0,
     remindersEmailed: reminderEmails?.emailed ?? 0,
     heldEmailsSent: heldEmails?.sent ?? 0,

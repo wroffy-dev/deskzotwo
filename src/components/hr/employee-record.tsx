@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Pencil, Users } from "lucide-react";
+import { MoreHorizontal, Pencil, Users } from "lucide-react";
 import type { getPerson } from "@/actions/hr";
 import type { BalanceRow } from "@/actions/leave";
 import { Badge, Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -14,6 +14,7 @@ import { MoveEmployeeDialog } from "@/components/hr/move-employee-dialog";
 import { employmentTypeLabels, exitTypeLabels } from "@/lib/validation/hr";
 import { personPath } from "@/lib/record-links";
 import { workspacePack } from "@/lib/country-pack";
+import { PhoneFold } from "@/components/ui/phone-fold";
 
 type Person = NonNullable<Awaited<ReturnType<typeof getPerson>>>;
 
@@ -30,7 +31,10 @@ export function EmployeeRecord({
   canHandOver,
   canMove = false,
   isSelf,
+  links = [],
 }: {
+  /** Print ID card, Work activity — beside "People" wider; under ⋯ on a phone (owner, 29 Nov 2026). */
+  links?: { label: string; href: string; newTab?: boolean }[];
   person: Person;
   balances: BalanceRow[];
   canManage: boolean;
@@ -75,7 +79,41 @@ export function EmployeeRecord({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* On a phone: Edit, and the rest under ⋯. */}
+        <div className="flex items-center gap-1.5 md:hidden">
+          {canEdit && (
+            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+              <Pencil className="mr-1 h-3.5 w-3.5" />
+              Edit
+            </Button>
+          )}
+          {((canHandOver && !isSelf) || (canManage && !p?.exitedOn && !isSelf) || (canMove && p && !isSelf) || links.length > 0) && (
+            <details className="relative">
+              <summary aria-label="More" className="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-muted [&::-webkit-details-marker]:hidden">
+                <MoreHorizontal className="h-4 w-4" aria-hidden />
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col items-stretch gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-lg">
+                {canHandOver && !isSelf && (
+                  <Link href={`/people/${person.id}/handover`}>
+                    <Button variant="secondary" className="w-full">
+                      <Users className="mr-1.5 h-3.5 w-3.5" />
+                      Hand over work
+                    </Button>
+                  </Link>
+                )}
+                {canManage && !p?.exitedOn && !isSelf && <ExitDialog userId={person.id} name={person.name} />}
+                {canMove && p && !isSelf && <MoveEmployeeDialog userId={person.id} name={person.name} />}
+                {links.map((l) => (
+                  <a key={l.href} href={l.href} target={l.newTab ? "_blank" : undefined} rel={l.newTab ? "noopener" : undefined} className="rounded-base px-3 py-2 text-sm text-brand hover:bg-surface-sunken">
+                    {l.label} →
+                  </a>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 max-md:hidden">
           {canEdit && (
             <Button variant="secondary" onClick={() => setEditing(true)}>
               <Pencil className="mr-1.5 h-3.5 w-3.5" />
@@ -111,6 +149,20 @@ export function EmployeeRecord({
         </Card>
       )}
 
+      {/* On a phone, four facts at a glance before the cards. */}
+      <div className="grid grid-cols-4 gap-1.5 text-center md:hidden">
+        {[
+          ...balances.slice(0, 2).map((b) => ({ value: String(b.available), label: `${b.name.replace(/ leave$/i, "")} left` })),
+          { value: person.manager?.name.split(" ")[0] ?? "—", label: "Reports to" },
+          { value: p ? employmentTypeLabels[p.employmentType] : "—", label: "Type" },
+        ].map((f) => (
+          <div key={f.label} className="rounded-lg border border-line bg-surface px-1 py-2">
+            <div className="truncate text-sm font-semibold text-text">{f.value}</div>
+            <div className="truncate text-[10px] text-subtle">{f.label}</div>
+          </div>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
           <Card>
@@ -134,6 +186,7 @@ export function EmployeeRecord({
             </CardContent>
           </Card>
 
+          <PhoneFold title={india ? "Personal, statutory and bank" : "Personal and bank"} className="space-y-5">
           <Card>
             <CardHeader className="text-sm font-medium text-text">Personal</CardHeader>
             <CardContent className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -176,6 +229,7 @@ export function EmployeeRecord({
               {(india || p?.bankIfsc) && <Row label="IFSC" value={p?.bankIfsc} mono />}
             </CardContent>
           </Card>
+          </PhoneFold>
         </div>
 
         <div className="space-y-5">

@@ -93,16 +93,33 @@ function ScoreBody({ result, title, compact }: { result: ScoreResult; title: str
   // For an amount owed or time taken, up is the worse way; a rate or an amount earned, the better.
   const upIsBad = /outstanding|overdue|days|expense|claim|open/i.test(`${result.metric.label} ${title}`);
   const good = change ? change.up !== upIsBad : true;
+  const full = formatMetric(result.value, result.metric.unit);
+  // On a phone (owner, 29 Nov 2026), two figures to a row: money short (₹1.48Cr), a tap for the whole of it.
+  const short = result.metric.unit === "currency" ? formatMetric(result.value, "currency", { short: true }) : full;
+  const [whole, setWhole] = useState(false);
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-start justify-between gap-3">
-        <span className="truncate text-[13px] font-medium text-muted">{title || result.metric.label}</span>
-        {!compact && <Sparkline values={result.spark} />}
+        <span className="truncate text-[13px] font-medium text-muted max-md:text-xs">{title || result.metric.label}</span>
+        {!compact && (
+          <span className="max-md:hidden">
+            <Sparkline values={result.spark} />
+          </span>
+        )}
       </div>
-      <span className="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-text" title={result.metric.unit === "currency" && result.value !== null ? formatMetric(result.value, "currency", { short: false }) : undefined}>
-        {formatMetric(result.value, result.metric.unit)}
+      <span className="text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-text max-md:hidden" title={result.metric.unit === "currency" && result.value !== null ? formatMetric(result.value, "currency", { short: false }) : undefined}>
+        {full}
       </span>
-      <span className="flex min-h-[18px] items-center gap-1 text-[12.5px]">
+      <button
+        type="button"
+        onClick={() => setWhole((w) => !w)}
+        disabled={short === full}
+        aria-label={whole ? full : `${short}. Show the whole figure`}
+        className={cn("text-left font-semibold leading-tight tabular-nums text-text md:hidden", whole ? "break-all text-sm" : "text-lg")}
+      >
+        {whole ? full : short}
+      </button>
+      <span className="flex min-h-[18px] items-center gap-1 text-[12.5px] max-md:min-h-0 max-md:flex-wrap max-md:text-[11px]">
         {change ? (
           <>
             <span className={cn("inline-flex items-center gap-0.5 font-medium", good ? "text-success" : "text-danger")}>
@@ -112,7 +129,7 @@ function ScoreBody({ result, title, compact }: { result: ScoreResult; title: str
             <span className="text-subtle">{result.compareLabel}</span>
           </>
         ) : result.compareLabel ? (
-          <span className="text-subtle">Nothing to compare {result.compareLabel}</span>
+          <span className="text-subtle max-md:hidden">Nothing to compare {result.compareLabel}</span>
         ) : null}
       </span>
     </div>

@@ -30,7 +30,8 @@ export type ProductKey =
   | "analytics"
   | "vault"
   | "cards"
-  | "signatures";
+  | "signatures"
+  | "inbox";
 
 export type Product = {
   key: ProductKey;
@@ -165,6 +166,17 @@ export const PRODUCTS: readonly Product[] = [
     group: "sell",
   },
   {
+    // WhatsApp and website chat on their own, like WATI or Interakt (owner, 27 Nov 2026 — docs/notes/deskzo-inbox-product-plan.md):
+    // the inbox with its bot, WhatsApp templates and broadcasts (Campaigns' campaigns), on the same companies and contacts,
+    // so moving up to Pipeline, CRM or One keeps every chat. The Customer inbox add-on comes with it.
+    key: "inbox",
+    name: "Deskzo Inbox",
+    path: "/inbox",
+    tagline: "WhatsApp and website chat in one team inbox, with a bot, templates and broadcasts",
+    modules: ["companies", "contacts_library", "inbox", "marketing"],
+    group: "sell",
+  },
+  {
     key: "analytics",
     name: "Deskzo Analytics",
     path: "/analytics",
@@ -217,7 +229,7 @@ export const ADD_ONS: readonly AddOn[] = [
   },
   // The Customer inbox (owner, 24 Oct 2026: "let the platform admin choose") — an add-on staff may price and sell on its own,
   // or tick into any plan in the console; Deskzo One has every module, so it's there already.
-  { key: "inbox", name: "Customer inbox", tagline: "Website chat with a bot, and WhatsApp, answered from one inbox", modules: ["inbox"], onProduct: null, includedIn: ["one"] },
+  { key: "inbox", name: "Customer inbox", tagline: "Website chat with a bot, and WhatsApp, answered from one inbox", modules: ["inbox"], onProduct: null, includedIn: ["one", "inbox"] },
   // Deskzo Connect (owner, 20 Nov 2026 — src/lib/connect): people from other companies invited to shared Smart Lists, never
   // a seat. An allowance of active guests (src/lib/platform/entitlements.ts `connectGuestsFrom`): 10 a unit; One has 3.
   { key: "connect", name: "Deskzo Connect", tagline: "Share Smart Lists with a brand's reps, subcontractors or clients — 10 guests, who never take a seat", modules: [], onProduct: null, includedIn: [] },

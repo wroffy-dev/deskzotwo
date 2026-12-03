@@ -98,6 +98,7 @@ export async function deprovisionTenant(tenantId: string, actor: string, options
   await control.$transaction(async (tx) => {
     await tx.tenantDomain.deleteMany({ where: { tenantId } });
     await tx.biometricDeviceRoute.deleteMany({ where: { tenantId } });
+    await tx.whatsAppNumberRoute.deleteMany({ where: { tenantId } });
     await tx.tenant.update({ where: { id: tenantId }, data: { status: "DEPROVISIONED", deprovisionedAt: new Date(), dbUrlCipher: null, appServerId: null, appPort: null } });
     // What a move left on the server it came from goes too, at the worker's next turn.
     await tx.workspaceMove.updateMany({ where: { tenantId, droppedAt: null, dropDbName: { not: null } }, data: { dropAfter: new Date() } });

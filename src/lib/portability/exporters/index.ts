@@ -21,6 +21,7 @@ import { ledgerExporter } from "./ledger";
 import { peopleExporter } from "./people";
 import { hiringExporter } from "./hiring";
 import { usersExporter } from "./users";
+import { elsewhereExporter } from "./elsewhere";
 
 /**
  * Which exporter serves which area.
@@ -36,6 +37,7 @@ export const EXPORTERS: Record<string, Exporter> = {
   resellers: resellersExporter,
   "commission-parties": commissionPartiesExporter,
   contacts: contactsExporter,
+  "installed-elsewhere": elsewhereExporter,
   leads: leadsExporter,
   tickets: ticketsExporter,
   suppression: suppressionExporter,

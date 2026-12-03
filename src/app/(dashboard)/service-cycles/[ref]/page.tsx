@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { listAssignableUsers } from "@/actions/company";
 import { isModuleEnabled } from "@/actions/module";
@@ -36,7 +36,7 @@ export default async function ServiceCyclePage({ params }: { params: Promise<{ r
           {cycle.order && (
             <>
               {" · "}
-              <Link href={orderPath(cycle.order.orderSeq)} className="text-brand hover:underline">its order</Link>
+              <RecordLink href={orderPath(cycle.order.orderSeq)} className="text-brand hover:underline">its order</RecordLink>
             </>
           )}
           {" · "}

@@ -169,22 +169,30 @@ export default async function OrdersPage({
         }
         actions={
           <>
-            <ColumnPicker variant="toolbar" tableKey="orders" customColumns={customColumns.columns} omit={stepsOn ? undefined : ["step"]} />
-            <ViewModeToggle viewKey="orders" mode={viewMode} />
+            {/* Columns with the table, a laptop's; the split view from a tablet up (owner, 29 Nov 2026). */}
+            <span className="hidden xl:contents">
+              <ColumnPicker variant="toolbar" tableKey="orders" customColumns={customColumns.columns} omit={stepsOn ? undefined : ["step"]} />
+            </span>
+            <span className="hidden md:contents">
+              <ViewModeToggle viewKey="orders" mode={viewMode} />
+            </span>
             {/* Orders saved without a price, filled in once (owner, 3 Nov 2026). */}
             {(await viewerHas("products.edit")) && (
               <Link href="/orders/missing-prices" className="rounded-full border border-line-strong bg-surface px-3 py-1 text-sm text-muted transition-colors hover:text-text">
                 Fill missing prices
               </Link>
             )}
-            <Link href="/orders/new">
-              <Button size="sm">{slot(wording, "Punch order", "order", "Punch {one:lower}")}</Button>
-            </Link>
           </>
+        }
+        primary={
+          <Link href="/orders/new">
+            <Button size="sm">{slot(wording, "Punch order", "order", "Punch {one:lower}")}</Button>
+          </Link>
         }
       />
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      {/* One row that slides on a phone or tablet (owner, 29 Nov 2026) — thirteen chips wrapped into five rows. */}
+      <div className="-mx-4 mt-4 flex gap-2 overflow-x-auto whitespace-nowrap px-4 pb-1 [&>*]:shrink-0 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0 lg:pb-0">
         {stageFilters.map((f) => (
           <Link
             key={f.label}

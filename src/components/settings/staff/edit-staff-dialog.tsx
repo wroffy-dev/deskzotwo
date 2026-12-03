@@ -68,6 +68,7 @@ export function EditStaffDialog({
   const [departmentId, setDepartmentId] = useState(row.departmentId ?? "");
   const [managerId, setManagerId] = useState(row.managerId ?? "");
   const [branchId, setBranchId] = useState(row.branchId ?? "");
+  const [name, setName] = useState(row.name);
   const [jobTitle, setJobTitle] = useState(row.jobTitle ?? "");
   const [phone, setPhone] = useState(row.phone ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +88,8 @@ export function EditStaffDialog({
   const assignmentDirty =
     role !== row.role || departmentId !== (row.departmentId ?? "") || managerId !== (row.managerId ?? "");
   const branchDirty = branches !== null && branchId !== (row.branchId ?? "");
-  const profileDirty = jobTitle.trim() !== (row.jobTitle ?? "") || phone.trim() !== (row.phone ?? "");
+  const nameDirty = name.trim() !== row.name;
+  const profileDirty = nameDirty || jobTitle.trim() !== (row.jobTitle ?? "") || phone.trim() !== (row.phone ?? "");
   const dirty = assignmentDirty || branchDirty || profileDirty;
 
   const roleLocked = !mayAssignRole || row.isYou;
@@ -113,9 +115,9 @@ export function EditStaffDialog({
         }
       }
       if (profileDirty) {
-        const result = await updateWorkProfile({ id: row.id, jobTitle, phone });
+        const result = await updateWorkProfile({ id: row.id, jobTitle, phone, ...(nameDirty ? { name } : {}) });
         if (!result.ok) {
-          setError(assignmentDirty ? `Saved, except the job title and phone: ${result.error}` : result.error);
+          setError(assignmentDirty ? `Saved, except the name, job title and phone: ${result.error}` : result.error);
           router.refresh();
           return;
         }
@@ -269,6 +271,10 @@ export function EditStaffDialog({
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor={idFor("name")}>Name</Label>
+            <Input id={idFor("name")} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor={idFor("title")}>Job title</Label>
             <Input

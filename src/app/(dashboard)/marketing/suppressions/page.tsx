@@ -7,6 +7,7 @@ import { currentUser } from "@/lib/session";
 import { ListHeader } from "@/components/ui/list-header";
 import { ClearFilters, ToolbarSearch } from "@/components/ui/filter-toolbar";
 import { SuppressionList } from "@/components/marketing/suppression-list";
+import { OldUnsubscribesUpload } from "@/components/marketing/old-unsubscribes-upload";
 
 export default async function SuppressionsPage({
   searchParams,
@@ -40,6 +41,12 @@ export default async function SuppressionsPage({
         </Link>
         .
       </p>
+
+      {canManage && (
+        <div className="mt-4 max-w-3xl">
+          <OldUnsubscribesUpload />
+        </div>
+      )}
 
       <div className="mt-4">
         <SuppressionList rows={rows} canManage={canManage} />

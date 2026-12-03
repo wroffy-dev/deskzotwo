@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarDays, CalendarRange, ChartColumn, Columns3, LayoutGrid, Plus, Share2, Table2, Trash2 } from "lucide-react";
+import { CalendarDays, CalendarRange, ChartColumn, Columns3, LayoutGrid, ListChecks, Plus, Share2, Table2, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -33,10 +33,12 @@ import { addOwnRow, deleteOwnRows, moveOwnRow, renameOwnRow, renameTitleColumn, 
 import { setManyValues, setTimelineOptions } from "@/actions/smart-list-links";
 import { FilterBar, QUERY_PARAM } from "@/components/smart-lists/filter-bar";
 import { LinkLabels } from "@/components/smart-lists/link-labels";
-import { CellEditor } from "@/components/smart-lists/cells";
+import { CellEditor, ListPeopleProvider } from "@/components/smart-lists/cells";
 import type { LinkLabel } from "@/lib/smart-lists/links";
 import type { ListTotals } from "@/lib/smart-lists/totals";
 import type { ViewQuery } from "@/lib/smart-lists/view-query";
+import { BUILT_IN_COLUMNS, shownColumns, type ColumnSetup } from "@/lib/smart-lists/columns";
+import { ColumnsPicker } from "@/components/smart-lists/columns-picker";
 
 /**
  * A Smart List worked like a Notion database (owner, 20 Nov 2026 — "can we do something around smart lists along with
@@ -78,7 +80,13 @@ export function SmartListBoard({
   query = null,
   labels: initialLabels = {},
   totals = null,
+  columns = null,
 }: {
+  /**
+   * Which columns each table shows (owner, 30 Nov 2026 — src/lib/smart-lists/columns.ts): the setups by view ("" the
+   * plain Table), the CRM columns this person may pick, and the CRM's values for the rows on screen.
+   */
+  columns?: { setups: Record<string, ColumnSetup>; crmOffered: string[]; crm: Record<string, Record<string, string>> } | null;
   /** A list with rows of its own (owner, 20 Nov 2026 — src/lib/smart-lists/own-rows.ts): what its title column is called. */
   own?: { titleName: string } | null;
   /** May fill it in — false for somebody the list is view-only to (Smart Lists phase 4). */
@@ -146,6 +154,11 @@ export function SmartListBoard({
 
   const view = views.find((v) => v.id === activeViewId) ?? null;
   const viewProperty = view?.propertyId ? (properties.find((p) => p.id === view.propertyId) ?? null) : null;
+  // The table on screen's columns, in order — a company list's (a list of its own rows keeps all of them).
+  const tableSetup = columns?.setups[view?.id ?? ""] ?? null;
+  const tableColumns = own ? null : shownColumns(tableSetup, [...BUILT_IN_COLUMNS.map((c) => c.key), ...properties.map((p) => p.id)], columns?.crmOffered ?? []);
+  const onTable = !view || view.kind === "TABLE" || !viewProperty;
+  const [pickingColumns, setPickingColumns] = useState(false);
   const hrefFor = (id: string | null) => {
     const q = new URLSearchParams(search.toString());
     if (id) q.set("view", id);
@@ -237,6 +250,7 @@ export function SmartListBoard({
   const common = { rows, properties, values, people, onSetValue: setValue, onOpen: setOpen };
 
   return (
+    <ListPeopleProvider people={people}>
     <LinkLabels.Provider value={linkLabels}>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line">
@@ -275,6 +289,12 @@ export function SmartListBoard({
           {canEdit && view && (
             <Button variant="ghost" size="sm" onClick={removeView} aria-label={`Delete the view ${view.name}`}>
               <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          {canEdit && !own && !dashboard && onTable && tableColumns && (
+            <Button variant="secondary" size="sm" onClick={() => setPickingColumns(true)} title="Choose which columns this table shows, and their order">
+              <ListChecks className="h-3.5 w-3.5" />
+              Columns
             </Button>
           )}
           {canEdit && (
@@ -431,9 +451,24 @@ export function SmartListBoard({
             totals={totals}
             groupBy={groupBy}
             readOnly={!canFill}
+            columns={tableColumns}
+            crm={columns?.crm ?? {}}
           />
           )}
         </>
+      )}
+
+      {pickingColumns && tableColumns && (
+        <ColumnsPicker
+          workbookId={workbookId}
+          viewId={view?.id ?? null}
+          viewName={view?.name ?? "Table"}
+          properties={properties}
+          shown={tableColumns}
+          crmOffered={columns?.crmOffered ?? []}
+          customised={!!tableSetup}
+          onClose={() => setPickingColumns(false)}
+        />
       )}
 
       {open && (
@@ -494,6 +529,7 @@ export function SmartListBoard({
       )}
     </div>
     </LinkLabels.Provider>
+    </ListPeopleProvider>
   );
 }
 

@@ -13,6 +13,7 @@ import {
   conversationIdFrom,
   listConversations,
   setConversationStatus,
+  snoozeConversation,
   staffLinkCustomer,
   staffMakeLead,
   staffUnlinkCustomer,
@@ -56,7 +57,7 @@ import { TEXT_MAX, tooMany } from "@/lib/validation/text";
  */
 
 const NO_INBOX = "The Customer inbox isn't open to you.";
-const VIEWS: readonly InboxView[] = ["mine", "unassigned", "open", "closed"];
+const VIEWS: readonly InboxView[] = ["mine", "unassigned", "open", "snoozed", "closed"];
 
 /** The person, as the inbox sees them — or null when it isn't theirs to use. */
 async function inboxViewer(): Promise<InboxViewer | null> {
@@ -187,6 +188,14 @@ export async function inboxSetStatus(id: string, status: string): Promise<Action
   if (typeof viewer === "string") return { ok: false, error: viewer };
   if (status !== "OPEN" && status !== "CLOSED") return { ok: false, error: "Choose open or closed." };
   return done(await setConversationStatus(viewer, String(id ?? ""), status));
+}
+
+/** Snoozed for so many hours (1 to 720), or woken with null. */
+export async function inboxSnooze(id: string, hours: number | null): Promise<ActionResult<null>> {
+  const viewer = await changingViewer();
+  if (typeof viewer === "string") return { ok: false, error: viewer };
+  if (hours !== null && (typeof hours !== "number" || !Number.isFinite(hours) || hours < 1 || hours > 720)) return { ok: false, error: "Snooze it for an hour to 30 days." };
+  return done(await snoozeConversation(viewer, String(id ?? ""), hours === null ? null : new Date(Date.now() + hours * 3_600_000)));
 }
 
 /** A lead from the conversation — for somebody who may open Leads. */

@@ -18,6 +18,7 @@ import { CompanySplitList } from "@/components/companies/company-split-list";
 import { CompanyDetail } from "@/components/companies/company-detail";
 import { WorkbookResults } from "@/components/workspace/workbook-results";
 import { DuplicateWorkbookButton } from "@/components/workspace/duplicate-button";
+import { DeleteWorkbookButton } from "@/components/workspace/delete-button";
 import { AssignWorkbook } from "@/components/workspace/assign-workbook";
 import { StartActivity } from "@/components/workspace/start-activity";
 import { ActivityDashboard } from "@/components/workspace/activity-dashboard";
@@ -25,7 +26,9 @@ import { activityReport } from "@/actions/calling-activity";
 import { countActiveFilters, filterLabels, type WorkbookFilters } from "@/lib/workspace/filters";
 import { can } from "@/lib/authz/resolve";
 import { isModuleEntitled } from "@/lib/modules-access";
-import { getListBoard, getListDashboard, getListValues } from "@/actions/smart-list-board";
+import { getListBoard, getListDashboard, getListValues, listColumnSetups } from "@/actions/smart-list-board";
+import { BUILT_IN_COLUMNS, isCrmKey, shownColumns } from "@/lib/smart-lists/columns";
+import { crmColumnsFor, crmValues } from "@/lib/smart-lists/crm-values";
 import { SmartListBoard } from "@/components/smart-lists/smart-list-board";
 import { companyPath } from "@/lib/record-links";
 import { workspaceClock } from "@/lib/time/workspace";
@@ -105,6 +108,11 @@ export default async function WorkbookPage({
   const labels = shape?.ready ? await linkLabels(shape.properties, listValues.values, viewer.id) : {};
   // Count columns, worked out from the rows of other lists that link to these companies (Smart Lists phase 3).
   if (shape?.ready) for (const [rowKey, cells] of Object.entries(await rollupValues(shape.properties, result.rows.map((r) => r.id), viewer.id))) listValues.values[rowKey] = { ...(listValues.values[rowKey] ?? {}), ...cells };
+  // Which columns the table on screen shows, and the CRM's values for those it reads from there (owner, 30 Nov 2026).
+  const [columnSetups, crmOffered] = shape?.ready ? await Promise.all([listColumnSetups(id), crmColumnsFor(viewer.id)]) : [{}, []];
+  const onTable = !!shape?.ready && !dashboard && (!activeView || activeView.kind === "TABLE" || !activeView.propertyId);
+  const tableColumns = onTable && shape ? shownColumns(columnSetups[activeView?.id ?? ""] ?? null, [...BUILT_IN_COLUMNS.map((c) => c.key), ...shape.properties.map((p) => p.id)], crmOffered) : null;
+  const crm = tableColumns?.some(isCrmKey) && viewMode === "list" ? await crmValues(viewer.id, result.rows.map((r) => r.id), tableColumns) : {};
 
   return (
     <SplitListPage active={!isActivity && viewMode === "split"}>
@@ -116,7 +124,7 @@ export default async function WorkbookPage({
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-text">{workbook.name}</h1>
           {workbook.description && viewMode === "list" && (
-            <p className="mt-1 text-sm text-muted">{workbook.description}</p>
+            <p className="mt-1 text-sm text-muted max-md:hidden">{workbook.description}</p>
           )}
           <p className="mt-1 text-xs text-subtle">
             {isActivity
@@ -135,7 +143,46 @@ export default async function WorkbookPage({
             />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full items-center gap-2 md:hidden">
+          {isActivity && (
+            <Link href={`/smart-lists/${workbook.id}/call`}>
+              <Button size="sm">
+                <PhoneCall className="mr-1 h-3.5 w-3.5" />
+                Open my queue
+              </Button>
+            </Link>
+          )}
+          {workbook.canEdit && !isActivity && (
+            <Link href={`/smart-lists/${workbook.id}/edit`}>
+              <Button variant="secondary" size="sm">
+                <Pencil className="mr-1 h-3.5 w-3.5" />
+                Edit filters
+              </Button>
+            </Link>
+          )}
+          {/* On a phone (owner, 29 Nov 2026): the rest under ⋯, so the list starts near the top. */}
+          <details className="relative md:hidden">
+            <summary aria-label="More" className="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-lg border border-line text-muted [&::-webkit-details-marker]:hidden">
+              ⋯
+            </summary>
+            <div className="absolute right-0 z-20 mt-1 flex w-60 flex-col items-stretch gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-lg [&_button]:w-full [&_a]:w-full">
+              {!isActivity && workbook.canEdit && callsInPlan && <StartActivity workbookId={workbook.id} matchCount={result.total} users={users} />}
+              {canMail && (
+                <Link href={`/marketing/send?smartList=${encodeURIComponent(workbook.id)}`}>
+                  <Button variant="secondary" className="w-full">
+                    <Mail className="mr-1.5 h-3.5 w-3.5" />
+                    Mail all
+                  </Button>
+                </Link>
+              )}
+              {canExport && <ExportCompaniesButton workbookId={workbook.id} />}
+              {!isActivity && workbook.canEdit && <AccessButton workbookId={workbook.id} />}
+              <DuplicateWorkbookButton id={workbook.id} />
+              {workbook.canDelete && <DeleteWorkbookButton id={workbook.id} name={workbook.name} />}
+            </div>
+          </details>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 max-md:hidden">
           {!isActivity && <ViewModeToggle viewKey="workspace" mode={viewMode} />}
           {!isActivity && workbook.canEdit && callsInPlan && (
             <StartActivity workbookId={workbook.id} matchCount={result.total} users={users} />
@@ -160,6 +207,7 @@ export default async function WorkbookPage({
           {/* Who may see and fill it in (Smart Lists phase 4). */}
           {!isActivity && workbook.canEdit && <AccessButton workbookId={workbook.id} />}
           <DuplicateWorkbookButton id={workbook.id} />
+          {workbook.canDelete && <DeleteWorkbookButton id={workbook.id} name={workbook.name} />}
           {workbook.canEdit && (
             <Link href={`/smart-lists/${workbook.id}/edit`}>
               <Button variant="secondary">
@@ -237,6 +285,7 @@ export default async function WorkbookPage({
                 canFill={shape.canFill ?? true}
                 labels={labels}
                 totals={"totals" in result ? (result.totals ?? null) : null}
+                columns={{ setups: columnSetups, crmOffered, crm }}
               />
             ) : (
               <WorkbookResults rows={result.rows} filters={workbook.filters} canMessage={canMessage} />

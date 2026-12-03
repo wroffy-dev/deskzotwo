@@ -9,6 +9,7 @@ import { recordAudit } from "@/lib/audit";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
 import { customFieldDefinitionSchema } from "@/lib/validation/custom-fields";
 import {
+  BRAND_SCOPED_ENTITIES,
   CUSTOM_FIELD_ENTITIES,
   CUSTOM_FIELD_ENTITY_LABELS,
   CUSTOM_FIELD_ENTITY_MODULES,
@@ -86,16 +87,19 @@ async function sharedColumnKeys(entity: CustomFieldEntityKey): Promise<string[]>
 /** Everything the settings screen shows: each record type's fields, retired ones too, with how much they're used. */
 export async function listCustomFieldsForManage(): Promise<{
   entities: { entity: CustomFieldEntityKey; label: string; fields: ManagedField[] }[];
+  /** For a product's or order's field that belongs to some brands only. */
+  brands: { id: string; name: string }[];
 } | null> {
   if (!(await manager())) return null;
   const entities = await entitiesHere();
+  const brands = entities.some((e) => BRAND_SCOPED_ENTITIES.includes(e)) ? await db.brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
   const out = await Promise.all(
     entities.map(async (entity) => {
       const [defs, used, portal] = await Promise.all([definitionsFor(entity), usage(entity), portalKeys(entity)]);
       return { entity, label: CUSTOM_FIELD_ENTITY_LABELS[entity], fields: defs.map((d) => ({ ...d, inUse: used.get(d.key) ?? 0, showInPortal: portal.has(d.key) })) };
     }),
   );
-  return { entities: out };
+  return { entities: out, brands };
 }
 
 /**
@@ -187,12 +191,28 @@ export async function saveCustomFieldDefinition(input: unknown): Promise<ActionR
     if (!notMigratedYet(err)) throw err;
   });
 
+  // Only for some brands (owner, 29 Nov 2026): a product's or order's field, the brands it belongs to; none, every brand.
+  let brandNames: string[] = [];
+  if (BRAND_SCOPED_ENTITIES.includes(data.entity)) {
+    const brands = data.brandIds.length ? await db.brand.findMany({ where: { id: { in: [...new Set(data.brandIds)] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
+    brandNames = brands.map((b) => b.name);
+    try {
+      if (brands.length) {
+        const brandIds = brands.map((b) => b.id);
+        await db.customFieldBrandScope.upsert({ where: { definitionId: id }, create: { definitionId: id, brandIds }, update: { brandIds } });
+      } else await db.customFieldBrandScope.deleteMany({ where: { definitionId: id } });
+    } catch (err) {
+      if (!notMigratedYet(err)) throw err;
+      if (brands.length) return { ok: false, error: "The field is saved, but this workspace isn't ready for brand-only fields yet — try again after the next update." };
+    }
+  }
+
   await recordAudit({
     userId: user.id,
     action: data.id ? "UPDATE" : "CREATE",
     entityType: "CustomField",
     entityId: id,
-    entityLabel: `${CUSTOM_FIELD_ENTITY_LABELS[data.entity]} — custom field “${data.label}” (${CUSTOM_FIELD_TYPE_LABELS[data.type].toLowerCase()}${data.required ? ", required" : ""}${data.restricted ? ", restricted" : ""}${showInPortal ? ", in the portal" : ""})`,
+    entityLabel: `${CUSTOM_FIELD_ENTITY_LABELS[data.entity]} — custom field “${data.label}” (${CUSTOM_FIELD_TYPE_LABELS[data.type].toLowerCase()}${data.required ? ", required" : ""}${data.restricted ? ", restricted" : ""}${showInPortal ? ", in the portal" : ""}${brandNames.length ? `, only for ${brandNames.join(", ")}` : ""})`,
   });
   revalidatePath("/settings/custom-fields");
   return { ok: true, data: { id } };

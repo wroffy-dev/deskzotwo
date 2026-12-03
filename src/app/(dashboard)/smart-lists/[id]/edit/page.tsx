@@ -30,6 +30,8 @@ export default async function EditWorkbookPage({ params }: { params: Promise<{ i
           shared: workbook.shared,
           canEdit: workbook.canEdit,
           ownRows: workbook.mode === "ROWS",
+          calling: workbook.mode === "COLD_CALLING",
+          follow: { fixed: workbook.follow.fixed, notifyNew: workbook.follow.notifyNew },
         }}
       />
     </div>

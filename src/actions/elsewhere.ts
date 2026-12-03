@@ -9,7 +9,7 @@ import { recordAudit } from "@/lib/audit";
 import { toPlain } from "@/lib/serialize";
 import { canSeeCompany } from "@/lib/authz/company-scope";
 import { mayAccessAccount, throughAccount } from "@/lib/authz/access";
-import { ELSEWHERE_SELECT, elsewhereData, elsewhereNotKeptYet, elsewhereSchema, type ElsewhereInput } from "@/lib/customers/elsewhere";
+import { ELSEWHERE_SELECT, NO_EXTRAS, elsewhereData, elsewhereExtras, elsewhereExtrasReady, elsewhereNotKeptYet, elsewhereSchema, textOrNull, writableExtras, type ElsewhereInput } from "@/lib/customers/elsewhere";
 import { workspaceClock } from "@/lib/time/workspace";
 import { isElsewhereCategory } from "@/lib/customers/elsewhere-categories";
 import type { ActionResult } from "@/actions/company";
@@ -36,17 +36,21 @@ export async function companyElsewhere(companyId: string) {
       db.installedElsewhere.findMany({ where: { companyId: company.id }, orderBy: [{ renewsOn: { sort: "asc", nulls: "last" } }, { productName: "asc" }], select: ELSEWHERE_SELECT }),
       mayAccessAccount(user.id, "edit", company),
     ]);
-    return { rows: toPlain(rows), canEdit, ready: true };
+    const extras = await elsewhereExtras(rows.map((r) => r.id));
+    return { rows: toPlain(rows.map((r) => ({ ...r, ...(extras.get(r.id) ?? NO_EXTRAS) }))), canEdit, ready: true };
   } catch (err) {
     if (elsewhereNotKeptYet(err)) return { rows: [], canEdit: false, ready: false };
     throw err;
   }
 }
 
-/** Our own item of that name, if the product is one we sell — so a lead from it starts with the item. */
-async function itemNamed(name: string): Promise<string | null> {
-  const item = await db.item.findFirst({ where: { name: { equals: name.trim(), mode: "insensitive" } }, select: { id: true } }).catch(() => null);
-  return item?.id ?? null;
+/**
+ * Our own item of that name, if the product is one we sell — so a lead from it starts with the item — and the brand our
+ * catalogue gives it, which fills an entry's Brand left blank (owner, 29 Nov 2026).
+ */
+async function itemNamed(name: string): Promise<{ id: string; brand: string | null } | null> {
+  const item = await db.item.findFirst({ where: { name: { equals: name.trim(), mode: "insensitive" } }, select: { id: true, brand: { select: { name: true } } } }).catch(() => null);
+  return item ? { id: item.id, brand: item.brand?.name ?? null } : null;
 }
 
 export async function saveElsewhere(input: { id?: string | null; companyId: string } & ElsewhereInput): Promise<ActionResult<{ id: string }>> {
@@ -60,7 +64,12 @@ export async function saveElsewhere(input: { id?: string | null; companyId: stri
   const parsed = elsewhereSchema.safeParse(fields);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Something in it isn't right." };
   if (parsed.data.category && !(await isElsewhereCategory(parsed.data.category))) return { ok: false, error: "That category isn't on the list any more — pick another." };
-  const data = { ...elsewhereData(parsed.data), itemId: await itemNamed(parsed.data.productName) };
+  const item = await itemNamed(parsed.data.productName);
+  const data = {
+    ...elsewhereData(parsed.data),
+    itemId: item?.id ?? null,
+    ...(await writableExtras({ brand: textOrNull(parsed.data.brand) ?? item?.brand ?? null, licenceId: textOrNull(parsed.data.licenceId) })),
+  };
 
   try {
     if (id) {
@@ -100,7 +109,8 @@ export type ElsewhereFilters = { q?: string; category?: string; from?: string; r
 
 /**
  * Every customer's entries this person may see — Customers › Installed elsewhere and its Excel — soonest renewal first,
- * at most 2,000. Filtered by words (product, who sold it, customer), category, seller, renewal window and account manager.
+ * at most 2,000. Filtered by words (product, brand, VIP / Tenant ID, who sold it, customer), category, seller, renewal window and
+ * account manager.
  */
 export async function listElsewhere(filters: ElsewhereFilters = {}) {
   const user = await requireModuleUser("companies");
@@ -109,6 +119,8 @@ export async function listElsewhere(filters: ElsewhereFilters = {}) {
   const q = (filters.q ?? "").trim().slice(0, 100);
   const has = { contains: q, mode: "insensitive" as const };
   const days = Number(filters.renews);
+  // A brand and a VIP / Tenant ID are searched where the workspace has them (src/lib/customers/elsewhere.ts).
+  const extrasReady = q ? await elsewhereExtrasReady() : { brand: false, licenceId: false };
   const window: Prisma.InstalledElsewhereWhereInput =
     filters.renews === "past" ? { renewsOn: { lt: today } }
     : filters.renews === "none" ? { renewsOn: null }
@@ -118,7 +130,7 @@ export async function listElsewhere(filters: ElsewhereFilters = {}) {
     ...window,
     ...(filters.category ? { category: filters.category } : {}),
     ...(filters.from ? { boughtFrom: { equals: filters.from, mode: "insensitive" } } : {}),
-    ...(q ? { OR: [{ productName: has }, { boughtFrom: has }, { notes: has }, { company: { name: has } }] } : {}),
+    ...(q ? { OR: [{ productName: has }, ...(extrasReady.brand ? [{ brand: has }] : []), ...(extrasReady.licenceId ? [{ licenceId: has }] : []), { boughtFrom: has }, { notes: has }, { company: { name: has } }] } : {}),
     // The account's own reach, and the account manager asked for — ANDed, never merged: a merged `ownerUserId` would
     // replace the reach's own and open somebody else's customers.
     company: { AND: [scope.company ?? {}, filters.owner ? { ownerUserId: filters.owner } : {}] },
@@ -134,7 +146,13 @@ export async function listElsewhere(filters: ElsewhereFilters = {}) {
       // Who they buy from, for the filter — across what this person may see.
       db.installedElsewhere.findMany({ where: { company: scope.company ?? {}, boughtFrom: { not: null } }, distinct: ["boughtFrom"], select: { boughtFrom: true }, orderBy: { boughtFrom: "asc" }, take: 300 }),
     ]);
-    return { rows: toPlain(rows), sellers: sellers.map((s) => s.boughtFrom!).filter(Boolean), today: today.toISOString().slice(0, 10), ready: true };
+    const extras = await elsewhereExtras(rows.map((r) => r.id));
+    return {
+      rows: toPlain(rows.map((r) => ({ ...r, ...(extras.get(r.id) ?? NO_EXTRAS) }))),
+      sellers: sellers.map((s) => s.boughtFrom!).filter(Boolean),
+      today: today.toISOString().slice(0, 10),
+      ready: true,
+    };
   } catch (err) {
     if (elsewhereNotKeptYet(err)) return { rows: [], sellers: [], today: today.toISOString().slice(0, 10), ready: false };
     throw err;

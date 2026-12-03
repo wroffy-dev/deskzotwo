@@ -5,6 +5,8 @@ import { TeamPipelines } from "@/components/settings/team-pipelines";
 import { OrderStepsManager } from "@/components/settings/order-steps-manager";
 import { planGate } from "@/components/settings/module-disabled-notice";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
+import { LeadStagePathSwitch } from "@/components/settings/lead-stage-path-switch";
+import { showStagePath } from "@/lib/leads/stage-path";
 
 /**
  * Settings → Pipeline (owner, 2 Oct 2026) — src/actions/pipeline.ts, src/lib/pipeline. The stages the
@@ -16,10 +18,11 @@ export default async function Page() {
   const gate = await planGate(["leads", "orders"], "Pipeline");
   if (gate) return gate;
   const [leadsHere, ordersHere, quotesHere] = await Promise.all([moduleAvailableForTenant("leads"), moduleAvailableForTenant("orders"), moduleAvailableForTenant("sales_documents")]);
-  const [leads, automations, orders] = await Promise.all([
+  const [leads, automations, orders, stagePath] = await Promise.all([
     leadsHere ? listPipelineForManage() : null,
     leadsHere ? listAutomationsForManage() : null,
     ordersHere ? listOrderStepsForManage() : null,
+    leadsHere ? showStagePath() : true,
   ]);
   return (
     <SettingsPage
@@ -44,6 +47,7 @@ export default async function Page() {
               canAutomate={automations?.canAutomate ?? false}
               quotes={quotesHere}
             />
+            <LeadStagePathSwitch initial={stagePath} />
           </section>
         )}
         {orders && (

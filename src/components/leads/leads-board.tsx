@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import { useRef, useState, useTransition } from "react";
+import { RecordLink } from "@/components/companies/company-link";
+import { useFitToWindow } from "@/components/ui/use-fit-to-window";
 import { useRouter } from "next/navigation";
 import { CalendarDays, MessageSquare, ShoppingCart, SquareCheck } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
-import { LeadStatusBadge } from "@/components/leads/lead-status-badge";
+import { StageTag } from "@/components/leads/lead-stage";
 import { listLeadBoardColumn, updateLeadStatus, type LeadListParams } from "@/actions/lead";
 import { BOARD_COLUMN_SIZE } from "@/lib/leads/board";
 import type { LeadStatus } from "@prisma/client";
@@ -101,20 +102,10 @@ export function LeadsBoard({
   /**
    * The board fits the window, each column scrolling on its own (owner, 30 Oct 2026: with many leads the sideways
    * scrollbar sat under the longest column, a long way down). Measured from where the board starts, and again when
-   * the window changes; the CSS height holds until then.
+   * the window or anything above it changes size (src/components/ui/use-fit-to-window.ts); the CSS height holds until then.
    */
   const boardRef = useRef<HTMLDivElement | null>(null);
-  const [boardHeight, setBoardHeight] = useState<number | null>(null);
-  useEffect(() => {
-    const fit = () => {
-      const top = boardRef.current?.getBoundingClientRect().top;
-      if (top === undefined) return;
-      setBoardHeight(Math.max(320, Math.round(window.innerHeight - top - 16)));
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, []);
+  const boardHeight = useFitToWindow(boardRef);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -192,7 +183,7 @@ export function LeadsBoard({
       <div
         ref={boardRef}
         style={boardHeight ? { height: boardHeight } : undefined}
-        className="relative flex h-[calc(100dvh-14rem)] min-h-80 gap-4 overflow-x-auto overscroll-x-contain pb-3"
+        className="relative -mb-4 flex h-[calc(100dvh-14rem)] min-h-80 gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-3"
       >
         {stages.map((col) => {
           const columnLeads = items.filter((l) => l.stage.id === col.id);
@@ -219,7 +210,12 @@ export function LeadsBoard({
                 <h2 className={`text-sm font-medium ${tone.title}`}>{col.label}</h2>
                 <span className={`rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${tone.pill}`}>{total.toLocaleString("en-IN")}</span>
               </header>
-              <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-contain px-2 pb-3">
+              {/*
+                `relative`: a card's absolutely placed bits are placed in its column and scroll with it. Without it they were
+                placed against the board, which then scrolled up and down as a whole and left empty space (owner, 2 Dec
+                2026); the board itself only scrolls sideways.
+              */}
+              <div className="relative min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-y-contain px-2 pb-3">
                 {columnLeads.map((lead) => (
                   <div
                     key={lead.id}
@@ -278,7 +274,7 @@ function LeadCard({ lead, extra, quote, today, dragging }: { lead: BoardLead; ex
   const people = extra?.people.length ? extra.people : lead.owner ? [lead.owner] : [];
 
   return (
-    <Link
+    <RecordLink
       href={leadPath(lead.leadSeq)}
       className={`block cursor-grab rounded-lg border border-line bg-surface p-3 shadow-sm transition-colors hover:border-line-strong active:cursor-grabbing ${dragging ? "opacity-40" : ""}`}
     >
@@ -294,7 +290,7 @@ function LeadCard({ lead, extra, quote, today, dragging }: { lead: BoardLead; ex
           where it carries the reason on hover. */}
       {lead.lostReason && (
         <div className="mt-1.5">
-          <LeadStatusBadge status={lead.status} stage={lead.stage} lostReason={lead.lostReason} />
+          <StageTag stage={lead.stage} lostReason={lead.lostReason} />
         </div>
       )}
       {/* Its quotation — or "No quote" on a deal at Proposal sent or past it with none (src/lib/leads/quotes.ts). */}
@@ -330,6 +326,6 @@ function LeadCard({ lead, extra, quote, today, dragging }: { lead: BoardLead; ex
           </span>
         )}
       </div>
-    </Link>
+    </RecordLink>
   );
 }

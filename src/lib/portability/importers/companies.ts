@@ -76,7 +76,31 @@ type ResolvedCompany = {
   notice?: string;
   /** The person the row names — Zoho's Contacts carries the primary contact on each customer's row. */
   person?: Person;
+  /** The row's tags, to be added to the company's — never taking one away (`addedTags`). */
+  tags: string[];
 };
+
+/**
+ * A Tags cell (owner, 29 Nov 2026: "in Tags use Adobe, Adobe Customers, AdobeP"): names split on commas or semicolons, as
+ * the company form splits them (src/lib/validation/company.ts `tagsField`), each once.
+ */
+function tagsOf(text: string): string[] {
+  const out: string[] = [];
+  for (const t of text.split(/[,;]/).map((s) => s.trim()).filter(Boolean)) {
+    if (!out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+  }
+  return out;
+}
+
+/**
+ * The row's tags the company hasn't yet, compared ignoring case. Added, never replacing: a file naming fewer tags than
+ * a company has is narrowing what it says, not asking to take tags off — as the list's "Add tags" does
+ * (src/actions/company.ts), and as a blank cell leaves everything alone.
+ */
+function addedTags(held: string[], typed: string[]): string[] {
+  const have = new Set(held.map((t) => t.toLowerCase()));
+  return typed.filter((t) => !have.has(t.toLowerCase()));
+}
 
 type Person = { name: string; email: string | null; phone: string | null; title: string | null };
 
@@ -155,6 +179,20 @@ function maskerFor(ctx: ImportContext): Promise<CompanyMasker> {
   return found;
 }
 
+/**
+ * The tags the preview has a company getting from earlier rows of the file, by its normalized name — so a later row for
+ * the same new company (another office) shows only the tags it adds, as `apply` will write them.
+ */
+const plannedTags = new WeakMap<ImportContext, Map<string, string[]>>();
+function plannedTagsFor(ctx: ImportContext): Map<string, string[]> {
+  let found = plannedTags.get(ctx);
+  if (!found) {
+    found = new Map();
+    plannedTags.set(ctx, found);
+  }
+  return found;
+}
+
 /** The custom fields to leave alone on a company already here: the Companies set's masked ones (a vendor's aren't covered). */
 async function hiddenCustomFor(ctx: ImportContext, existing: unknown): Promise<string[]> {
   return existing && areaFields(ctx.area) === "COMPANY" ? hiddenCustomKeys(await maskerFor(ctx)) : [];
@@ -215,6 +253,9 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
   if (typedPin && !pincode) notices.push(`PIN "${typedPin}" isn't six digits — brought without it`);
   const typedPan = cell("PAN", hidden.pan).toUpperCase().replace(/\s+/g, "");
   if (typedPan && !PAN_PATTERN.test(typedPan)) return { error: `PAN "${typedPan}" isn't a valid PAN.` };
+  const tags = tagsOf(r.text("Tags"));
+  if (tags.some((t) => t.length > 200)) return { error: "A tag can be at most 200 characters." };
+  if (tags.length > 200) return { error: "A company can have at most 200 tags." };
   if (typedPan && gstin && gstin.slice(2, 12) !== typedPan) notices.push("PAN isn't the one in the GSTIN — check it");
   // A vendor's terms are ours to pay, and come in; a customer's go through its credit check on its page
   // (src/lib/credit/guard.ts), so a file's are passed over — Zoho's Contacts carries them on every row. Terms Deskzo
@@ -290,6 +331,7 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
       vendorCode: vendorCode || undefined,
       office,
       person: mayAddPerson ? typedPerson : undefined,
+      tags,
       ...(notices.length ? { notice: notices.join("; ") } : {}),
     },
   };
@@ -335,7 +377,7 @@ function officeChanges(office: Office, held: Awaited<ReturnType<typeof mainLocat
 }
 
 export const companiesImporter: Importer = {
-  templateColumns: ["Name", "Stage", "Source", "Industry", "Website", "Account manager", "GSTIN", "PAN", "Address", "City", "State", "PIN", "Country", "Payment terms", "Vendor code"],
+  templateColumns: ["Name", "Stage", "Source", "Industry", "Website", "Account manager", "GSTIN", "PAN", "Address", "City", "State", "PIN", "Country", "Payment terms", "Vendor code", "Tags"],
   // Zoho Books' name for a person with no Company Name — read when Name is empty, not offered in the template.
   extraColumns: ["Display Name", "First Name", "Last Name", "Email", "Mobile", "Phone", "Designation"],
   /**
@@ -368,6 +410,8 @@ export const companiesImporter: Importer = {
     // The person the company is dealt through (owner, 28 Oct 2026) — Zoho Books' Contacts and Vendors give theirs.
     Email: ["EmailID", "Email ID", "Email Address"],
     Mobile: ["MobilePhone", "Mobile Phone"],
+    // Zoho CRM's Accounts export has its tags in "Tag".
+    Tags: ["Tag", "Labels"],
   },
   customEntity: "COMPANY",
 
@@ -409,11 +453,18 @@ export const companiesImporter: Importer = {
     const ignored = custom?.ok && custom.ignored.length ? `${custom.ignored.join(", ")} ${custom.ignored.length === 1 ? "is" : "are"} masked for you — left as ${custom.ignored.length === 1 ? "it is" : "they are"}` : null;
     const notice = [c.notice, ignored].filter(Boolean).join("; ");
     const said = (planned: PlannedRow): PlannedRow => (notice && planned.action !== "error" ? { ...planned, notice } : planned);
-    // A second row for a company an earlier row makes: another office of it.
+    // A second row for a company an earlier row makes: another office of it — and the tags the earlier rows didn't give.
     if (!existing && ctx.pendingKeys.has(c.normalizedName)) {
-      return said(updateRow(line, c.normalizedName, c.name, officeChanges(c.office, null)));
+      const before = plannedTagsFor(ctx).get(c.normalizedName) ?? [];
+      const added = addedTags(before, c.tags);
+      plannedTagsFor(ctx).set(c.normalizedName, [...before, ...added]);
+      return said(updateRow(line, c.normalizedName, c.name, [
+        ...officeChanges(c.office, null),
+        added.length ? diff("Tags", before.join(", "), [...before, ...added].join(", ")) : null,
+      ]));
     }
     if (!existing) {
+      plannedTagsFor(ctx).set(c.normalizedName, c.tags);
       return said(createRow(line, c.normalizedName, c.name, {
         Name: c.name,
         Stage: c.stage,
@@ -427,10 +478,12 @@ export const companiesImporter: Importer = {
         State: c.office.state,
         "Payment terms": c.paymentTerms ? paymentTermsLabels[c.paymentTerms] : undefined,
         "Vendor code": c.vendorCode,
+        Tags: c.tags.length ? c.tags.join(", ") : undefined,
         Contact: c.person ? personWords(c.person) : undefined,
         ...(custom?.ok ? Object.fromEntries(custom.changes.map((ch) => [ch.field, ch.to])) : {}),
       }));
     }
+    const newTags = addedTags(existing.tags, c.tags);
 
     return said(updateRow(line, c.normalizedName, c.name, [
       diff("Name", existing.name, c.name),
@@ -442,6 +495,7 @@ export const companiesImporter: Importer = {
       c.panNumber ? diff("PAN", existing.panNumber, c.panNumber) : null,
       c.paymentTerms ? diff("Payment terms", paymentTermsLabels[existing.paymentTerms], paymentTermsLabels[c.paymentTerms]) : null,
       c.vendorCode ? diff("Vendor code", existing.vendorCode, c.vendorCode) : null,
+      newTags.length ? diff("Tags", existing.tags.join(", "), [...existing.tags, ...newTags].join(", ")) : null,
       ...officeChanges(c.office, await officeFor(existing.id, c.office)),
       c.person && !(await contactFor(existing.id, c.person)) ? diff("Contact", null, personWords(c.person)) : null,
       ...(custom?.ok ? custom.changes : []),
@@ -459,11 +513,13 @@ export const companiesImporter: Importer = {
       ? await db.industry.upsert({ where: { name: c.industryName }, update: {}, create: { name: c.industryName } })
       : null;
 
-    const existing = await db.company.findUnique({ where: { normalizedName: c.normalizedName }, select: { id: true } });
+    const existing = await db.company.findUnique({ where: { normalizedName: c.normalizedName }, select: { id: true, tags: true } });
     const custom = ctx.custom ? await ctx.custom.merge(existing ? await valuesFor(areaFields(ctx.area), existing.id) : {}, row, { skip: await hiddenCustomFor(ctx, existing) }) : null;
     if (custom && !custom.ok) throw new Error(custom.error);
+    const newTags = existing ? addedTags(existing.tags, c.tags) : c.tags;
 
     const data = {
+      ...(newTags.length ? { tags: [...(existing?.tags ?? []), ...newTags] } : {}),
       name: c.name,
       ...(custom?.ok && custom.changes.length > 0 ? { customFields: custom.values as Prisma.InputJsonValue } : {}),
       ...(c.stage ? { stage: c.stage } : {}),

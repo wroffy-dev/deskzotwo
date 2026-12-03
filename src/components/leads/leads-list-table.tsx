@@ -1,9 +1,8 @@
 "use client";
 
-import { ContactReveal } from "@/components/contacts/contact-reveal";
+import { ContactReveal, looksMasked } from "@/components/contacts/contact-reveal";
 import { useState, useTransition } from "react";
-import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import type { LeadSource, LeadStatus } from "@prisma/client";
 import { bulkUpdateLeads } from "@/actions/lead";
@@ -20,17 +19,29 @@ import { formatCalendarDay } from "@/lib/time/zone";
 import { useClock } from "@/components/time/clock-provider";
 import { formatLeadId } from "@/lib/order-id";
 import { companyPath, leadPath } from "@/lib/record-links";
-import { LeadStatusBadge } from "@/components/leads/lead-status-badge";
+import { LeadStageCell } from "@/components/leads/lead-stage";
 import { useColumns, ColumnsTable } from "@/components/ui/table-columns";
 import { Ago } from "@/components/ui/ago";
 import { RemindMeButton } from "@/components/reminders/remind-me-button";
-import { LeadScoreBadge } from "@/components/leads/lead-score";
+import { LeadScoreMeter } from "@/components/leads/score-meter";
 import { LeadQuoteCell } from "@/components/leads/lead-quote-badge";
 import type { LeadQuote } from "@/lib/leads/quotes";
 import { leadSourceLabel } from "@/lib/leads/source";
 import { CustomFieldBodyCells, CustomFieldHeaderCells, type CustomColumn } from "@/components/custom-fields/custom-field-cells";
 import { useWording } from "@/components/terms/wording-provider";
 import { slot } from "@/lib/terms/dictionary";
+import { Avatar } from "@/components/ui/avatar";
+
+/** A person in a cell: their face, then their name (owner, 28 Nov 2026 — Owner and Added by). */
+function PersonName({ person, empty }: { person: { id: string; name: string; photoUpdatedAt?: Date | string | null } | null | undefined; empty: string }) {
+  if (!person) return <>{empty}</>;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5">
+      <Avatar user={person} size="xs" />
+      <span className="truncate">{person.name}</span>
+    </span>
+  );
+}
 
 type LeadRow = {
   id: string;
@@ -49,7 +60,7 @@ type LeadRow = {
   updatedAt: Date | string;
   /** With its account manager and caller, for those columns. */
   company: { id: string; name: string; companySeq: number; owner?: { id: string; name: string } | null; assignedTo?: { id: string; name: string } | null };
-  createdBy?: { id: string; name: string } | null;
+  createdBy?: { id: string; name: string; photoUpdatedAt?: Date | string | null } | null;
   createdAt?: Date | string;
   pipelineName?: string | null;
   /** Read by the page only when its column is shown (src/lib/tables/list-extras.ts); undefined when it isn't. */
@@ -61,7 +72,7 @@ type LeadRow = {
   myReminder?: { remindOn: string | null; note: string | null } | null;
   /** The lead's contact — with their email and phone only where the page read them (`contactDetails`). */
   contact?: { name: string; email?: string | null; phone?: string | null } | null;
-  owner: { id: string; name: string } | null;
+  owner: { id: string; name: string; photoUpdatedAt?: Date | string | null } | null;
   /** 0–100, or null for a closed lead — see src/lib/leads/score.ts. */
   score: number | null;
   source: LeadSource;
@@ -215,7 +226,49 @@ export function LeadsListTable({
         )}
       </BulkBar>
 
-      <Card className="overflow-hidden">
+      {/*
+        A card a lead below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): what it's for and its value,
+        the company and contact, its stage (the same ring and menu) and score, and whose it is — the table showed its ID
+        and a cut title.
+      */}
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+        {leads.map((lead) => (
+          <li key={lead.id} className="px-4 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <RecordLink href={leadPath(lead.leadSeq)} className="min-w-0 font-medium text-text hover:underline">
+                {lead.title}
+              </RecordLink>
+              {lead.estimatedValue && <span className="whitespace-nowrap text-sm font-medium tabular-nums text-text">{formatCurrency(lead.estimatedValue.toString())}</span>}
+            </div>
+            <p className="mt-0.5 truncate text-sm text-muted">
+              {lead.company.name}
+              {lead.contact?.name ? ` · ${lead.contact.name}` : ""}
+            </p>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex flex-wrap items-center gap-2">
+                <LeadStageCell
+                  leadId={lead.id}
+                  current={{ id: lead.stage.id, label: lead.stage.label, status: lead.stage.status, color: lead.stage.color }}
+                  stages={stages.filter((s) => s.pipelineId === lead.stage.pipelineId).map((s) => ({ id: s.id, label: s.label, status: s.status, color: s.color }))}
+                />
+                {lead.score !== null && <LeadScoreMeter score={lead.score} />}
+              </span>
+              {/* Whose it is, by face as well as name (owner, 29 Nov 2026 — "must show face of person working on lead"). */}
+              {lead.owner ? (
+                <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                  <Avatar user={lead.owner} size="sm" />
+                  <span className="truncate">{lead.owner.name}</span>
+                </span>
+              ) : (
+                <span className="text-xs text-subtle">Unassigned</span>
+              )}
+            </div>
+          </li>
+        ))}
+        {leads.length === 0 && <li className="px-4 py-8 text-center text-subtle">{slot(w, "No leads yet.", "lead", "No {many:lower} yet.")}</li>}
+      </ul>
+
+      <Card className="hidden overflow-hidden xl:block">
         {/* `relative`: the header's screen-reader-only words are positioned, and without a positioned box to
             hold them they escaped this scroller and widened the whole page — a sideways scrollbar at 1366px. */}
         <div className="relative overflow-x-auto">
@@ -275,9 +328,9 @@ export function LeadsListTable({
                   )}
                   {cols.show("title") && (
                     <td data-col="title" className="px-4 py-2.5">
-                      <Link href={leadPath(lead.leadSeq)} className="font-medium text-text hover:underline">
+                      <RecordLink href={leadPath(lead.leadSeq)} className="font-medium text-text hover:underline">
                         {lead.title}
-                      </Link>
+                      </RecordLink>
                     </td>
                   )}
                   {cols.show("company") && (
@@ -290,19 +343,39 @@ export function LeadsListTable({
                   {cols.show("email") && contactDetails && (
                     <td data-col="email" className="max-w-[14rem] truncate px-4 py-2.5 text-muted" title={lead.contact?.email ?? undefined}>
                       {lead.contact?.email ?? <span className="text-subtle">—</span>}
+                      {/* The eye beside a masked email or phone (owner, 30 Nov 2026): the lead's Show, for the day. */}
+                      {lead.revealable && looksMasked(lead.contact?.email) && (
+                        <span className="ml-0.5 inline-flex align-middle">
+                          <ContactReveal kind="lead" variant="eye" field="email" contactId={lead.id} name={formatLeadId(lead.leadSeq)} />
+                        </span>
+                      )}
                     </td>
                   )}
                   {cols.show("phone") && contactDetails && (
-                    <td data-col="phone" className="whitespace-nowrap px-4 py-2.5 text-muted">{lead.contact?.phone ?? <span className="text-subtle">—</span>}</td>
+                    <td data-col="phone" className="whitespace-nowrap px-4 py-2.5 text-muted">
+                      {lead.contact?.phone ?? <span className="text-subtle">—</span>}
+                      {lead.revealable && looksMasked(lead.contact?.phone) && (
+                        <span className="ml-0.5 inline-flex align-middle">
+                          <ContactReveal kind="lead" variant="eye" field="phone" contactId={lead.id} name={formatLeadId(lead.leadSeq)} />
+                        </span>
+                      )}
+                    </td>
                   )}
                   {cols.show("status") && (
                     <td data-col="status" className="px-4 py-2.5">
-                      <LeadStatusBadge status={lead.status} stage={lead.stage} lostReason={lead.lostReason} />
+                      {/* The ring and the same menu as the lead's page, with Undo (owner, 28 Nov 2026 — "same everywhere"); the move asks its rules. */}
+                      <span title={lead.lostReason ? `Why: ${lead.lostReason}` : undefined}>
+                        <LeadStageCell
+                          leadId={lead.id}
+                          current={{ id: lead.stage.id, label: lead.stage.label, status: lead.stage.status, color: lead.stage.color }}
+                          stages={stages.filter((s) => s.pipelineId === lead.stage.pipelineId).map((s) => ({ id: s.id, label: s.label, status: s.status, color: s.color }))}
+                        />
+                      </span>
                     </td>
                   )}
                   {cols.show("score") && (
                     <td data-col="score" className="px-4 py-2.5">
-                      {lead.score === null ? <span className="text-subtle">—</span> : <LeadScoreBadge score={lead.score} />}
+                      {lead.score === null ? <span className="text-subtle">—</span> : <LeadScoreMeter score={lead.score} />}
                     </td>
                   )}
                   {cols.show("source") && (
@@ -321,7 +394,7 @@ export function LeadsListTable({
                           canUnassign={reassign.canUnassign}
                         />
                       ) : (
-                        (lead.owner?.name ?? "Unassigned")
+                        <PersonName person={lead.owner} empty="Unassigned" />
                       )}
                     </td>
                   )}
@@ -341,7 +414,7 @@ export function LeadsListTable({
                   {cols.show("updated") && (
                     <td data-col="updated" className="px-4 py-2.5 text-muted">{clock.date(lead.updatedAt)}</td>
                   )}
-                  {cols.show("addedBy") && <td data-col="addedBy" className="px-4 py-2.5 text-muted">{lead.createdBy?.name ?? "—"}</td>}
+                  {cols.show("addedBy") && <td data-col="addedBy" className="px-4 py-2.5 text-muted"><PersonName person={lead.createdBy} empty="—" /></td>}
                   {cols.show("addedOn") && <td data-col="addedOn" className="px-4 py-2.5 text-muted">{lead.createdAt ? clock.date(lead.createdAt) : "—"}</td>}
                   {cols.show("contact") && <td data-col="contact" className="px-4 py-2.5 text-muted">{lead.contact?.name ?? "—"}</td>}
                   {cols.show("lastActivity") && (
@@ -373,13 +446,13 @@ export function LeadsListTable({
                     <span className="mr-1 inline-flex align-middle">
                       <RemindMeButton target={{ kind: "lead", leadId: lead.id }} label={`${formatLeadId(lead.leadSeq)} — ${lead.title}`} reminder={lead.myReminder ?? null} />
                     </span>
-                    <Link
+                    <RecordLink
                       href={leadPath(lead.leadSeq)}
                       className="inline-flex h-7 items-center rounded-base border border-line bg-surface px-2.5 text-xs font-medium text-text hover:bg-surface-sunken"
                       aria-label={`View ${formatLeadId(lead.leadSeq)}`}
                     >
                       View
-                    </Link>
+                    </RecordLink>
                   </td>
                 </>)}</tr>
               ))}

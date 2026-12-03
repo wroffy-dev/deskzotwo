@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { isModuleEnabled } from "@/actions/module";
 import { listCycles, listDueWork, listTemplates } from "@/actions/service-cycles";
@@ -119,7 +119,7 @@ export default async function ServiceCyclesPage({ searchParams }: { searchParams
                     <td className="px-3 py-2">
                       <Link href={`/service-cycles/${c.seq}`} className="text-brand hover:underline">{c.templateName}</Link>
                       {c.order && (
-                        <Link href={orderPath(c.order.orderSeq)} className="ml-2 text-xs text-muted hover:underline">order</Link>
+                        <RecordLink href={orderPath(c.order.orderSeq)} className="ml-2 text-xs text-muted hover:underline">order</RecordLink>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">{formatCalendarDay(c.start)}</td>

@@ -47,10 +47,12 @@ export default async function PaymentsPage({
 
   const sessionUser = await currentUser();
   const userId = sessionUser!.id;
-  const [params, canRecord, canDelete] = await Promise.all([
+  const [params, canRecord, canDelete, canRefund] = await Promise.all([
     searchParams,
     hasEffectivePermission(userId, "payments.record"),
     accessLevel(userId, "payments", "delete").then((level) => level !== "NONE"),
+    // Refunds are money going out (src/lib/receivables/refunds.ts): their own permission.
+    hasEffectivePermission(userId, "payments.refund"),
   ]);
 
   const status = ["unpaid", "partial", "paid"].includes(params.status ?? "")
@@ -210,7 +212,7 @@ export default async function PaymentsPage({
         label="orders"
       />
 
-      <PaymentsReceivedTable payments={payments} canRecord={canRecord} canDelete={canDelete} />
+      <PaymentsReceivedTable payments={payments} canRecord={canRecord} canDelete={canDelete} canRefund={canRefund} />
 
       <Pagination
         page={paymentPage}

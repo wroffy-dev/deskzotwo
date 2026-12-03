@@ -59,7 +59,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const rows = mine.length ? mine : await inboxList({ view: "open" });
 
   return (
-    <div className="-my-2 md:-my-4">
+    <div className="md:-my-4">
       <h1 className="sr-only">Customer inbox</h1>
       <InboxApp
         meId={user.id}

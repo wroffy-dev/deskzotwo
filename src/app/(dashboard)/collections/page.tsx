@@ -1,6 +1,6 @@
 import { baseCurrency } from "@/lib/currency";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { listCollections, type CollectionsFilter } from "@/actions/collections";
 import { arjunForMe } from "@/actions/collection-chase";
@@ -264,9 +264,9 @@ function RowLabel({ row }: { row: Row }) {
   return (
     <>
       {href ? (
-        <Link href={href} className="break-all font-mono text-xs text-text hover:underline">
+        <RecordLink href={href} className="break-all font-mono text-xs text-text hover:underline">
           {row.label}
-        </Link>
+        </RecordLink>
       ) : (
         <span className="break-all font-mono text-xs text-text">{row.label}</span>
       )}

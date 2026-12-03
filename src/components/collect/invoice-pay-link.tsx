@@ -16,6 +16,9 @@ import { formatMoney } from "@/lib/currency";
  * An invoice in another currency (owner, 30 Oct 2026): the link is in that currency where the gateway takes
  * international payments; where none does, `unavailable` says why, in place of the button. `held` is a payment the
  * gateway reported in another currency than asked — not recorded, for a person to check.
+ *
+ * A proforma (owner, 30 Nov 2026): the link is for what is still to receive on it, and paid, it is the proforma's advance.
+ * `chargePercent` is the gateway charge an admin set (src/lib/collect/charges.ts), said beside the button and the link.
  */
 export function InvoicePayLink({
   invoiceId,
@@ -24,6 +27,8 @@ export function InvoicePayLink({
   unavailable = null,
   held = null,
   mayMake,
+  chargePercent = 0,
+  proforma = false,
 }: {
   invoiceId: string;
   initial: PayLink | null;
@@ -31,6 +36,8 @@ export function InvoicePayLink({
   unavailable?: string | null;
   held?: string | null;
   mayMake: boolean;
+  chargePercent?: number;
+  proforma?: boolean;
 }) {
   const clock = useClock();
   const [link, setLink] = useState<PayLink | null>(initial);
@@ -70,7 +77,9 @@ export function InvoicePayLink({
           <>
             <p className="text-muted">
               A pay-now link for {formatMoney(link.amount, link.currency)} through {link.provider === "RAZORPAY" ? "Razorpay" : "Cashfree"}
-              {link.expiresAt ? `, open until ${clock.date(link.expiresAt)}` : ""}. Paid, it&apos;s recorded against this invoice by itself.
+              {link.expiresAt ? `, open until ${clock.date(link.expiresAt)}` : ""}.
+              {link.charge > 0 && ` It includes ${formatMoney(link.charge, link.currency)} of gateway charges and GST, raised as a debit note once paid.`}{" "}
+              {proforma ? "Paid, it's recorded as this proforma's advance by itself." : "Paid, it's recorded against this invoice by itself."}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 max-w-full truncate rounded-base border border-line bg-surface-sunken px-2 py-1 font-mono text-xs text-text">{link.url}</span>
@@ -87,7 +96,15 @@ export function InvoicePayLink({
           <p className="text-muted">{unavailable ?? "No payment gateway is connected."}</p>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-muted">No pay-now link yet. Reminders make one when they go; you can make it now to send yourself.</p>
+            {/* Accounts make the links; sales see the one made (owner, 2 Dec 2026 — src/lib/collect/link-rights.ts). */}
+            <p className="text-muted">
+              {!mayMake
+                ? "No pay-now link yet. Accounts make them — ask them to make one, and it shows here for you to share."
+                : proforma
+                  ? "No pay-now link yet. Make one to send with the proforma; what's paid is its advance."
+                  : "No pay-now link yet. Reminders make one when they go; you can make it now to send yourself."}
+              {mayMake && chargePercent > 0 && ` It adds ${chargePercent}% gateway charges, with GST on them.`}
+            </p>
             {mayMake && (
               <Button type="button" size="sm" onClick={make} disabled={pending}>
                 {pending ? "Making it…" : "Make a pay-now link"}

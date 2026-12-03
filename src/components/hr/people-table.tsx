@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { listPeople } from "@/actions/hr";
 import { Badge, Card } from "@/components/ui/card";
+import { Avatar } from "@/components/ui/avatar";
 import { toKey } from "@/lib/hr/calendar";
 import { workspaceClock } from "@/lib/time/workspace";
 import { formatCalendarDay } from "@/lib/time/zone";
@@ -29,9 +30,53 @@ export async function PeopleTable({ people }: { people: Row[] }) {
   // midnight UTC — 05:30 on that day in India.
   const today = (await workspaceClock()).today();
 
+  const status = (p: Row) => {
+    const profile = p.employeeProfile;
+    const onProbation = profile?.probationEndsOn && !profile.confirmedOn && toKey(profile.probationEndsOn) >= today;
+    return profile?.exitedOn ? (
+      <Badge tone="red">
+        {profile.exitType ? exitTypeLabels[profile.exitType] : "Exited"} {formatCalendarDay(profile.exitedOn)}
+      </Badge>
+    ) : onProbation ? (
+      <Badge tone="amber">Probation to {formatCalendarDay(profile!.probationEndsOn)}</Badge>
+    ) : p.active ? (
+      <Badge tone="green">Active</Badge>
+    ) : (
+      <Badge tone="default">Inactive</Badge>
+    );
+  };
+
   return (
     <Card className="overflow-hidden p-0">
-      <div className="overflow-x-auto">
+      {/* Below xl (owner, 29 Nov 2026), a row a person: face, name, designation and team, and their status. */}
+      <ul className="divide-y divide-line xl:hidden">
+        {people.map((p) => {
+          const body = (
+            <>
+              <Avatar user={{ id: p.id, name: p.name, photoUpdatedAt: p.photoUpdatedAt }} size="md" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-text">{p.name}</span>
+                <span className="block truncate text-xs text-muted">
+                  {[p.employeeProfile?.designation ?? p.role, p.department?.name].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <span className="shrink-0">{status(p)}</span>
+            </>
+          );
+          return (
+            <li key={p.id}>
+              {p.openable ? (
+                <Link href={personPath(p.userSeq)} className="flex items-center gap-3 px-4 py-2.5">
+                  {body}
+                </Link>
+              ) : (
+                <div className="flex items-center gap-3 px-4 py-2.5">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="overflow-x-auto max-xl:hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>

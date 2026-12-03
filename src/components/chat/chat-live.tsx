@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { chatUnreadCount } from "@/actions/chat";
 import { listenForFirstGesture, playChime } from "@/components/notifications/chime";
 import { SOUNDS_CHANGED_EVENT, chatChimes, parseReminderSounds } from "@/lib/reminder-sounds";
 import type { ChatEvent, ChatMessageView } from "@/lib/chat/types";
+import { deskzoInBackground, showDesktopAlert } from "@/components/notifications/desktop-alerts";
 
 /**
  * Chat's one live connection, for the whole app: the header's button, the rail's panel and the chat
@@ -21,56 +22,8 @@ import type { ChatEvent, ChatMessageView } from "@/lib/chat/types";
 /** Asks the chat screen to open a chat — an alert clicked while it is already on screen. */
 export const CHAT_OPEN_EVENT = "deskzo.chat-open";
 
-// ─── Desktop alerts ───────────────────────────────────────────────────────────────────────────────
-
-/** This browser's choice, on top of its permission: "off" silences alerts here without revoking it. */
-const ALERTS_KEY = "deskzo.chat.alerts";
-const ALERTS_CHANGED = "deskzo.chat.alerts-changed";
-
-export type DesktopAlerts = "unsupported" | "ask" | "on" | "off" | "blocked";
-
-function alertsState(): DesktopAlerts {
-  if (typeof window === "undefined" || typeof Notification === "undefined") return "unsupported";
-  if (Notification.permission === "denied") return "blocked";
-  if (Notification.permission === "default") return "ask";
-  try {
-    return window.localStorage.getItem(ALERTS_KEY) === "off" ? "off" : "on";
-  } catch {
-    return "on";
-  }
-}
-
-function subscribeAlerts(onChange: () => void) {
-  window.addEventListener(ALERTS_CHANGED, onChange);
-  window.addEventListener("storage", onChange);
-  window.addEventListener("focus", onChange);
-  return () => {
-    window.removeEventListener(ALERTS_CHANGED, onChange);
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener("focus", onChange);
-  };
-}
-
-/** Desktop alerts in this browser, and the one switch for them: asks the browser the first time. */
-export function useDesktopAlerts(): { state: DesktopAlerts; toggle: () => void } {
-  const state = useSyncExternalStore(subscribeAlerts, alertsState, () => "unsupported" as const);
-  const toggle = useCallback(() => {
-    const now = alertsState();
-    const changed = () => window.dispatchEvent(new Event(ALERTS_CHANGED));
-    if (now === "ask") {
-      void Notification.requestPermission().then(changed);
-      return;
-    }
-    try {
-      if (now === "on") window.localStorage.setItem(ALERTS_KEY, "off");
-      else if (now === "off") window.localStorage.removeItem(ALERTS_KEY);
-    } catch {
-      // Storage off: the browser's permission alone decides.
-    }
-    changed();
-  }, []);
-  return { state, toggle };
-}
+// Desktop alerts: one switch for this browser, shared with the bell (src/components/notifications/desktop-alerts.ts).
+export { useDesktopAlerts, type DesktopAlerts } from "@/components/notifications/desktop-alerts";
 
 /** "Priya Sharma" / "New message" — who and where, never what was said. */
 function alertFor(m: ChatMessageView, chatTitle: string | null | undefined, mentioned: boolean, priority: boolean): { title: string; body: string } {
@@ -106,14 +59,29 @@ export function useChatLive(): ChatLive | null {
   return useContext(ChatLiveContext);
 }
 
-export function ChatLiveProvider({ meId, initialUnread, sound, children }: { meId: string; initialUnread: number; sound: boolean; children: React.ReactNode }) {
+export function ChatLiveProvider({
+  meId,
+  initialUnread,
+  sound,
+  desktopChat = true,
+  children,
+}: {
+  meId: string;
+  initialUnread: number;
+  sound: boolean;
+  /** Whether the person keeps chat among their desktop notifications (owner, 2 Dec 2026). */
+  desktopChat?: boolean;
+  children: React.ReactNode;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   // Read by the stream's handler, which outlives renders: the latest of each, kept in refs.
   const soundOn = useRef(sound);
+  const desktopChatRef = useRef(desktopChat);
   const where = useRef({ router, pathname });
   useEffect(() => {
     soundOn.current = sound;
+    desktopChatRef.current = desktopChat;
     where.current = { router, pathname };
   });
   useEffect(() => {
@@ -173,22 +141,20 @@ export function ChatLiveProvider({ meId, initialUnread, sound, children }: { meI
         if (fromOther && !looking && (!event.muted || event.mentioned || event.priority)) {
           setUnread((u) => u + 1);
           if (soundOn.current) playChime();
-          // Deskzo in the background: an alert from the browser, if this browser wants them.
-          const away = document.visibilityState !== "visible" || !document.hasFocus();
-          if (away && alertsState() === "on") {
+          // Deskzo in the background: an alert from the browser, if this browser wants them and the person keeps chat on.
+          if (deskzoInBackground() && desktopChatRef.current) {
             const { title, body } = alertFor(m, event.chatTitle, event.mentioned, !!event.priority);
-            try {
-              const alert = new Notification(title, { body, tag: `deskzo-chat-${m.chatId}`, silent: soundOn.current });
-              alert.onclick = () => {
-                window.focus();
-                alert.close();
+            showDesktopAlert({
+              title,
+              body,
+              tag: `deskzo-chat-${m.chatId}`,
+              silent: soundOn.current,
+              onOpen: () => {
                 const { router: r, pathname: p } = where.current;
                 if (p === "/chat") window.dispatchEvent(new CustomEvent(CHAT_OPEN_EVENT, { detail: m.chatId }));
                 else r.push(`/chat?c=${encodeURIComponent(m.chatId)}`);
-              };
-            } catch {
-              // Some browsers allow alerts only from a service worker; the chime and the count still came.
-            }
+              },
+            });
           }
         }
       }

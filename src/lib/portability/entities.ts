@@ -155,6 +155,29 @@ export const CANONICAL_ENTITIES: CanonicalEntity[] = [
     ],
   },
   {
+    key: "installed_elsewhere",
+    label: "Installed elsewhere",
+    sourceModels: ["InstalledElsewhere", "ElsewhereCategoryOption"],
+    naturalKey: ["account", "productName", "boughtFrom"],
+    keyNote:
+      "The customer's key, the product and who sold it, the names compared ignoring case (src/lib/portability/importers/elsewhere.ts). A customer may run one product bought from two resellers, so the seller is part of the key.",
+    area: "installed-elsewhere",
+    fields: [
+      { name: "account", kind: "string", referencesEntity: "account", required: true },
+      { name: "productName", kind: "string", required: true },
+      { name: "brand", kind: "string", note: "Who makes it — Adobe, Sophos — as typed." },
+      { name: "licenceId", kind: "string", note: "The customer's own number for it with the maker — an Adobe VIP number, a Microsoft tenant ID." },
+      { name: "boughtFrom", kind: "string", required: true, note: "Empty when bought from nobody in particular — part of the key, so it travels as an empty string, never a null." },
+      { name: "category", kind: "string", note: "Denormalised name. The list is the workspace's own (Settings › Lists), so the value travels rather than a reference." },
+      { name: "quantity", kind: "number" },
+      { name: "renewsOn", kind: "date", note: "What the account manager's reminder is raised against." },
+      { name: "yearlyValue", kind: "number" },
+      { name: "source", kind: "enum", note: "How we know: the customer told us, we saw their invoice or licence, or our estimate." },
+      { name: "remindDays", kind: "number", note: "Days before renewsOn a task is raised; none when null." },
+      { name: "notes", kind: "string" },
+    ],
+  },
+  {
     key: "lead",
     label: "Leads",
     sourceModels: ["Lead", "LeadRequirement"],
@@ -586,6 +609,10 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
     reason:
       "Which column in one distributor's spreadsheet means what. Configuration for reading a file format, rebuilt on the target in the time it takes to upload one statement.",
   },
+  DesktopAlertChoice: {
+    disposition: "excluded",
+    reason: "Which desktop pop-ups one of our own staff wants from this app. A preference about this installation's alerts, like NotificationPreference — nothing a target could use.",
+  },
   NotificationPreference: {
     disposition: "excluded",
     reason:
@@ -616,6 +643,7 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   BankReconciliation: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
   BankStatementLine: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
   BiometricDevice: { disposition: "specification", reason: "Configuration rather than records. Exported in the workflow specification, which describes the behaviour faithfully enough to rebuild rather than pretending it can be loaded." },
+  BiometricDeviceAlert: { disposition: "specification", reason: "Whether HR was told a terminal is offline — passing state, remade by the next heartbeat. Specified, not loaded." },
   BiometricPunch: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
   BrandingSettings: { disposition: "specification", reason: "Configuration rather than records. Exported in the workflow specification, which describes the behaviour faithfully enough to rebuild rather than pretending it can be loaded." },
   TerminologySettings: {
@@ -677,6 +705,14 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   MailReadSettings: { disposition: "specification", reason: "Whether the AI teammates may read connected mailboxes — configuration. Specified, not loaded." },
   MailReadGrant: { disposition: "excluded", reason: "Which agent may read which person's mailbox — tied to this installation's mailbox connections, which don't move." },
   MailReadCursor: { disposition: "excluded", reason: "How far a connected mailbox has been read — meaningless without the connection." },
+  PrivacySettings: { disposition: "specification", reason: "Who answers privacy concerns and which notice is current — configuration rather than records. Specified, not loaded." },
+  PrivacyNotice: { disposition: "specification", reason: "The privacy notice's versions — the workspace's words, configuration rather than records. Specified, not loaded." },
+  PrivacyNoticeSend: { disposition: "excluded", reason: "Which contact was sent which notice, by this installation's mail — a sending log, not the company's record." },
+  EmailContactSuggestion: { disposition: "excluded", reason: "Senders read from people's own mailboxes, waiting to be added as contacts — read again where each mailbox is connected." },
+  TicketAiNote: { disposition: "excluded", reason: "Kabir's AI drafts and summaries for a ticket's team — written again from the ticket where Kabir is on." },
+  EmailContactFill: { disposition: "excluded", reason: "What Contacts from email filled on contacts, for its Undo — the contacts themselves carry the values." },
+  EmailTypeScore: { disposition: "excluded", reason: "Customer-or-vendor points summed from the emails read — worked out again as mail is read." },
+  EmailContactSkip: { disposition: "excluded", reason: "The Skip List of Contacts from email — tied to this installation's mailbox reading." },
   MailMessage: { disposition: "excluded", reason: "Emails read from people's own mailboxes for the AI teammates — a copy of the mailbox, not the company's record; each mailbox is read again where it's connected." },
   MailReadLog: { disposition: "excluded", reason: "The record of what the AI teammates read — goes with the emails it names." },
   MailConnection: { disposition: "excluded", reason: "A person's connection to their own mailbox — Outlook, Gmail or Zoho Mail: a provider token encrypted under this installation's secret. Useless anywhere else — each person connects again." },
@@ -839,6 +875,7 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   // Smart Lists phase 4 (owner, 20 Nov 2026).
   WorkbookAccess: { disposition: "specification", reason: "Who may see a Smart List and fill it in — access configuration. Specified, not loaded." },
   WorkbookMember: { disposition: "specification", reason: "The people and departments a Smart List is open to — access configuration. Specified, not loaded." },
+  WorkbookColumnSetup: { disposition: "specification", reason: "Which columns a Smart List's table shows and in what order — configuration. Specified, not loaded." },
   WorkbookViewOptions: { disposition: "specification", reason: "A Smart List view's settings, such as a timeline's end column — configuration. Specified, not loaded." },
   WorkbookPublicForm: { disposition: "specification", reason: "A Smart List form's public link and the consent it asks — configuration. Specified, not loaded." },
   WorkbookFormSubmission: { disposition: "archive", reason: "Answers to a Smart List's public form and what became of them. Exported to the archive bundle." },

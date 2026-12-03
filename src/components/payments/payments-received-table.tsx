@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { BulkBar, Checkbox, useRowSelection } from "@/components/ui/bulk-select";
 import { AllocatePaymentButton } from "@/components/payments/allocate-payment-button";
 import { DeletePaymentButton } from "@/components/payments/delete-payment-button";
+import { RefundPaymentButton } from "@/components/payments/refund-payment-button";
 import { formatCurrency } from "@/lib/utils";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { paymentMethodLabels } from "@/lib/gst";
@@ -25,6 +26,8 @@ type PaymentRow = {
   method: string;
   reference: string | null;
   allocated: number;
+  /** Paid back to the customer out of it (src/lib/receivables/refunds.ts). */
+  refunded?: number;
   unallocated: number;
   company: { id: string; companySeq: number; name: string };
   recordedBy: { id: string; name: string };
@@ -34,10 +37,12 @@ export function PaymentsReceivedTable({
   payments,
   canRecord,
   canDelete,
+  canRefund = false,
 }: {
   payments: PaymentRow[];
   canRecord: boolean;
   canDelete: boolean;
+  canRefund?: boolean;
 }) {
   const router = useRouter();
   const selection = useRowSelection(payments);
@@ -143,6 +148,7 @@ export function PaymentsReceivedTable({
                     ) : (
                       <span className="text-subtle">—</span>
                     )}
+                    {(p.refunded ?? 0) > 0 && <div className="mt-0.5 text-xs text-muted">{formatCurrency(String(p.refunded), p.currency)} refunded</div>}
                   </td>
                   <td className="px-4 py-2.5 text-muted">{p.recordedBy.name}</td>
                   <td className="px-4 py-2.5 text-right">
@@ -151,6 +157,7 @@ export function PaymentsReceivedTable({
                       {canRecord && p.unallocated > 0 && isBaseCurrency(p.currency) && (
                         <AllocatePaymentButton payment={{ id: p.id, unallocated: p.unallocated, company: p.company }} />
                       )}
+                      {canRefund && (p.unallocated > 0 || (p.refunded ?? 0) > 0) && <RefundPaymentButton paymentId={p.id} companyName={p.company.name} />}
                       {canDelete && (
                         <DeletePaymentButton paymentId={p.id} amount={Number(p.amount)} companyName={p.company.name} />
                       )}

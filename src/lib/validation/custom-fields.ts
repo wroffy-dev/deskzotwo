@@ -28,6 +28,8 @@ export const customFieldDefinitionSchema = z
     restricted: z.boolean().default(false),
     showInList: z.boolean().default(false),
     showInPortal: z.boolean().default(false),
+    /** Products' and orders' fields: only for these brands; empty, every brand. */
+    brandIds: z.array(z.string().trim().min(1).max(100)).max(50, "50 brands at most").default([]),
   })
   .superRefine((val, ctx) => {
     if (!hasOptions(val.type)) return;

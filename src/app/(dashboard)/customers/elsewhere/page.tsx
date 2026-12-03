@@ -42,7 +42,7 @@ export default async function InstalledElsewherePage({ searchParams }: { searchP
       <ListHeader
         title="Installed elsewhere"
         subtitle={`${data.rows.length} ${data.rows.length === 1 ? "product" : "products"}`}
-        search={<ToolbarSearch paramName="q" placeholder="Search" label="Product, seller, customer or note" />}
+        search={<ToolbarSearch paramName="q" placeholder="Search" label="Product, brand, VIP / Tenant ID, seller, customer or note" />}
         filters={
           <>
             <SelectParamFilter variant="pill" icon={<CalendarClock />} paramName="renews" label="Renews" allLabel="Any time" options={RENEW_WINDOWS.map((r) => ({ value: r.key, label: r.label }))} />
@@ -82,6 +82,7 @@ export default async function InstalledElsewherePage({ searchParams }: { searchP
                   <tr>
                     <th className="px-4 py-2.5">Customer</th>
                     <th className="px-4 py-2.5">Product</th>
+                    <th className="px-4 py-2.5">Brand</th>
                     <th className="px-4 py-2.5">Qty</th>
                     <th className="px-4 py-2.5">Bought from</th>
                     <th className="px-4 py-2.5">Renews</th>
@@ -91,7 +92,7 @@ export default async function InstalledElsewherePage({ searchParams }: { searchP
                 </thead>
                 <tbody>
                   {data.rows.map((r) => {
-                    const renews = r.renewsOn ? String(r.renewsOn) : null;
+                    const renews = r.renewsOn ? new Date(r.renewsOn).toISOString() : null;
                     const days = renews ? daysTo(renews) : null;
                     return (
                       <tr key={r.id} className="border-b border-line align-top last:border-0 hover:bg-surface-sunken">
@@ -103,7 +104,9 @@ export default async function InstalledElsewherePage({ searchParams }: { searchP
                         <td className="px-4 py-2.5">
                           <span className="text-text">{r.productName}</span>
                           {r.category && <span className="block text-[11px] text-subtle">{categoryLabel(r.category, categories)}</span>}
+                          {r.licenceId && <span className="block text-[11px] text-subtle">VIP / Tenant ID {r.licenceId}</span>}
                         </td>
+                        <td className="px-4 py-2.5 text-muted">{r.brand ?? "—"}</td>
                         <td className="px-4 py-2.5 text-muted">{r.quantity ?? "—"}</td>
                         <td className="px-4 py-2.5 text-muted">{r.boughtFrom ?? "—"}</td>
                         <td className="px-4 py-2.5 text-muted">

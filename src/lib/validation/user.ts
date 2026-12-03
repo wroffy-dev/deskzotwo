@@ -27,8 +27,13 @@ export type UpdateUserAssignmentInput = z.infer<typeof updateUserAssignmentSchem
  * work phone on the account. Editable from Staff & roles, so a workspace without People can still fill
  * them in. Empty clears either.
  */
+/** A person's name, as an account carries it (owner, 27 Nov 2026 — "can't see name edit"): what the inbox, quotes and every list show. */
+export const personName = z.string().trim().max(200, tooLong(200)).min(2, "Give a name of at least 2 letters");
+
 export const updateWorkProfileSchema = z.object({
   id: z.string().max(100, tooLong(100)).min(1),
+  /** Their name — optional, so a caller that only edits the title and phone doesn't need to send it. */
+  name: personName.optional(),
   jobTitle: z.string().trim().max(80, "Keep the job title under 80 characters"),
   phone: z.string().trim().max(32, "That is too long for a phone number"),
 });

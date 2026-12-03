@@ -6,6 +6,7 @@ import type { NotificationType } from "@prisma/client";
 import {
   resetNotificationPreferences,
   setNotificationPreference,
+  setNotificationDigest,
   type PreferenceRow,
 } from "@/actions/notification";
 import { NOTIFICATION_CATALOGUE, NOTIFICATION_GROUPS, offeredHere } from "@/lib/notifications/catalogue";
@@ -47,6 +48,23 @@ export function NotificationPreferences({ preferences }: { preferences: Preferen
 
     startTransition(async () => {
       const result = await setNotificationPreference({ type, inApp: next.inApp });
+      setBusy(null);
+      if (!result.ok) {
+        setRows((prev) => prev.map((r) => (r.type === type ? current : r)));
+        setError(result.error);
+      }
+    });
+  };
+
+  // In the morning summary rather than as it happens (owner, 29 Nov 2026 — src/lib/notifications/triage.ts).
+  const setDigest = (type: NotificationType, value: boolean) => {
+    const current = byType.get(type);
+    if (!current || current.alwaysOn) return;
+    setRows((prev) => prev.map((r) => (r.type === type ? { ...r, digest: value } : r)));
+    setBusy(type);
+    setError(null);
+    startTransition(async () => {
+      const result = await setNotificationDigest({ type, digest: value });
       setBusy(null);
       if (!result.ok) {
         setRows((prev) => prev.map((r) => (r.type === type ? current : r)));
@@ -115,6 +133,9 @@ export function NotificationPreferences({ preferences }: { preferences: Preferen
                   <tr className="border-b border-line text-left text-xs text-muted">
                     <th className="px-5 py-2 font-medium">Tell me when…</th>
                     <th className="w-20 px-3 py-2 text-center font-medium">In app</th>
+                    <th className="w-24 px-3 py-2 text-center font-medium" title="Read once each morning from 9, in one summary, rather than as it happens. Anything that needs you still comes at once.">
+                      Morning summary
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -156,6 +177,18 @@ export function NotificationPreferences({ preferences }: { preferences: Preferen
                             aria-label={`${d.label} — in app`}
                             onChange={(e) => set(d.type, e.target.checked)}
                           />
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          {!row.alwaysOn && d.type !== "NOTIFICATION_DIGEST" && (
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4"
+                              checked={row.digest}
+                              disabled={!row.inApp || busy !== null}
+                              aria-label={`${d.label} — in the morning summary`}
+                              onChange={(e) => setDigest(d.type, e.target.checked)}
+                            />
+                          )}
                         </td>
                       </tr>
                     );

@@ -11,6 +11,9 @@ import { fileRefusal, isStorageFull } from "@/lib/file-refusal";
 import { toPlain } from "@/lib/serialize";
 import { isWithinWindow, lookupThrottle, looksLikeCode, normaliseCode } from "@/lib/visitors/invite-code";
 import { workspaceClock } from "@/lib/time/workspace";
+import { tenantAfter } from "@/lib/tenancy/after";
+import { emailVisitorWelcome } from "@/lib/visitors/welcome-mail";
+import { leavingView, matchLeaving, signOutByLink, signVisitOut, type LeavingView, type SignedOut } from "@/lib/visitors/leaving";
 import {
   MAX_COMPANY_RESULTS,
   MIN_COMPANY_QUERY,
@@ -294,6 +297,9 @@ export async function checkIn(
     );
   }
 
+  // The visitor's welcome email, with their sign-out link (owner, 30 Nov 2026) — once the tablet has its answer.
+  await tenantAfter(() => emailVisitorWelcome(entry.id));
+
   return { ok: true, badgeNo: entry.badgeNo ?? 0, hostName: host?.name ?? null };
 }
 
@@ -548,6 +554,50 @@ export async function checkInWithInvite(input: {
     message: [invite.company, "You were expecting them"].filter(Boolean).join(" · "),
     link: "/visitors",
   });
+  await tenantAfter(() => emailVisitorWelcome(entry.id));
 
   return { ok: true, badgeNo: entry.badgeNo ?? 0, hostName: invite.host.name };
+}
+
+// ─── Leaving ────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * "Leaving? Sign out" at the tablet (owner, 30 Nov 2026 — src/lib/visitors/leaving.ts): the badge number or phone
+ * finds today's visit still in the building. Wrong numbers count against the desk's lock, as wrong invite codes do,
+ * and a number that matches nobody and one that matches several say the same — ask at the desk.
+ */
+export async function kioskFindLeaving(token: string, query: string): Promise<{ ok: true; visit: LeavingView } | { ok: false; error: string }> {
+  const kiosk = await liveKiosk(token);
+  if (!kiosk) return { ok: false, error: "This tablet isn't set up. Please ask at the desk." };
+  const now = new Date();
+  const throttle = lookupThrottle(kiosk, now);
+  if (throttle.lockedOut) return { ok: false, error: "Too many tries. Please ask at the desk." };
+  const match = await matchLeaving(capped(query, 30), now).catch(() => null);
+  if (!match || match === "many") {
+    await db.visitorKiosk.update({ where: { id: kiosk.id }, data: { failedLookups: throttle.nextCount, failedSince: throttle.windowStart } });
+    return { ok: false, error: "We can't find you with that number. Check it, or ask at the desk." };
+  }
+  await db.visitorKiosk.update({ where: { id: kiosk.id }, data: { failedLookups: 0, failedSince: null } });
+  const visit = await leavingView(match);
+  return visit ? { ok: true, visit: toPlain(visit) } : { ok: false, error: "We can't find you with that number. Check it, or ask at the desk." };
+}
+
+/**
+ * The visit signed out at the tablet. The number is asked for again and must still name this visit: the two screens are
+ * two requests from a device in a lobby, and an id alone is not the visitor's say-so.
+ */
+export async function kioskSignOut(token: string, query: string, entryId: string): Promise<SignedOut> {
+  const kiosk = await liveKiosk(token);
+  if (!kiosk) return { ok: false, error: "This tablet isn't set up. Please ask at the desk." };
+  if ((await matchLeaving(capped(query, 30)).catch(() => null)) !== String(entryId ?? "")) {
+    return { ok: false, error: "That didn't match. Please try again, or ask at the desk." };
+  }
+  await db.visitorKiosk.update({ where: { id: kiosk.id }, data: { lastUsedAt: new Date() } });
+  return toPlain(await signVisitOut(String(entryId), "TABLET"));
+}
+
+/** The welcome email's link pressed: the visit signed out, the link spent. */
+export async function signOutWithLink(token: string): Promise<SignedOut> {
+  if (!(await moduleAvailableForTenant("visitors"))) return { ok: false, error: "This link has run out. Please sign out at reception." };
+  return toPlain(await signOutByLink(String(token ?? "")));
 }

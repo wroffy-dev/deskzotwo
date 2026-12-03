@@ -61,6 +61,7 @@ import { mayChangeAccountManager, mayChangeCaller, mayLeaveUnassigned, reassignR
 import { Badge, Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { TabRow } from "@/components/ui/tab-row";
+import { PhoneFold } from "@/components/ui/phone-fold";
 import { CompanyPortalPanel } from "@/components/portal/company-portal-panel";
 import { portalLogins, portalStatusFor } from "@/actions/portal";
 import { formatCurrency } from "@/lib/utils";
@@ -97,6 +98,7 @@ import { CallButton } from "@/components/calls/call-button";
 import { CustomerNoticeButton } from "@/components/marketing/customer-notice-button";
 import { RenewButton } from "@/components/renewals/renew-button";
 import { viewerRenewalActions } from "@/lib/renewal-actions";
+import { mayOfferStart } from "@/lib/inbox/start-chat";
 import { RenewalsFilter, type RenewalStanding } from "@/components/renewals/renewals-filter";
 import { formerNamesOf } from "@/lib/companies/former-names";
 import { db } from "@/lib/db";
@@ -171,6 +173,7 @@ import { actingAsSuperAdmin } from "@/lib/authz/super-admin";
 import { getWording } from "@/lib/terms/server";
 import { slot } from "@/lib/terms/dictionary";
 import { CompanyInstalledElsewhere, RenewingElsewhere } from "@/components/companies/company-installed-elsewhere";
+import { CompanyInsights } from "@/components/companies/company-insights";
 import { ApolloPanel } from "@/components/companies/apollo-panel";
 import { ResearchCard } from "@/components/companies/research-card";
 import { researchCardData } from "@/lib/research/view";
@@ -227,6 +230,8 @@ export async function CompanyDetail({
   const calendarEnabled = await isModuleEnabled("calendar");
   // Booking one is "Schedule meetings" (owner, 8 Oct 2026); the Meetings tab still lists what was booked.
   const canScheduleMeetings = calendarEnabled && (await hasEffectivePermission(userId, "meetings.schedule"));
+  // Refunds are money going out (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts): their own permission.
+  const canRefundPayments = await hasEffectivePermission(userId, "payments.refund");
   const [
     itemsEnabled,
     renewalsEnabled,
@@ -490,6 +495,8 @@ export async function CompanyDetail({
 
   const tabs = [
     { key: "details", label: "Details" },
+    // The account at a glance — health, remarks, news, figures (owner, 30 Nov 2026 — src/lib/customers/insights.ts).
+    ...(!isVendor ? [{ key: "insights", label: "Insights" }] : []),
     ...(!isVendor && itemsEnabled && canSeeOrders ? [{ key: "products", label: "Products & Subscriptions" }] : []),
     ...(documentsEnabled ? [{ key: "documents", label: "Documents" }] : []),
     ...(hasArchive ? [{ key: "archive", label: "Earlier years" }] : []),
@@ -560,6 +567,8 @@ export async function CompanyDetail({
       : {};
   // Each contact's designation from the list, and where those who moved came from or went.
   const contactIds = activeTab === "contacts" && canSeeContacts ? company.contacts.map((c) => c.id) : [];
+  // A WhatsApp chat from the business number, where an admin switched it on (owner, 27 Nov 2026 — src/lib/inbox/start-chat.ts).
+  const startWhatsApp = activeTab === "contacts" && canSeeContacts && !managedByReseller ? await mayOfferStart(userId) : false;
   const [contactRoles, contactMoves, contactsUnconfirmed] = await Promise.all([designationNamesOf(contactIds), contactMovesOf(contactIds), unconfirmedAmong(contactIds)]);
   // Security audit round two, 13 Nov 2026 (R2-14): those a visitor added from the website, badged with a Confirm button.
   const unconfirmedBadges = Object.fromEntries([...contactsUnconfirmed].map(([id, from]) => [id, unconfirmedFromLabel(from) ?? ""]));
@@ -749,7 +758,8 @@ export async function CompanyDetail({
             {!isVendor && <RecordTeam record={{ kind: "company", id: company.id }} slots={teamSlots} />}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {/* On a phone, one row that slides (owner, 29 Nov 2026) — wrapped, these took three rows. */}
+        <div className="flex items-center gap-2 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:shrink-0 md:flex-wrap">
           {/* Not for a reseller's end customer: the same rule that stops us emailing them stops us
               ringing them (src/lib/reseller.ts). The banner above says who to go through. */}
           {callsEnabled && !managedByReseller && (
@@ -782,7 +792,7 @@ export async function CompanyDetail({
         </div>
       </div>
 
-      <div className="-mt-2 flex flex-wrap items-center gap-2">
+      <div className="-mt-2 flex items-center gap-2 max-md:-mx-4 max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:shrink-0 md:flex-wrap">
         <AccountManagerButton
           companyId={company.id}
           owner={withPhoto(company.owner)}
@@ -891,6 +901,8 @@ export async function CompanyDetail({
                 before 11") is a heads-up, and a heads-up below eight cards of profile data is a
                 note nobody reads. */}
             {notesEnabled && <RecordNotes companyId={company.id} canBroadcast={canBroadcastNote} />}
+            {/* On a phone, the long tail behind one header each side (owner, 29 Nov 2026: eight screens long). */}
+            <PhoneFold title="Research, history, revenue, website and more">
             {apollo && (
               <ApolloPanel
                 companyId={company.id}
@@ -1064,9 +1076,11 @@ export async function CompanyDetail({
             {domainsEnabled && domainBriefing && (
               <DomainPanel companyId={company.id} briefing={domainBriefing} />
             )}
+            </PhoneFold>
 
             </div>
             <div className="min-w-0 space-y-6">
+            <PhoneFold title="Profile, registration, addresses, roles and more">
             {/* Other legal entities that are the same customer — any may pay the others' invoices (src/lib/companies/groups.ts). */}
             {!isVendor && <CompanyGroupCard companyId={company.id} userId={userId} />}
             <Card>
@@ -1232,6 +1246,7 @@ export async function CompanyDetail({
                 </div>
               </CardContent>
             </Card>
+            </PhoneFold>
             </div>
           </div>
         )}
@@ -1319,6 +1334,7 @@ export async function CompanyDetail({
                   summary={paymentSummary}
                   canRecord={canRecordPayments}
                   canDelete={canDeletePayments}
+                  canRefund={canRefundPayments}
                 />
               </CardContent>
             </Card>
@@ -1505,6 +1521,7 @@ export async function CompanyDetail({
           {activeTab === "renewals" && itemsEnabled && renewalsEnabled && !isVendor && <RenewingElsewhere companyId={company.id} tabHref={tabHref("elsewhere")} />}
 
           {activeTab === "elsewhere" && !isVendor && <CompanyInstalledElsewhere companyId={company.id} canMakeLead={canSeeLeads && canCreateLeads} />}
+          {activeTab === "insights" && !isVendor && <CompanyInsights companyId={company.id} />}
 
           {activeTab === "locations" && (
             <Card>
@@ -1541,6 +1558,7 @@ export async function CompanyDetail({
                   moves={contactMoves}
                   unconfirmed={unconfirmedBadges}
                   enrich={enrichProviders}
+                  startWhatsApp={startWhatsApp}
                 />
               </CardContent>
             </Card>

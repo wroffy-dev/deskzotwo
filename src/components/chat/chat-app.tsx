@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { unstable_isUnrecognizedActionError } from "next/navigation";
 import { chatBootstrap, chatPins, listChatSummaries, markChatRead, openChat, type ChatBootstrap } from "@/actions/chat";
 import { CHAT_OPEN_EVENT, useChatEvents, useChatLive } from "@/components/chat/chat-live";
 import { ChatList } from "@/components/chat/chat-list";
+import { ChatWelcome } from "@/components/chat/chat-welcome";
 import { ChatThread, type ThreadState } from "@/components/chat/chat-thread";
 import { TYPING_SHOWN_MS, previewOf } from "@/lib/chat/rules";
 import type { ChatEvent, ChatMessageView, ChatSummary } from "@/lib/chat/types";
@@ -35,6 +37,17 @@ export function ChatApp({
   controls?: React.ReactNode;
 }) {
   const live = useChatLive();
+  // The chat page filling the whole browser window (owner, 2 Dec 2026); Esc, or the same button, brings the menus back.
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full]);
   const [boot, setBoot] = useState<ChatBootstrap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -292,16 +305,32 @@ export function ChatApp({
   const showList = !controls && (!compact || !activeId);
   const showThread = !!activeId;
 
-  return (
+  const page = (
     <div
       className={cn(
         "flex min-h-0 overflow-hidden bg-surface",
-        compact ? "h-full flex-col" : "h-[calc(100dvh-8.5rem)] min-h-[420px] rounded-card border border-line md:h-[calc(100dvh-10rem)]",
+        // Full screen (owner, 2 Dec 2026): the whole browser window, over the menus and the header — under dialogs.
+        full && "fixed inset-0 z-50 !h-dvh !rounded-none !border-0",
+        // On a phone, edge to edge from the top bar down to the tab bar (owner, 29 Nov 2026); wider, a framed card as before.
+        compact
+          ? "h-full flex-col"
+          : "h-[calc(100dvh-8.5rem)] min-h-[420px] rounded-card border border-line md:h-[calc(100dvh-5.5rem)] max-md:-mx-4 max-md:-mb-[calc(5rem+env(safe-area-inset-bottom))] max-md:-mt-6 max-md:h-[calc(100dvh-7.5rem-env(safe-area-inset-bottom))] max-md:min-h-0 max-md:rounded-none max-md:border-0",
       )}
     >
       {showList && (
-        <div className={cn("flex min-h-0 flex-col", compact ? "flex-1" : cn("w-full border-r border-line md:w-80 md:shrink-0", activeId && "hidden md:flex"))}>
-          <ChatList boot={boot} chats={chats} activeId={activeId} typing={typing} onOpen={open} onStarted={(id) => { void refreshRows([id]); open(id); }} />
+        <div className={cn("flex min-h-0 flex-col", compact ? "flex-1" : cn("w-full border-r border-line md:w-[22rem] md:shrink-0 xl:w-[26rem]", activeId && "hidden md:flex"))}>
+          <ChatList
+            boot={boot}
+            chats={chats}
+            activeId={activeId}
+            typing={typing}
+            onOpen={open}
+            onStarted={(id) => {
+              void refreshRows([id]);
+              open(id);
+            }}
+            fullScreen={compact ? undefined : { on: full, toggle: () => setFull((f) => !f) }}
+          />
         </div>
       )}
       {showThread && (
@@ -340,14 +369,12 @@ export function ChatApp({
           )}
         </div>
       )}
-      {!compact && !activeId && (
-        <div className="hidden flex-1 flex-col items-center justify-center gap-1 p-8 text-center md:flex">
-          <p className="text-sm font-medium text-text">Pick a chat, or start one</p>
-          <p className="max-w-sm text-xs text-muted">Messages and files stay inside your workspace. Only the people in a chat can read it.</p>
-        </div>
-      )}
+      {/* No chat open on a computer: a welcome and shortcuts beside the list (owner, 2 Dec 2026). */}
+      {!compact && !activeId && <ChatWelcome />}
     </div>
   );
+  // On the page's body while full, so nothing the page wraps it in (a transform, an overflow) can hold it in place.
+  return full ? createPortal(page, document.body) : page;
 }
 
 function mergeRows(list: ChatSummary[], rows: ChatSummary[]): ChatSummary[] {

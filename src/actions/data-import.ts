@@ -7,7 +7,7 @@ import { can } from "@/lib/authz/resolve";
 import { logActivity } from "@/lib/activity";
 import { recordAudit } from "@/lib/audit";
 import { getArea } from "@/lib/portability/areas";
-import { parseFile, plan, apply, IMPLEMENTED_IMPORTS, templateColumnsFor, type FailedRow, type ImportPlan, type RowWindow } from "@/lib/portability/import";
+import { parseFile, plan, apply, IMPLEMENTED_IMPORTS, templateColumnsFor, templateExampleFor, type FailedRow, type ImportPlan, type RowWindow } from "@/lib/portability/import";
 import { keepUpload, keptUpload } from "@/lib/portability/upload-cache";
 import { UPLOAD_GONE } from "@/lib/portability/upload-gone";
 import { csvRow } from "@/lib/csv";
@@ -44,6 +44,8 @@ const IMPORT_AREA_MODULES: Record<string, string> = {
   companies: "companies",
   customers: "companies",
   contacts: "companies",
+  // On the customer's own tab (src/lib/customers/elsewhere.ts).
+  "installed-elsewhere": "companies",
   // Certificates sit under CRM, beside the companies they're issued to (src/lib/modules.ts).
   "verifiable-documents": "companies",
   leads: "leads",
@@ -68,6 +70,15 @@ const IMPORT_AREA_MODULES: Record<string, string> = {
  * match and overwrite any lead in the workspace, and its preview read out leads the importer couldn't open — see
  * src/lib/portability/importers/leads.ts "Whose leads").
  */
+async function mayImport(userId: string, area: NonNullable<ReturnType<typeof getArea>>): Promise<boolean> {
+  if (area.importPermission && (await can(userId, area.importPermission))) return true;
+  // The area's second way in (src/lib/portability/areas.ts `importAlsoWith`) — every key of it, never one.
+  const also = area.importAlsoWith ?? [];
+  if (also.length === 0) return false;
+  for (const key of also) if (!(await can(userId, key))) return false;
+  return true;
+}
+
 async function gate(areaKey: string) {
   const user = await requireUser();
   const area = getArea(areaKey);
@@ -75,7 +86,7 @@ async function gate(areaKey: string) {
   if (!area.importPermission) {
     return { user, area, error: area.importRefusedBecause ?? "This area cannot be imported." };
   }
-  if (!(await can(user.id, area.importPermission))) {
+  if (!(await mayImport(user.id, area))) {
     return { user, area, error: `You can't import ${area.label.toLowerCase()}.` };
   }
   if (!IMPLEMENTED_IMPORTS.includes(areaKey)) {
@@ -270,12 +281,17 @@ async function commitImportNow(input: {
   }
 }
 
-/** A CSV with the right headings and nothing else — the fastest way to get the columns right. */
+/**
+ * A CSV with the right headings — the fastest way to get the columns right — and, for an area that has one, an example
+ * row under them (IT assets, owner 30 Nov 2026), which its importer refuses if it comes back unchanged.
+ */
 export async function importTemplate(areaKey: string): Promise<ActionResult<{ filename: string; csv: string }>> {
   const { user, area, error } = await gate(areaKey);
   if (error || !area) return { ok: false, error: error ?? "Unknown area." };
   // The workspace's own fields this person may import join the built-in columns (src/lib/custom-fields/sheets.ts).
   const columns = await templateColumnsFor(areaKey, user.id);
+  const example = templateExampleFor(areaKey, columns);
   // Quoted: a field's label may hold a comma, which would otherwise split it into two columns.
-  return { ok: true, data: { filename: `${areaKey}-import-template.csv`, csv: csvRow(columns) + "\n" } };
+  const csv = csvRow(columns) + "\n" + (example ? csvRow(example) + "\n" : "");
+  return { ok: true, data: { filename: `${areaKey}-import-template.csv`, csv } };
 }

@@ -126,6 +126,17 @@ export async function saveKnowledgeTexts(userId: string, files: UploadedText[]):
   return report;
 }
 
+/**
+ * One new file — a guide written from a ticket (src/lib/tickets/guide.ts): never over a file already called that, and not
+ * past the workspace's limit. Team-only, as every new file starts. Its id, or why it can't be added.
+ */
+export async function addKnowledgeFile(userId: string, name: string, content: string): Promise<{ id: string } | { error: string }> {
+  const clash = await byName(name);
+  if (clash) return { error: `There's already a file called “${clash.name}” — give this one another name.` };
+  if ((await db.aiKnowledgeFile.count()) >= AI_KNOWLEDGE_LIMITS.files) return { error: `AI Knowledge holds at most ${AI_KNOWLEDGE_LIMITS.files.toLocaleString("en-IN")} files.` };
+  return { id: await write({ id: null, name, content, userId }) };
+}
+
 /** A file edited in Settings: its name and text, saved and cut into chunks again. The reason it can't be, or null. */
 export async function updateKnowledgeFile(userId: string, id: string, input: { name: string; content: string }): Promise<string | null> {
   const existing = await db.aiKnowledgeFile.findUnique({ where: { id }, select: { id: true } });

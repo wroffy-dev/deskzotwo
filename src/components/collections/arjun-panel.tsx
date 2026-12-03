@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { TeammateAvatar, useTeammate } from "@/components/ai/teammate-avatar";
 import { useClock } from "@/components/time/clock-provider";
 import { DraftChaseButton, OpenChaseButton } from "@/components/collections/chase-dialog";
+import { ChaseWhatsAppButton } from "@/components/documents/document-whatsapp";
 
 const ACTION_TONE: Record<ChaseAction, "red" | "amber" | "brand"> = { CALL: "red", CHECK: "amber", EMAIL: "brand" };
 
@@ -74,7 +75,7 @@ export function ArjunPanel({ data }: { data: ArjunToday }) {
       ) : (
         <ol className="divide-y divide-line">
           {data.list.map((item, i) => (
-            <ChaseRow key={item.companyId} item={item} rank={i + 1} mayDraft={data.mayDraft} />
+            <ChaseRow key={item.companyId} item={item} rank={i + 1} mayDraft={data.mayDraft} mayWhatsApp={data.mayWhatsApp} />
           ))}
         </ol>
       )}
@@ -82,7 +83,7 @@ export function ArjunPanel({ data }: { data: ArjunToday }) {
   );
 }
 
-function ChaseRow({ item, rank, mayDraft }: { item: ArjunToday["list"][number]; rank: number; mayDraft: boolean }) {
+function ChaseRow({ item, rank, mayDraft, mayWhatsApp }: { item: ArjunToday["list"][number]; rank: number; mayDraft: boolean; mayWhatsApp: boolean }) {
   const [open, setOpen] = useState(false);
   const b = item.brief;
   return (
@@ -110,6 +111,7 @@ function ChaseRow({ item, rank, mayDraft }: { item: ArjunToday["list"][number]; 
             {open ? <ChevronUp className="ml-1 h-3.5 w-3.5" /> : <ChevronDown className="ml-1 h-3.5 w-3.5" />}
           </Button>
           {mayDraft && item.mayEmail && <DraftChaseButton companyId={item.companyId} variant={item.action === "EMAIL" ? "primary" : "secondary"} />}
+          {mayWhatsApp && item.mayEmail && <ChaseWhatsAppButton companyId={item.companyId} />}
         </div>
       </div>
       {open && (

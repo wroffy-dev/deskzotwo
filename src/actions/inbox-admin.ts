@@ -10,9 +10,14 @@ import { db } from "@/lib/db";
 import { requireModuleUser } from "@/lib/modules-access";
 import { refuseWhileViewingAs } from "@/lib/session";
 import { inboxSettings } from "@/lib/inbox/server";
+import { claimNumber, connectBusinessApp, metaAppForPage, releaseNumber } from "@/lib/inbox/meta-app";
+import { connectWindow } from "@/lib/inbox/connect-window";
+import { protocolFor } from "@/lib/tenancy/host";
+import { headers } from "next/headers";
 import { deleteSavedReply, removeBlock, saveSavedReply, type SavedReply } from "@/lib/inbox/team";
-import { INBOX_LIMITS, channelSettings, checkChannelSettings, type InboxKind } from "@/lib/inbox/settings";
+import { INBOX_LIMITS, channelSettings, checkChannelSettings, defaultChannelSettings, type InboxKind } from "@/lib/inbox/settings";
 import { channelPagesState, readChannelPages, type ReadReport } from "@/lib/inbox/knowledge";
+import { buttonNumberRefusal } from "@/lib/inbox/whatsapp-button";
 
 /**
  * Settings › Customer inbox (src/app/(dashboard)/settings/inbox): the website bubbles and WhatsApp
@@ -59,6 +64,11 @@ export async function saveInboxChannel(input: ChannelInput): Promise<ActionResul
 
   const existing = input?.id ? await db.inboxChannel.findUnique({ where: { id: String(input.id) } }) : null;
   if (input?.id && (!existing || existing.kind !== kind)) return { ok: false, error: "That channel isn't there any more." };
+  // A number connected from the WhatsApp Business app keeps the number Meta gave it. Asked on its own: none before the migration.
+  const linked = existing ? await db.inboxWhatsAppLink.findUnique({ where: { channelId: existing.id }, select: { id: true } }).catch(() => null) : null;
+  if (linked && String(input?.phoneNumberId ?? "").trim() !== existing!.phoneNumberId) {
+    return { ok: false, error: "This number was connected from the WhatsApp Business app, so its phone number ID can't change. Connect the other number from the app instead." };
+  }
 
   let whatsapp: { phoneNumberId: string; displayPhone: string | null; ownerUserId: string | null } | null = null;
   if (kind === "WHATSAPP") {
@@ -82,6 +92,17 @@ export async function saveInboxChannel(input: ChannelInput): Promise<ActionResul
   } else {
     settings.bot.ai.chargedTo = null;
   }
+  // "Chat on WhatsApp" on a bubble: one of this workspace's numbers the whole team answers. Switched off, a number
+  // that's gone is simply forgotten, so the rest of the bubble still saves.
+  if (kind === "WEB" && settings.whatsappButton.channelId) {
+    const number = await db.inboxChannel.findUnique({
+      where: { id: settings.whatsappButton.channelId },
+      select: { id: true, kind: true, active: true, ownerUserId: true, displayPhone: true },
+    });
+    const refused = buttonNumberRefusal(number);
+    if (refused && settings.whatsappButton.on) return { ok: false, error: refused };
+    if (refused) settings.whatsappButton.channelId = null;
+  }
   const data = { name, settings: settings as object, ...(whatsapp ?? {}) };
   const row = existing
     ? await db.inboxChannel.update({ where: { id: existing.id }, data, select: { id: true } })
@@ -95,9 +116,17 @@ export async function saveInboxChannel(input: ChannelInput): Promise<ActionResul
 export async function setInboxChannelActive(id: string, active: boolean): Promise<ActionResult<null>> {
   const user = await settingsUser();
   if (typeof user === "string") return { ok: false, error: user };
-  const row = await db.inboxChannel.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true } });
+  const row = await db.inboxChannel.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, phoneNumberId: true } });
   if (!row) return { ok: false, error: "That channel isn't there any more." };
+  // A number connected through Deskzo's Meta app (owner, 27 Nov 2026): switched off, it's let go, so another workspace
+  // may connect it — the conversations stay here; switched back on, it's claimed again, unless another workspace has it.
+  const link = row.phoneNumberId ? await db.inboxWhatsAppLink.findUnique({ where: { channelId: row.id }, select: { wabaId: true } }).catch(() => null) : null;
+  if (link && row.phoneNumberId && active === true) {
+    const claimed = await claimNumber(row.phoneNumberId, link.wabaId);
+    if (!claimed.ok) return claimed;
+  }
   await db.inboxChannel.update({ where: { id: row.id }, data: { active: active === true } });
+  if (link && row.phoneNumberId && active !== true) await releaseNumber(row.phoneNumberId).catch(() => {});
   await recordAudit({ userId: user.id, action: "UPDATE", entityType: "InboxChannel", entityId: row.id, entityLabel: `Customer inbox: ${row.name} ${active ? "switched on" : "switched off"}` });
   refresh();
   return { ok: true, data: null };
@@ -107,10 +136,16 @@ export async function setInboxChannelActive(id: string, active: boolean): Promis
 export async function deleteInboxChannel(id: string): Promise<ActionResult<null>> {
   const user = await settingsUser();
   if (typeof user === "string") return { ok: false, error: user };
-  const row = await db.inboxChannel.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, _count: { select: { conversations: true } } } });
+  const row = await db.inboxChannel.findUnique({
+    where: { id: String(id ?? "") },
+    select: { id: true, name: true, phoneNumberId: true, _count: { select: { conversations: true } } },
+  });
   if (!row) return { ok: false, error: "That channel isn't there any more." };
   if (row._count.conversations > 0) return { ok: false, error: "It has conversations, so switch it off instead — they stay in the inbox." };
+  const linked = await db.inboxWhatsAppLink.findUnique({ where: { channelId: row.id }, select: { id: true } }).catch(() => null);
   await db.inboxChannel.delete({ where: { id: row.id } });
+  // A number connected from the WhatsApp Business app: Deskzo's address stops sending its messages here.
+  if (linked && row.phoneNumberId) await releaseNumber(row.phoneNumberId).catch(() => {});
   await recordAudit({ userId: user.id, action: "DELETE", entityType: "InboxChannel", entityId: row.id, entityLabel: `Customer inbox: ${row.name}` });
   refresh();
   return { ok: true, data: null };
@@ -143,6 +178,57 @@ export async function saveInboxWhatsApp(input: { accessToken?: string; appSecret
   await recordAudit({ userId: user.id, action: "UPDATE", entityType: "InboxSettings", entityId: "global", entityLabel: "Customer inbox: WhatsApp credentials" });
   refresh();
   return { ok: true, data: null };
+}
+
+/**
+ * The deskzo.com window "Connect…" opens (owner, 27 Nov 2026 — src/lib/inbox/connect-window.ts): Meta's sign-up runs
+ * there, the one domain on Deskzo's Meta app, and hands its answer back to this workspace's page. Its address carries
+ * a sealed ticket naming this workspace's own address; the nonce is what the page waits for.
+ */
+export async function businessAppConnectWindow(): Promise<ActionResult<{ url: string; nonce: string; siteOrigin: string }>> {
+  const user = await settingsUser();
+  if (typeof user === "string") return { ok: false, error: user };
+  if (!(await metaAppForPage())) return { ok: false, error: "Deskzo's WhatsApp connection isn't set up yet — ask Deskzo support." };
+  const host = (await headers()).get("host") ?? "";
+  if (!host) return { ok: false, error: "This page's address couldn't be read. Reload and try again." };
+  return { ok: true, data: connectWindow(`${protocolFor(host)}://${host}`) };
+}
+
+/**
+ * "Connect your WhatsApp Business app" (owner, 27 Nov 2026 — src/lib/inbox/meta-app.ts): what Meta's pop-up handed
+ * back — a one-time code and the number it connected — made into a WhatsApp number in the inbox, shared or a rep's
+ * own. The business keeps the app on its phone. Connecting a number already connected renews its link.
+ */
+export async function connectInboxBusinessApp(input: { code: string; phoneNumberId: string; wabaId: string; name?: string; ownerUserId?: string | null }): Promise<ActionResult<{ id: string; displayPhone: string | null; again: boolean }>> {
+  const user = await settingsUser();
+  if (typeof user === "string") return { ok: false, error: user };
+  const ownerUserId = input?.ownerUserId ? String(input.ownerUserId) : null;
+  if (ownerUserId) {
+    const owner = await db.user.findUnique({ where: { id: ownerUserId }, select: { active: true } });
+    if (!owner?.active || !(await can(ownerUserId, "inbox.view"))) return { ok: false, error: "A rep's own number needs somebody who may answer customer conversations." };
+  }
+  const connected = await connectBusinessApp(
+    {
+      code: String(input?.code ?? ""),
+      phoneNumberId: String(input?.phoneNumberId ?? ""),
+      wabaId: String(input?.wabaId ?? ""),
+      name: String(input?.name ?? ""),
+      ownerUserId,
+      userId: user.id,
+    },
+    defaultChannelSettings("WHATSAPP") as object,
+  );
+  if (!connected.ok) return connected;
+  const { channelId, displayPhone, again } = connected.data;
+  await recordAudit({
+    userId: user.id,
+    action: again ? "UPDATE" : "CREATE",
+    entityType: "InboxChannel",
+    entityId: channelId,
+    entityLabel: `Customer inbox: ${displayPhone ?? "a WhatsApp number"} ${again ? "connected again" : "connected"} from the WhatsApp Business app`,
+  });
+  refresh();
+  return { ok: true, data: { id: channelId, displayPhone, again } };
 }
 
 /** A saved reply for the team, new or changed — typed in the inbox as "/shortcut". */

@@ -1,6 +1,6 @@
 import { workspacePack } from "@/lib/country-pack";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { notFound } from "next/navigation";
 import { getVendorCredit } from "@/actions/vendor-credit";
 import { isModuleEnabled } from "@/actions/module";
@@ -107,9 +107,9 @@ export default async function VendorCreditPage({ params }: { params: Promise<{ i
           {credit.allocations.map((a) => (
             <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-2 last:border-0">
               <span>
-                <Link href={orderPath(a.orderRebate.companyProduct.orderSeq)} className="font-medium text-text hover:underline">
+                <RecordLink href={orderPath(a.orderRebate.companyProduct.orderSeq)} className="font-medium text-text hover:underline">
                   {formatOrderId(a.orderRebate.companyProduct.orderSeq)}
-                </Link>{" "}
+                </RecordLink>{" "}
                 <span className="text-muted">
                   {a.orderRebate.companyProduct.company.name} · {a.orderRebate.companyProduct.item.name}
                 </span>

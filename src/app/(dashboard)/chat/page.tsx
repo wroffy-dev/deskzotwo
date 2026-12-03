@@ -20,7 +20,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
   }
   const { c, m } = await searchParams;
   return (
-    <div className="-my-2 md:-my-4">
+    <div className="md:-my-4">
       <h1 className="sr-only">Chat</h1>
       <ChatApp initialChatId={c ?? null} initialMessageId={m ?? null} />
     </div>

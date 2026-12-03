@@ -50,6 +50,8 @@ import {
   Wallet,
   X,
   type LucideIcon,
+  MapPin,
+  PanelTop,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LAYER_CORNER, LAYER_MODAL } from "@/components/ui/layers";
@@ -65,6 +67,7 @@ import {
   SOURCES,
   decodeChart,
   encodeChart,
+  filterFor,
   rangeLabel,
   rangeStart,
   customKey,
@@ -117,7 +120,7 @@ const SOURCE_ICONS: Record<SourceKey, LucideIcon> = {
   expenses: Receipt,
   vendors: Truck,
 };
-const TYPE_ICONS: Record<ChartType, LucideIcon> = { bar: ChartColumn, line: ChartLine, area: ChartArea, hbar: ChartBar, donut: ChartPie, pie: Circle, number: Hash, table: Table, list: List };
+const TYPE_ICONS: Record<ChartType, LucideIcon> = { bar: ChartColumn, line: ChartLine, area: ChartArea, hbar: ChartBar, donut: ChartPie, pie: Circle, number: Hash, table: Table, list: List, tabs: PanelTop, drill: MapPin };
 const KPI_ICONS: Record<KpiCard["icon"], LucideIcon> = { tasks: SquareCheckBig, leads: UsersRound, attendance: UserRoundCheck, approvals: Clock };
 
 /**
@@ -222,6 +225,15 @@ export function DashboardBoard({
   const editing = draft !== null;
   const list = draft ?? saved;
   const isMobile = width !== null && width < 640;
+  // On a phone (owner, 29 Nov 2026: 27 widgets came to 8,549 px), the first three charts stay open and the rest fold to a
+  // line each; a tap, or a chip in the row above them, opens one.
+  const [opened, setOpened] = useState<string[]>([]);
+  const chartItems = list.filter((it) => !(it.spec.size === 0 && it.spec.type === "number"));
+  const isOpen = (uid: string) => !isMobile || editing || opened.includes(uid) || chartItems.slice(0, 3).some((it) => it.uid === uid);
+  const openWidget = (uid: string, jump = false) => {
+    setOpened((o) => (o.includes(uid) ? o : [...o, uid]));
+    if (jump) requestAnimationFrame(() => document.getElementById(`widget-${uid}`)?.scrollIntoView({ block: "start" }));
+  };
   const cols = width === null ? 3 : width < 640 ? 1 : width < 1000 ? 2 : 3;
 
   useEffect(() => {
@@ -262,14 +274,24 @@ export function DashboardBoard({
   }, [list, modal, range, results]);
   useEffect(() => {
     if (wanted.length === 0) return;
+    // Three at a time, in the order they sit (owner, 29 Nov 2026 — "dashboard is slow"): all at once, they queued for the
+    // workspace's two database connections and the last ones timed out.
     const timer = setTimeout(() => {
-      for (const spec of wanted) {
+      const queue = [...wanted];
+      for (const spec of queue) {
         const key = resultKey(spec, range);
         setResults((prev) => (key in prev ? prev : { ...prev, [key]: "loading" }));
-        getChartWidget(spec, range)
-          .then((r) => setResults((prev) => ({ ...prev, [key]: r })))
-          .catch(() => setResults((prev) => ({ ...prev, [key]: { ok: false, error: "This chart couldn't be loaded." } })));
       }
+      const next = (): Promise<void> => {
+        const spec = queue.shift();
+        if (!spec) return Promise.resolve();
+        const key = resultKey(spec, range);
+        return getChartWidget(spec, range)
+          .then((r) => setResults((prev) => ({ ...prev, [key]: r })))
+          .catch(() => setResults((prev) => ({ ...prev, [key]: { ok: false, error: "This chart couldn't be loaded." } })))
+          .then(next);
+      };
+      void Promise.all([next(), next(), next()]);
     }, 150);
     return () => clearTimeout(timer);
   }, [wanted, range]);
@@ -463,10 +485,10 @@ export function DashboardBoard({
       )}
 
       <div className="flex flex-col gap-3 @min-[640px]:gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3.5">
-          <div className="min-w-0 flex-[1_1_300px]">
-            <h2 className="text-2xl font-semibold leading-tight tracking-[-0.015em] text-text">My Dashboard</h2>
-            <p className="mt-0.5 text-sm text-muted">Here&apos;s what&apos;s happening in your workspace today.</p>
+        <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-3.5", isMobile && "flex-nowrap gap-x-2")}>
+          <div className={cn("min-w-0", isMobile ? "flex-1" : "flex-[1_1_300px]")}>
+            <h2 className={cn("font-semibold leading-tight tracking-[-0.015em] text-text", isMobile ? "text-lg" : "text-2xl")}>My Dashboard</h2>
+            {!isMobile && <p className="mt-0.5 text-sm text-muted">Here&apos;s what&apos;s happening in your workspace today.</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div data-keep-open className="relative">
@@ -547,15 +569,31 @@ export function DashboardBoard({
                 </div>
               )}
             </div>
+            {/* On a phone, Add widget and Customize under ⋯. */}
+            {isMobile && !editing && (
+              <details className="relative">
+                <summary aria-label="More" className="grid h-[38px] w-[38px] cursor-pointer list-none place-items-center rounded-[9px] border border-line bg-surface text-muted [&::-webkit-details-marker]:hidden">
+                  <EllipsisVertical className="h-4 w-4" />
+                </summary>
+                <div className="absolute right-0 z-30 mt-1 w-48 rounded-[10px] border border-line bg-surface-raised p-1 shadow-lg">
+                  <MenuButton icon={Plus} onClick={openAdd}>
+                    Add widget
+                  </MenuButton>
+                  <MenuButton icon={Pencil} onClick={startEdit}>
+                    Customize
+                  </MenuButton>
+                </div>
+              </details>
+            )}
             <button
               type="button"
               onClick={openAdd}
-              className="flex h-[38px] items-center gap-[7px] rounded-[9px] border border-line bg-surface px-[13px] text-[13px] font-medium text-text hover:bg-surface-sunken"
+              className={cn("flex h-[38px] items-center gap-[7px] rounded-[9px] border border-line bg-surface px-[13px] text-[13px] font-medium text-text hover:bg-surface-sunken", isMobile && !editing && "hidden")}
             >
               <Plus className="h-[15px] w-[15px]" />
               Add Widget
             </button>
-            {!editing && (
+            {!editing && !isMobile && (
               <button type="button" onClick={startEdit} className="flex h-[38px] items-center gap-[7px] rounded-[9px] bg-brand px-3.5 text-[13px] font-medium text-brand-contrast hover:brightness-110">
                 <Pencil className="h-3.5 w-3.5" />
                 Customize
@@ -598,6 +636,25 @@ export function DashboardBoard({
               <Plus className="h-[15px] w-[15px]" />
               Add Widget
             </button>
+          </div>
+        )}
+
+        {/* On a phone, the widgets by name — a tap jumps to one and opens it. */}
+        {isMobile && !editing && chartItems.length > 3 && (
+          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [&>*]:shrink-0" role="group" aria-label="Go to a widget">
+            {chartItems.map((it) => {
+              const m = SOURCES[it.spec.source].metrics[it.spec.metric];
+              return (
+                <button
+                  key={it.uid}
+                  type="button"
+                  onClick={() => openWidget(it.uid, true)}
+                  className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-muted"
+                >
+                  {it.spec.title || m?.label || "Widget"}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -737,10 +794,23 @@ export function DashboardBoard({
                 </section>
               );
             }
+            // Folded on a phone: one line, a tap opens it.
+            if (!isOpen(item.uid)) {
+              return (
+                <section key={item.uid} id={`widget-${item.uid}`} className={cn(frame, "scroll-mt-20 rounded-xl border border-line bg-surface")}>
+                  <button type="button" onClick={() => openWidget(item.uid)} aria-expanded={false} className="flex w-full items-center gap-2 px-4 py-3 text-left">
+                    <Icon className="h-4 w-4 shrink-0 text-brand" />
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text">{spec.title || metric.label}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0 text-subtle" aria-hidden />
+                  </button>
+                </section>
+              );
+            }
             return (
               <section
                 key={item.uid}
-                className={cn(frame, "flex flex-col rounded-xl border bg-surface", editing ? "border-dashed border-line-strong" : "border-line")}
+                id={`widget-${item.uid}`}
+                className={cn(frame, "flex scroll-mt-20 flex-col rounded-xl border bg-surface", editing ? "border-dashed border-line-strong" : "border-line")}
                 {...dragProps}
               >
                 <div className="flex min-h-8 items-center gap-2 pl-[18px] pr-3 pt-3.5">
@@ -750,7 +820,8 @@ export function DashboardBoard({
                     <h3 className="truncate text-[14.5px] font-semibold leading-[1.3] tracking-[-0.005em] text-text">{spec.title || metric.label}</h3>
                     {result && result !== "loading" && result.ok && result.subtitle && <div className="mt-px truncate text-xs text-subtle">{result.subtitle}</div>}
                   </div>
-                  {!editing && multiType && (
+                  {/* The chart type is a laptop's choice; on a phone each chart shows as saved. */}
+                  {!editing && multiType && !isMobile && (
                     <div className="relative flex-none">
                       <select
                         value={spec.type}
@@ -1114,7 +1185,7 @@ function WidgetBuilder({
                   </select>
                 </Field>
               )}
-              {(catalog.filters[spec.source] ?? []).map((f) => (
+              {(catalog.filters[spec.source] ?? []).filter((f) => filterFor(f, spec.metric)).map((f) => (
                 <Field key={f.key} label={f.label}>
                   <select value={spec.filters[f.key] ?? "all"} onChange={(e) => patch({ filters: { ...spec.filters, [f.key]: e.target.value } })} className={FIELD}>
                     {f.options.map((o) => (

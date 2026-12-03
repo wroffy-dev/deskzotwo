@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { refundedFrom } from "@/lib/receivables/refunded";
 import { writeOffsFor } from "@/lib/receivables/write-off";
 import { settleInvoice } from "@/lib/receivables";
 import { RECEIVABLE_DOC_TYPE } from "@/lib/trade-documents";
@@ -53,7 +54,7 @@ export async function receiptsCheck(): Promise<ReceiptsCheck> {
   const [payments, loaded] = await Promise.all([
     db.payment.findMany({
       where: { direction: "RECEIVED" },
-      select: { amount: true, exchangeRate: true, companyId: true, company: { select: { companySeq: true, name: true } }, allocations: { select: { amount: true, paymentAmount: true } } },
+      select: { id: true, amount: true, exchangeRate: true, companyId: true, company: { select: { companySeq: true, name: true } }, allocations: { select: { amount: true, paymentAmount: true } } },
     }),
     db.tradeDocument.findMany({
       where: { docType: RECEIVABLE_DOC_TYPE, status: { notIn: ["DRAFT", "CANCELLED", "PAID"] } },
@@ -62,6 +63,8 @@ export async function receiptsCheck(): Promise<ReceiptsCheck> {
   ]);
   const documents = await withWriteOffs(loaded);
 
+  // Paid back to the customer (src/lib/receivables/refunds.ts): no longer on account.
+  const refundedOf = await refundedFrom(payments.map((p) => p.id));
   const people = new Map<string, OnAccountCustomer>();
   const person = (companyId: string, company: { companySeq: number; name: string }) => {
     let found = people.get(companyId);
@@ -79,7 +82,7 @@ export async function receiptsCheck(): Promise<ReceiptsCheck> {
   for (const p of payments) {
     const rate = Number(p.exchangeRate) || 1;
     const set = p.allocations.reduce((t, a) => t + Number(a.paymentAmount ?? a.amount), 0);
-    const left = Math.max(Number(p.amount) - set, 0);
+    const left = Math.max(Number(p.amount) - set - (refundedOf.get(p.id) ?? 0), 0);
     received += Number(p.amount) * rate;
     applied += Math.min(set, Number(p.amount)) * rate;
     if (left >= NOTICEABLE) {

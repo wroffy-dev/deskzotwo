@@ -29,6 +29,7 @@ export const EXPORTED: Record<string, string> = {
   Tenant: "the workspace itself — minus its sealed database address (TENANT_OMIT)",
   TenantDomain: "its addresses, custom domains and their checks",
   BiometricDeviceRoute: "which attendance devices report to it",
+  WhatsAppNumberRoute: "which WhatsApp Business app numbers' messages come to it",
   Subscription: "what it is subscribed to",
   SubscriptionItem: "the plans in each subscription",
   TenantModuleOverride: "staff's per-module overrides of its plans",

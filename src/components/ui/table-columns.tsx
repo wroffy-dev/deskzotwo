@@ -306,8 +306,11 @@ export function ColumnPicker({
   omit,
   customColumns,
   variant = "default",
+  iconOnly = false,
 }: {
   tableKey: string;
+  /** The word kept for screen readers and hover only, its icon and count shown — a crowded header (the Leads list, owner 28 Nov 2026). */
+  iconOnly?: boolean;
   className?: string;
   /** "toolbar": the height and corners of a compact filter toolbar's controls (the lead pipeline's). */
   variant?: "default" | "toolbar";
@@ -413,12 +416,13 @@ export function ColumnPicker({
         ref={anchorRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
+        title={iconOnly ? "Columns" : undefined}
         aria-expanded={open}
         className={`inline-flex shrink-0 items-center gap-1.5 border border-line-strong font-medium text-muted hover:bg-surface-sunken hover:text-text ${variant === "toolbar" ? "h-8 rounded-lg bg-surface px-2.5 text-[12.5px]" : "h-8 rounded-md px-2.5 text-sm"} ${className ?? ""}`}
       >
         <Columns3 className={variant === "toolbar" ? "h-[15px] w-[15px]" : "h-3.5 w-3.5"} />
         {/* On a phone the toolbar's button is its icon and count; the word is still its name. */}
-        <span className={variant === "toolbar" ? "max-sm:sr-only" : undefined}>Columns</span>
+        <span className={iconOnly ? "sr-only" : variant === "toolbar" ? "max-sm:sr-only" : undefined}>Columns</span>
         {hiddenCount > 0 && (
           <span className="rounded-full bg-brand-subtle px-1.5 text-[11px] font-semibold text-brand">
             {hiddenCount}

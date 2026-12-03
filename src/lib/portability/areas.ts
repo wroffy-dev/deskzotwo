@@ -38,6 +38,11 @@ export type PortableArea = {
   importPermission: PermissionKey | null;
   /** Why import is refused, shown in the UI so the absence is explained rather than puzzling. */
   importRefusedBecause?: string;
+  /**
+   * A second way in to the import: somebody holding every one of these may import the area as well as whoever holds
+   * `importPermission` — the IT team on the register's own page (owner, 30 Nov 2026; src/actions/data-import.ts `gate`).
+   */
+  importAlsoWith?: PermissionKey[];
 };
 
 export const PORTABLE_AREAS: PortableArea[] = [
@@ -59,6 +64,13 @@ export const PORTABLE_AREAS: PortableArea[] = [
     key: "contacts",
     label: "Contacts",
     description: "People at those companies, with their designations and verification state.",
+    exportPermission: "data.exportCrm",
+    importPermission: "data.importCrm",
+  },
+  {
+    key: "installed-elsewhere",
+    label: "Installed elsewhere",
+    description: "What customers use that they didn't buy from you — product, quantity, who sold it, when it renews and its reminder.",
     exportPermission: "data.exportCrm",
     importPermission: "data.importCrm",
   },
@@ -140,6 +152,9 @@ export const PORTABLE_AREAS: PortableArea[] = [
     description: "The managed estate — devices, warranty and AMC cover, custody and movements.",
     exportPermission: "data.exportCrm",
     importPermission: "data.importCrm",
+    // The register's own Import button (src/components/assets/asset-portability.tsx): somebody who may already add and
+    // edit any asset by hand may do it from a file, without the customer-data key.
+    importAlsoWith: ["assets.import", "assets.manage"],
   },
   {
     key: "expenses",

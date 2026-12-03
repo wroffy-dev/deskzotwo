@@ -89,8 +89,70 @@ export function OwnTableView({
   };
   const titleCell = "sticky left-0 z-[1] w-44 min-w-44 max-w-44 bg-surface sm:w-72 sm:min-w-72 sm:max-w-72";
 
+  // On a phone (owner, 29 Nov 2026: the grid showed two of its columns), a card a row: its title, the next four fields
+  // that hold something, the first person's face top-right; a tap opens the row's page, where every field is.
+  const firstPerson = properties.find((p) => p.kind === "PERSON");
+  const phoneCards = (
+    <div className="space-y-2 md:hidden">
+      {rows.map((row) => {
+        const shownProps = properties.filter((p) => {
+          const v = values[row.id]?.[p.id];
+          return v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0) && p.id !== firstPerson?.id;
+        }).slice(0, 4);
+        const person = firstPerson ? values[row.id]?.[firstPerson.id] : null;
+        return (
+          <button key={row.id} type="button" onClick={() => onOpen(row)} className="block w-full rounded-card border border-line bg-surface px-3.5 py-3 text-left">
+            <span className="flex items-start justify-between gap-2">
+              <span className="min-w-0 truncate text-sm font-medium text-text">{row.name || "Untitled"}</span>
+              {firstPerson && person ? (
+                <span className="shrink-0 text-xs text-muted">
+                  <CellValue property={firstPerson} value={person} people={names} />
+                </span>
+              ) : null}
+            </span>
+            {shownProps.length > 0 && (
+              <span className="mt-1 block space-y-0.5">
+                {shownProps.map((p) => (
+                  <span key={p.id} className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                    <span className="shrink-0 text-subtle">{p.name}:</span>
+                    <span className="min-w-0 truncate">
+                      <CellValue property={p} value={values[row.id]?.[p.id] ?? null} people={names} />
+                    </span>
+                  </span>
+                ))}
+              </span>
+            )}
+          </button>
+        );
+      })}
+      {rows.length === 0 && <p className="rounded-card border border-line bg-surface px-4 py-8 text-center text-sm text-subtle">{emptyHint}</p>}
+      {!readOnly && (
+        <div className="flex items-center gap-2 rounded-card border border-dashed border-line-strong bg-surface px-3 py-2">
+          <Plus className="h-4 w-4 shrink-0 text-subtle" aria-hidden="true" />
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void add();
+            }}
+            placeholder={`New ${titleName.toLowerCase()}…`}
+            aria-label={`New ${titleName.toLowerCase()}`}
+            className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-subtle"
+          />
+          {draft.trim() && (
+            <button type="button" onClick={() => void add()} disabled={adding} className="text-sm font-medium text-brand">
+              Add
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <ScrollX className="relative rounded-card border border-line bg-surface">
+    <>
+    {phoneCards}
+    <ScrollX className="relative rounded-card border border-line bg-surface max-md:hidden">
       <table className="w-max min-w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-line text-left text-xs text-muted">
@@ -332,6 +394,7 @@ export function OwnTableView({
         )}
       </table>
     </ScrollX>
+    </>
   );
 }
 

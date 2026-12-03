@@ -9,6 +9,8 @@ import { workspaceClock } from "@/lib/time/workspace";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { canSeeCompany } from "@/lib/authz/company-scope";
 
+import { productWithBrand } from "@/lib/customers/elsewhere-rules";
+
 export * from "@/lib/customers/elsewhere-rules";
 
 /**
@@ -23,13 +25,16 @@ export * from "@/lib/customers/elsewhere-rules";
  * list across every customer (Customers › Installed elsewhere, with its Excel), and "Make a lead" from any of them.
  */
 
-const DAY = 86_400_000;
 const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date from the calendar.");
 const blank = (s: string | null | undefined) => (s ?? "").trim();
 
 export const elsewhereSchema = z
   .object({
     productName: z.string().trim().min(1, "Say what they use — Sophos XGS firewall, Google Workspace…").max(200),
+    // Who makes it — "Adobe", "Sophos" (owner, 29 Nov 2026).
+    brand: z.string().trim().max(100, "A brand is at most 100 characters.").nullish(),
+    // Their number for it with the maker — Adobe VIP, Microsoft tenant (owner, 30 Nov 2026).
+    licenceId: z.string().trim().max(100, "A VIP or tenant ID is at most 100 characters.").nullish(),
     itemId: z.string().max(40).nullish(),
     // One of the workspace's categories (src/lib/customers/elsewhere-categories.ts) — saveElsewhere checks which.
     category: z.string().trim().max(40).nullish().or(z.literal("")),
@@ -82,6 +87,55 @@ export const ELSEWHERE_SELECT = {
   createdById: true,
 } as const satisfies Prisma.InstalledElsewhereSelect;
 
+/** A typed cell or box: trimmed, or null. */
+export const textOrNull = (value: string | null | undefined) => blank(value) || null;
+
+/**
+ * Columns added to the table after it was made — Brand (owner, 29 Nov 2026 — migration
+ * 20261232400000_installed_elsewhere_brand) and VIP / Tenant ID (owner, 30 Nov 2026 —
+ * 20261232500000_installed_elsewhere_licence_id). A table every workspace has, so they are left out of every query that
+ * doesn't name them until all of them are migrated (NOT_YET_EVERYWHERE, src/lib/tenancy/clients.ts), and named only here,
+ * ready for a workspace without them yet — taken as one whose entries say neither. `ELSEWHERE_SELECT` holds neither, so
+ * the tab and the list work there as before.
+ */
+export type ElsewhereExtras = { brand: string | null; licenceId: string | null };
+const EXTRA_COLUMNS = ["brand", "licenceId"] as const;
+type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
+export const NO_EXTRAS: ElsewhereExtras = { brand: null, licenceId: null };
+
+/** Which of the added columns this workspace has. */
+export async function elsewhereExtrasReady(): Promise<Record<ExtraColumn, boolean>> {
+  const ready = { brand: false, licenceId: false };
+  for (const column of EXTRA_COLUMNS) {
+    try {
+      await db.installedElsewhere.findFirst({ select: { [column]: true } as Prisma.InstalledElsewhereSelect });
+      ready[column] = true;
+    } catch (err) {
+      if (!elsewhereNotKeptYet(err)) throw err;
+    }
+  }
+  return ready;
+}
+
+/** Each entry's brand and VIP / Tenant ID, by id — none where the workspace hasn't the column yet. */
+export async function elsewhereExtras(ids: string[]): Promise<Map<string, ElsewhereExtras>> {
+  if (ids.length === 0) return new Map();
+  const ready = await elsewhereExtrasReady();
+  const columns = EXTRA_COLUMNS.filter((c) => ready[c]);
+  if (columns.length === 0) return new Map();
+  const rows = (await db.installedElsewhere.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, ...Object.fromEntries(columns.map((c) => [c, true])) } as Prisma.InstalledElsewhereSelect,
+  })) as unknown as ({ id: string } & Partial<ElsewhereExtras>)[];
+  return new Map(rows.map((r) => [r.id, { brand: r.brand ?? null, licenceId: r.licenceId ?? null }]));
+}
+
+/** The added columns to write beside the rest: those given, where the workspace has them — nothing where it hasn't. */
+export async function writableExtras(values: Partial<ElsewhereExtras>): Promise<Partial<ElsewhereExtras>> {
+  const ready = await elsewhereExtrasReady();
+  return Object.fromEntries(EXTRA_COLUMNS.filter((c) => values[c] !== undefined && ready[c]).map((c) => [c, values[c]])) as Partial<ElsewhereExtras>;
+}
+
 /** The workspace has no table yet, or a running server's client predates it — nothing noted, nothing worse. */
 export function elsewhereNotKeptYet(err: unknown): boolean {
   return notMigratedYet(err) || err instanceof TypeError || (err instanceof Prisma.PrismaClientValidationError && /installedElsewhere/i.test(err.message));
@@ -102,28 +156,41 @@ export type ElsewhereReminderRun = { raised: number; reason?: string };
 export async function runElsewhereReminders(now = new Date()): Promise<ElsewhereReminderRun> {
   if (!(await moduleAvailableForTenant("companies"))) return { raised: 0, reason: "companies are off" };
   const today = (await workspaceClock()).calendarDate(now);
-  let due;
+  let ready;
   try {
-    // Renewing from today out to the longest reminder; each row's own lead is checked below.
-    due = await db.installedElsewhere.findMany({
-      where: { renewsOn: { gte: today, lte: new Date(today.getTime() + 365 * DAY) }, remindDays: { not: null } },
+    // Due and not yet raised for this renewal date, soonest first, picked in the database (owner, 30 Nov 2026). Taking
+    // the 500 soonest in the next year and sorting them here missed rows: a list of thousands imported at once fills
+    // those 500 with entries reminded already, or not due yet, and the ones past them were never reached.
+    const day = today.toISOString().slice(0, 10);
+    const due = await db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "installed_elsewhere"
+      WHERE "remindDays" IS NOT NULL
+        AND "renewsOn" >= ${day}::date
+        AND "renewsOn" - "remindDays" <= ${day}::date
+        AND ("remindedFor" IS NULL OR "remindedFor" <> "renewsOn")
+      ORDER BY "renewsOn" ASC, "id" ASC
+      LIMIT 500`;
+    if (due.length === 0) return { raised: 0 };
+    ready = await db.installedElsewhere.findMany({
+      where: { id: { in: due.map((d) => d.id) } },
       orderBy: { renewsOn: "asc" },
-      take: 500,
       select: { ...ELSEWHERE_SELECT, company: { select: { name: true, ownerUserId: true, owner: { select: { active: true } } } } },
     });
   } catch (err) {
     if (elsewhereNotKeptYet(err)) return { raised: 0, reason: "not migrated" };
     throw err;
   }
-  const ready = due.filter((e) => e.renewsOn && e.remindDays !== null && e.renewsOn.getTime() - e.remindDays * DAY <= today.getTime() && e.remindedFor?.getTime() !== e.renewsOn.getTime());
-  if (ready.length === 0) return { raised: 0 };
 
   const automation = await automationUserId();
+  const extras = await elsewhereExtras(ready.map((e) => e.id));
   let raised = 0;
   for (const e of ready) {
+    if (!e.renewsOn || e.remindDays === null) continue;
     const assignee = e.company.owner?.active ? e.company.ownerUserId : null;
-    const title = reminderTitle(e.productName, e.company.name);
-    const facts = [e.quantity ? `${e.quantity} × ${e.productName}` : e.productName, e.boughtFrom ? `bought from ${e.boughtFrom}` : null, `renews ${formatCalendarDay(e.renewsOn)}`].filter(Boolean).join(", ");
+    const { brand, licenceId } = extras.get(e.id) ?? NO_EXTRAS;
+    const product = productWithBrand(brand, e.productName);
+    const title = reminderTitle(product, e.company.name);
+    const facts = [e.quantity ? `${e.quantity} × ${product}` : product, licenceId ? `VIP / Tenant ID ${licenceId}` : null, e.boughtFrom ? `bought from ${e.boughtFrom}` : null, `renews ${formatCalendarDay(e.renewsOn)}`].filter(Boolean).join(", ");
     // Claimed first, so two heartbeats never both raise it.
     const claimed = await db.installedElsewhere.updateMany({ where: { id: e.id, OR: [{ remindedFor: null }, { remindedFor: { not: e.renewsOn } }] }, data: { remindedFor: e.renewsOn } });
     if (claimed.count === 0) continue;
@@ -155,13 +222,15 @@ export async function leadPrefillFromElsewhere(userId: string, companyId: unknow
     .catch(() => null);
   if (!entry || entry.companyId !== companyId || !(await canSeeCompany(userId, { ...entry.company, id: entry.companyId }))) return null;
   const renews = entry.renewsOn ? entry.renewsOn.toISOString().slice(0, 10) : "";
+  const { brand, licenceId } = (await elsewhereExtras([entryId])).get(entryId) ?? NO_EXTRAS;
+  const product = productWithBrand(brand, entry.productName);
   const facts = [
-    `${entry.quantity ? `${entry.quantity} × ` : ""}${entry.productName}${entry.boughtFrom ? `, bought from ${entry.boughtFrom}` : ""}${renews ? `, renews ${formatCalendarDay(entry.renewsOn)}` : ""}.`,
+    `${entry.quantity ? `${entry.quantity} × ` : ""}${product}${licenceId ? ` (VIP / Tenant ID ${licenceId})` : ""}${entry.boughtFrom ? `, bought from ${entry.boughtFrom}` : ""}${renews ? `, renews ${formatCalendarDay(entry.renewsOn)}` : ""}.`,
     entry.notes,
   ].filter(Boolean);
   const item = entry.itemId ? await db.item.findFirst({ where: { id: entry.itemId, active: true }, select: { id: true } }) : null;
   return {
-    title: `${entry.productName}${entry.boughtFrom ? ` — win from ${entry.boughtFrom}` : " — win at renewal"}`.slice(0, 200),
+    title: `${product}${entry.boughtFrom ? ` — win from ${entry.boughtFrom}` : " — win at renewal"}`.slice(0, 200),
     description: `From Installed elsewhere: ${facts.join("\n")}`,
     expectedCloseDate: renews,
     requirements: item ? [{ itemId: item.id, quantity: entry.quantity ?? 1, notes: "", renewalDate: renews }] : [],

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { Check, PhoneIncoming, PhoneOutgoing, Play, Trash2 } from "lucide-react";
 import type { CallDirection, CallOutcome } from "@prisma/client";
@@ -136,9 +136,9 @@ function CallRow({ call, showCompany, canDelete, canMessage }: { call: Call; sho
           {(call.lead || call.ticket || call.companyProduct) && (
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
               {call.lead && (
-                <Link href={leadPath(call.lead.leadSeq)} className="text-brand hover:underline">
+                <RecordLink href={leadPath(call.lead.leadSeq)} className="text-brand hover:underline">
                   Lead: {call.lead.title}
-                </Link>
+                </RecordLink>
               )}
               {call.ticket && (
                 <Link href={ticketPath(call.ticket.ticketSeq)} className="text-brand hover:underline">
@@ -146,9 +146,9 @@ function CallRow({ call, showCompany, canDelete, canMessage }: { call: Call; sho
                 </Link>
               )}
               {call.companyProduct && (
-                <Link href={orderPath(call.companyProduct.orderSeq)} className="text-brand hover:underline">
+                <RecordLink href={orderPath(call.companyProduct.orderSeq)} className="text-brand hover:underline">
                   Subscription: {call.companyProduct.item.name}
-                </Link>
+                </RecordLink>
               )}
             </div>
           )}

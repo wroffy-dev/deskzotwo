@@ -28,6 +28,9 @@ export function ListUploader({ defaultTopic, onUploaded }: { defaultTopic?: Mark
   const [topics, setTopics] = useState<MarketingTopic[]>([defaultTopic ?? "OFFERS"]);
   const [consentNote, setConsentNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  // Where the list came from (owner, 28 Nov 2026 — the DPDP toolkit, src/lib/privacy).
+  const [origin, setOrigin] = useState<"OPTED_IN" | "EXISTING" | "THIRD_PARTY">("OPTED_IN");
+  const [noticesOwed, setNoticesOwed] = useState(0);
   const [leaveOutCustomers, setLeaveOutCustomers] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [check, setCheck] = useState<ListCheck | null>(null);
@@ -40,6 +43,7 @@ export function ListUploader({ defaultTopic, onUploaded }: { defaultTopic?: Mark
     data.set("name", name);
     data.set("consentNote", consentNote);
     data.set("confirmed", confirmed ? "yes" : "no");
+    data.set("origin", origin);
     data.set("leaveOutCustomers", leaveOutCustomers ? "yes" : "no");
     for (const t of topics) data.append("topics", t);
     return data;
@@ -68,6 +72,7 @@ export function ListUploader({ defaultTopic, onUploaded }: { defaultTopic?: Mark
         </ActionNotice>
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">
           <li>Consent recorded for {summary.consentRecorded} topic subscriptions, with your note as the evidence.</li>
+          {noticesOwed > 0 && <li>Your privacy notice goes to {noticesOwed} of them over the next few minutes, each with a link to stop marketing.</li>}
           {summary.alreadyUnsubscribed > 0 && <li>{summary.alreadyUnsubscribed} had already unsubscribed — they stay unsubscribed and won&apos;t be mailed.</li>}
           {summary.suppressed > 0 && <li>{summary.suppressed} addresses that don&apos;t work are now on the suppression list, so no later list mails them either.</li>}
           {summary.tooMany && <li>Only the first 5,000 were taken — split bigger lists.</li>}
@@ -170,16 +175,58 @@ export function ListUploader({ defaultTopic, onUploaded }: { defaultTopic?: Mark
         </div>
       )}
 
+      <fieldset className="space-y-1.5">
+        <legend className="mb-1 text-sm font-medium text-text">Where did this list come from?</legend>
+        {(
+          [
+            ["OPTED_IN", "They opted in", "A sign-up form, an event, a newsletter list from your old system."],
+            ["EXISTING", "Our own customers and contacts — no opt-in on record", "People you already deal with. Your privacy notice goes to each, with a link to stop marketing."],
+            ["THIRD_PARTY", "Bought, or from somebody else", "A purchased or shared list."],
+          ] as const
+        ).map(([key, label, hint]) => (
+          <label key={key} className="flex cursor-pointer items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="list-origin"
+              className="mt-1"
+              checked={origin === key}
+              onChange={() => {
+                setOrigin(key);
+                setConfirmed(false);
+              }}
+            />
+            <span>
+              <span className="text-text">{label}</span>
+              <span className="block text-xs text-muted">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {origin === "THIRD_PARTY" && (
+        <p className="rounded-md border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning" role="status">
+          India&apos;s DPDP Act needs a person&apos;s consent, or a notice to people you already deal with, before you market to them. A bought list has
+          neither. Check with your lawyer before mailing it. It&apos;s recorded as bought, with your note.
+        </p>
+      )}
       <div className="space-y-1.5">
-        <Label htmlFor="consent-note">How did they agree?</Label>
-        <Textarea id="consent-note" rows={2} value={consentNote} onChange={(e) => setConsentNote(e.target.value)} placeholder="Signed up for updates at our Pune roundtable on 12 Sep 2026" />
+        <Label htmlFor="consent-note">{origin === "OPTED_IN" ? "How did they agree?" : origin === "EXISTING" ? "Who are they? (optional)" : "Where did it come from?"}</Label>
+        <Textarea
+          id="consent-note"
+          rows={2}
+          value={consentNote}
+          onChange={(e) => setConsentNote(e.target.value)}
+          placeholder={origin === "OPTED_IN" ? "Signed up for updates at our Pune roundtable on 12 Sep 2026" : origin === "EXISTING" ? "Customers from our old CRM" : "Bought from an events company on 3 Nov 2026"}
+        />
       </div>
       <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-surface-sunken px-3 py-2 text-xs text-text">
         <Checkbox checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
         <span>
           <ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-success" aria-hidden />
-          These people agreed to hear from us about the topics ticked. This list wasn&apos;t bought or scraped. My note above is recorded as the
-          evidence against every one of them.
+          {origin === "OPTED_IN"
+            ? "These people agreed to hear from us about the topics ticked. This list wasn't bought or scraped. My note above is recorded as the evidence against every one of them."
+            : origin === "EXISTING"
+              ? "These are our own customers and contacts. They get our privacy notice, and can stop our marketing from it; that is recorded against each of them."
+              : "I've read the warning. The list is recorded as bought or given, with my note."}
         </span>
       </label>
 
@@ -191,9 +238,10 @@ export function ListUploader({ defaultTopic, onUploaded }: { defaultTopic?: Mark
         {c && (
           <Button
             size="sm"
-            disabled={pending || !name.trim() || !confirmed || consentNote.trim().length < 10 || topics.length === 0 || c.good + c.unknown === 0}
+            disabled={pending || !name.trim() || !confirmed || (origin !== "EXISTING" && consentNote.trim().length < 10) || topics.length === 0 || c.good + c.unknown === 0}
             onClick={() =>
-              send<ImportSummary>("import", (data) => {
+              send<ImportSummary & { noticesOwed?: number }>("import", (data) => {
+                setNoticesOwed(data.noticesOwed ?? 0);
                 setSummary(data);
                 onUploaded?.(data.listId, name);
                 router.refresh();

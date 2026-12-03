@@ -37,6 +37,10 @@ async function run<T>(work: () => Promise<T>): Promise<ActionResult<T>> {
     return { ok: true, data: await work() };
   } catch (err) {
     if (err instanceof MigrationRefused || err instanceof ZohoRefused) return { ok: false, error: err.message };
+    // Zoho's calls for the day used up, or Zoho asking to slow down, is said, not thrown: a thrown error took down the
+    // whole switch page when "Is everything in?" was checked on a day the calls were used (owner, 28 Nov 2026).
+    if (err instanceof ZohoBusy)
+      return { ok: false, error: err.daily ? "Zoho's calls for today are used up. Try again after midnight, when Zoho gives a new day's calls." : "Zoho asked Deskzo to slow down. Try again in a minute." };
     throw err;
   }
 }

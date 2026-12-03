@@ -6,13 +6,14 @@ import { headers } from "next/headers";
 import type { Prisma } from "@deskzo/control-client";
 import { auth } from "@/lib/auth";
 import { clientIpFrom } from "@/lib/client-ip";
+import { workspaceCountry } from "@/lib/country-pack";
 import { throttle } from "@/lib/security/throttle";
 import { acknowledgementMail, deliver, notificationMail, type RequestMailFacts } from "@/lib/support/mail";
 import { SupportRefused } from "@/lib/support/refused";
 import { resolveRequester, type RequesterResult } from "@/lib/support/requester";
 import { cleanSubmission, createSupportRequest, stagedAttachments, type CleanClientContext } from "@/lib/support/requests";
 import { cachedSupportConfig } from "@/lib/support/settings";
-import { SUPPORT_EMAIL_PLACEHOLDER, type LauncherState, type PerfSnapshot, type SupportContact, type SupportSubmitInput, type SupportSubmitResult } from "@/lib/support/types";
+import { SUPPORT_EMAIL_PLACEHOLDER, supportForCountry, type LauncherState, type PerfSnapshot, type SupportContact, type SupportSubmitInput, type SupportSubmitResult } from "@/lib/support/types";
 import { tenantKey } from "@/lib/tenancy/cache";
 
 /**
@@ -73,8 +74,10 @@ export async function getSupportContact(): Promise<SupportContact | null> {
   try {
     const session = await auth();
     if (!session?.user) return null;
-    const config = await cachedSupportConfig();
-    if (!config?.enabled) return null;
+    const every = await cachedSupportConfig();
+    if (!every?.enabled) return null;
+    // The workspace's country's own contact, where the console gave it one.
+    const config = supportForCountry(every, workspaceCountry());
     // The placeholder is the console's reminder to set one, not an address to give customers.
     const email = config.email !== SUPPORT_EMAIL_PLACEHOLDER ? config.email : null;
     if (!config.helpline && !email) return null;

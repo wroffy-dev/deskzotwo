@@ -28,6 +28,7 @@ import type { ActionResult } from "@/actions/company";
 import { tenantOrigin } from "@/lib/tenancy/resolve";
 import { workspaceClock } from "@/lib/time/workspace";
 import { contactMasker } from "@/lib/contacts/masking";
+import { importOldUnsubscribes, type OldUnsubscribesResult } from "@/lib/privacy/old-unsubscribes";
 import { contactRedactor } from "@/lib/contacts/redaction";
 import { clip, clipOrNull, withinSize, TEXT_MAX } from "@/lib/text/bounded";
 import { audienceFollowing, contactFiltersFollowing, linkAudience, smartListFor, smartListsFor, smartListsOfAudiences } from "@/lib/marketing/smart-list-audience";
@@ -1259,6 +1260,27 @@ export async function addSuppression(input: {
   });
   revalidatePath("/marketing/suppressions");
   return { ok: true, data: null };
+}
+
+/**
+ * The old system's unsubscribes, bounces and complaints (owner, 28 Nov 2026 — the DPDP toolkit,
+ * src/lib/privacy/old-unsubscribes.ts), for whoever keeps the suppression list.
+ */
+export async function uploadOldUnsubscribes(text: string, fileName: string): Promise<ActionResult<OldUnsubscribesResult>> {
+  const { user, manage } = await accessIfOpen();
+  if (!manage) return { ok: false, error: "You can't change the suppression list." };
+  if (typeof text !== "string" || text.length > 4 * 1024 * 1024) return { ok: false, error: "That file is over 4 MB — split it." };
+  const done = await importOldUnsubscribes(text, String(fileName ?? "file").slice(0, 200), user.id);
+  if (!done.ok) return done;
+  await recordAudit({
+    userId: user.id,
+    action: "CREATE",
+    entityType: "Suppression",
+    entityId: "old-system",
+    entityLabel: `Brought the old system's unsubscribes across from ${String(fileName).slice(0, 120)}: ${done.data.addresses} addresses, ${done.data.contacts} contacts unsubscribed`,
+  });
+  revalidatePath("/marketing/suppressions");
+  return done;
 }
 
 export async function removeSuppression(id: string): Promise<ActionResult<null>> {

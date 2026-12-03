@@ -1,5 +1,5 @@
 import { workspacePack } from "@/lib/country-pack";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { ItemServicePlanCard } from "@/components/service-cycles/service-cycle-cards";
 import { notFound } from "next/navigation";
 import { getItem, updateItemCustomFields } from "@/actions/item";
@@ -56,7 +56,7 @@ export default async function ItemDetailPage({ params, searchParams }: { params:
   // with the item itself.
   const user = await requireUser();
   const customValues = await valuesFor("ITEM", item.id);
-  const [customShown, customForm] = await Promise.all([displayFields("ITEM", user.id, customValues), formSetup("ITEM", user.id, customValues)]);
+  const [customShown, customForm] = await Promise.all([displayFields("ITEM", user.id, customValues, { brandId: item.brandId ?? null }), formSetup("ITEM", user.id, customValues, { brandId: item.brandId ?? null })]);
 
   const lowStock =
     item.trackInventory && item.reorderLevel !== null && item.stockQuantity <= item.reorderLevel;
@@ -83,9 +83,9 @@ export default async function ItemDetailPage({ params, searchParams }: { params:
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href={`/items/${item.id}/edit`}>
+          <RecordLink href={`/items/${item.id}/edit`}>
             <Button variant="secondary">Edit</Button>
-          </Link>
+          </RecordLink>
           {/* Deleting an item: the super admin's alone (src/actions/item.ts deleteItem). */}
           {(await actingAsSuperAdmin(user.id)) && <SuperAdminDeleteButton kind="item" id={item.id} name={item.name} noun="item" backTo="/items" />}
         </div>

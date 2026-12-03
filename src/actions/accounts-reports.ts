@@ -80,6 +80,7 @@ const SOURCE_LABEL: Record<JournalSource, string> = {
   VENDOR_CREDIT: "Vendor credit",
   FX_REVALUATION: "Revaluation",
   WRITE_OFF: "Write-off",
+  REFUND: "Refund",
   GROUP_TRANSFER: "Group transfer",
   VOUCHER: "Voucher",
   INVENTORY: "Inventory",

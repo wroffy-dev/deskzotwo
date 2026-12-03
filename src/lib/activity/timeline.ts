@@ -691,6 +691,33 @@ export async function recordActivity(viewerId: string, of: { companyId: string }
   return shownMatches(await page(onLead ? lists.map((list) => list.map((item) => redactLine(item, onLead.redact))) : lists, take, subject), opts);
 }
 
+/**
+ * One person's Activity, for their contact card (owner, 29 Nov 2026 — src/lib/contacts/card.ts): changes to them, what
+ * was logged on their leads, calls with them, and emails to and from them — each by its own rule, as on their company's
+ * feed, and shown as that feed shows them. The caller has checked the viewer may open the contact.
+ */
+export async function contactActivity(viewerId: string, contact: { id: string; companyId: string }, opts: ActivityOptions = {}): Promise<ActivityPage> {
+  const take = Math.min(Math.max(opts.take ?? DEFAULT_TAKE, 1), 200);
+  const allowed = await allowedGroups(viewerId);
+  const masker = await listLeadMasker(viewerId);
+  const people: FieldContext = "detail";
+  const [audit, logged] = await Promise.all([
+    wants(opts, allowed, "contacts") ? auditRows({ AND: [{ entityType: "Contact", entityId: contact.id }, timeWhere("createdAt", opts)] }, take) : Promise.resolve([]),
+    wants(opts, allowed, "notes") || wants(opts, allowed, "calls") || wants(opts, allowed, "leads")
+      ? loggedRows(viewerId, { lead: { contactId: contact.id, companyId: contact.companyId } }, opts, take, masker, people)
+      : Promise.resolve([]),
+  ]);
+  const loggedItems = logged.filter((l) => wants(opts, allowed, l.item.group));
+  const onLeads = new Set(logged.map((l) => l.callKey).filter((k): k is string => !!k));
+  const [calls, emails, mailbox] = await Promise.all([
+    wants(opts, allowed, "calls") ? callRows(viewerId, { contactId: contact.id, companyId: contact.companyId }, opts, take, onLeads, undefined, people) : Promise.resolve([]),
+    wants(opts, allowed, "emails") ? emailRows(viewerId, { contactId: contact.id, companyId: contact.companyId }, opts, take, people) : Promise.resolve([]),
+    wants(opts, allowed, "emails") ? mailboxRows(viewerId, { contactId: contact.id, companyId: contact.companyId }, opts, take, people) : Promise.resolve([]),
+  ]);
+  const changes = await maskContactLines(viewerId, await visibleChanges(viewerId, audit), people);
+  return page([changes, loggedItems.map((l) => l.item), calls, emails, mailbox], take, { companyId: contact.companyId });
+}
+
 /** Whether a viewer may see what a person did: their own, their team's as a manager, or everyone's. */
 export async function mayViewPersonActivity(viewerId: string, personId: string): Promise<boolean> {
   if (viewerId === personId) return true;

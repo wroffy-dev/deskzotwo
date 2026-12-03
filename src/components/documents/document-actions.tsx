@@ -113,7 +113,8 @@ export function DocumentActions({
     <div className="space-y-3">
       {/* One bar, in the order the work happens: the action that moves the document forward first,
           then the things you do with it, then the long tail behind More. */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* On a phone, one row that scrolls sideways (owner, 29 Nov 2026): wrapped, five buttons took three rows. */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible lg:pb-0">
         {isDraft ? (
           <>
             {canIssue && (
@@ -152,7 +153,8 @@ export function DocumentActions({
                 }
               >
                 <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" />
-                Convert to {tradeDocumentLabels[target].toLowerCase()}
+                <span className="hidden sm:inline">Convert to {tradeDocumentLabels[target].toLowerCase()}</span>
+                <span className="sm:hidden">To {tradeDocumentLabels[target].toLowerCase()}</span>
               </Button>
             ))}
             {canMakeChallan && <DeliveryChallanButton documentId={id} />}

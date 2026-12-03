@@ -375,11 +375,17 @@ async function main() {
     ok("  a switched-off colleague isn't added", roster.length === 3 && !roster.some((m) => m.userId === dave.id));
     ok("  and Alice is its admin", roster.find((m) => m.userId === alice.id)?.isAdmin === true && !roster.find((m) => m.userId === bob.id)?.isAdmin);
 
+    const fresh = (await server.summariesFor(alice.id, [groupId]))[0];
+    ok("  a new group's line is what happened, until somebody writes", !!fresh && fresh.preview.length > 0, fresh?.preview);
+
     as(bob);
     ok("Bob, not an admin, can't rename it", !(await chat.renameGroupChat(groupId, "Mine")).ok);
     await chat.muteChat(groupId, 8);
     as(alice);
     await send(groupId, "Morning all");
+    await chat.renameGroupChat(groupId, `${TAG} Sales team`);
+    const line = (await server.summariesFor(alice.id, [groupId]))[0];
+    ok("  then the newest message somebody wrote, not \"renamed the group\"", line?.preview === "You: Morning all", line?.preview);
     as(bob);
     ok("Bob muted it: plain messages don't count", (await chat.chatUnreadCount()) === 0);
     as(alice);

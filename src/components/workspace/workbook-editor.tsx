@@ -35,6 +35,10 @@ export function WorkbookEditor({
     canEdit: boolean;
     /** Holds rows of its own (src/lib/smart-lists/own-rows.ts): no filters to build — only its name, purpose and who sees it. */
     ownRows?: boolean;
+    /** A calling activity: its companies are its own already, so it can't be made fixed. */
+    calling?: boolean;
+    /** Live or fixed, and told of new companies (src/lib/smart-lists/follow.ts). */
+    follow?: { fixed: boolean; notifyNew: boolean };
   };
 }) {
   const router = useRouter();
@@ -45,11 +49,15 @@ export function WorkbookEditor({
   const [name, setName] = useState(workbook?.name ?? "");
   const [description, setDescription] = useState(workbook?.description ?? "");
   const [shared, setShared] = useState(workbook?.shared ?? true);
+  // Live or fixed, and told when companies join (owner, 30 Nov 2026: "let the admin decide while creating the smart list").
+  const [fixed, setFixed] = useState(workbook?.follow?.fixed ?? false);
+  const [notifyNew, setNotifyNew] = useState(workbook?.follow?.notifyNew ?? false);
 
   function save() {
     setError(null);
     startTransition(async () => {
-      const result = await saveWorkbook({ id: workbook?.id, name, description, filters, shared });
+      const follow = workbook?.ownRows ? undefined : { fixed: !workbook?.calling && fixed, notifyNew };
+      const result = await saveWorkbook({ id: workbook?.id, name, description, filters, shared, follow });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -122,6 +130,35 @@ export function WorkbookEditor({
               </Button>
             </div>
           </div>
+
+          {!workbook?.ownRows && (
+            <fieldset className="space-y-2 rounded-base border border-line px-3 py-2.5">
+              <legend className="px-1 text-xs font-medium uppercase tracking-wide text-subtle">Keeping up to date</legend>
+              {!workbook?.calling && (
+                <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-text">
+                  <label className="flex items-start gap-2">
+                    <input type="radio" name="wbFollow" className="mt-1" checked={!fixed} onChange={() => setFixed(false)} />
+                    <span>
+                      Live — follows the filters
+                      <span className="block text-xs text-subtle">A company that comes to match — a new tag, a lead for the brand — joins by itself.</span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input type="radio" name="wbFollow" className="mt-1" checked={fixed} onChange={() => setFixed(true)} />
+                    <span>
+                      Fixed — only the companies that match when you save
+                      <span className="block text-xs text-subtle">Later matches don&apos;t join. Saving again adds what matches then; take one off by hand.</span>
+                    </span>
+                  </label>
+                </div>
+              )}
+              <label className="flex items-center gap-2 text-sm text-text">
+                <input type="checkbox" checked={notifyNew} onChange={(e) => setNotifyNew(e.target.checked)} disabled={!workbook?.calling && fixed} />
+                Tell me each morning which companies joined
+                <span className="text-xs text-subtle">(for the list&apos;s builder)</span>
+              </label>
+            </fieldset>
+          )}
 
           {error && <p className="text-sm text-danger">{error}</p>}
         </CardContent>

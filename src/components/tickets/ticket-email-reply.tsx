@@ -8,13 +8,15 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import { ActionNotice } from "@/components/ui/action-notice";
 import { useWording } from "@/components/terms/wording-provider";
 import { slot } from "@/lib/terms/dictionary";
+import { KabirDraft } from "@/components/tickets/kabir-ticket";
+import type { KabirView } from "@/actions/ticket-kabir";
 
 /**
  * Answering the customer from the ticket: an email to whoever wrote last (else the ticket's contact),
  * from the company's name, threaded so their answer comes back here (src/lib/support-mail/send.ts). Your
  * name is added under it. Internal notes stay in Comments; this goes to the customer.
  */
-export function TicketEmailReply({ ticketId, to, canReply }: { ticketId: string; to: string | null; canReply: boolean }) {
+export function TicketEmailReply({ ticketId, to, canReply, kabir = null }: { ticketId: string; to: string | null; canReply: boolean; kabir?: KabirView | null }) {
   const router = useRouter();
   const w = useWording();
   const [body, setBody] = useState("");
@@ -56,6 +58,8 @@ export function TicketEmailReply({ ticketId, to, canReply }: { ticketId: string;
 
   return (
     <div className="space-y-2 border-t border-line pt-3">
+      {/* Kabir's draft for the customer's waiting message (owner, 29 Nov 2026) — into the box only when it's put there. */}
+      {kabir && <KabirDraft ticketId={ticketId} kabir={kabir} onInsert={(text) => setBody((b) => (b.trim() ? `${b.trimEnd()}\n\n${text}` : text))} />}
       <Label htmlFor={`reply-${ticketId}`}>Reply to {to}</Label>
       <Textarea
         id={`reply-${ticketId}`}

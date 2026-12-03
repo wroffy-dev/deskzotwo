@@ -1,7 +1,11 @@
 import type { LeadStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { currentTenant } from "@/lib/tenancy/resolve";
 import { can } from "@/lib/authz/resolve";
-import { leadAccess, orderAccess, taskAccess } from "@/lib/authz/access";
+import { companyAccess, documentAccess, leadAccess, orderAccess, taskAccess } from "@/lib/authz/access";
+import { clientSide } from "@/lib/companies/roles";
+import { boughtFromUsWhere } from "@/lib/customers/bought";
+import { FEWEST_TO_RATE, FORECAST_AHEAD, FORECAST_NEEDS, STATUS_GROUPS, forecastFrom, monthsFrom, ownerRows, placeTree, pointsDelta, retentionSeries, shiftMonth, sizeGroup, statusGroup, winRate } from "@/lib/dashboard/insights";
 import { scopeUserIds } from "@/lib/authz/scope";
 import { hasEffectivePermission } from "@/actions/permission";
 import { isModuleEnabled } from "@/actions/module";
@@ -23,10 +27,12 @@ import { PRIORITY_LABELS, type TaskPriorityKey } from "@/lib/tasks/rules";
 import { officeHours } from "@/lib/hr/office-hours";
 import { dayTiming } from "@/lib/hr/office-hours-rules";
 import { shiftsFor } from "@/lib/hr/shifts";
+import { whereToday } from "@/lib/hr/overview";
+import { shareOf } from "@/lib/hr/overview-rules";
 import { closedDates, eachDay, toKey } from "@/lib/hr/calendar";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { workspaceClock } from "@/lib/time/workspace";
-import { fiscalYearOf } from "@/lib/finance/dashboard";
+import { cashWindowFrom, fiscalYearOf, incomeAndExpense } from "@/lib/finance/dashboard";
 import type { SummaryPart } from "@/actions/dashboard";
 import type { Clock } from "@/lib/time/zone";
 import {
@@ -35,9 +41,11 @@ import {
   SOURCE_ORDER,
   rangeLabel,
   rangeEnd,
+  shortRupees,
   rangeStart,
   againstWords,
   shiftDay,
+  resultKey,
   type ActivityIcon,
   type ChartCatalog,
   type ChartData,
@@ -267,7 +275,31 @@ async function attendancePeople(ctx: DashboardContext, department: string | unde
 
 // ─── The widgets ─────────────────────────────────────────────────────────────
 
+/**
+ * A widget's figures, kept a minute for the person who asked (owner, 29 Nov 2026 — "dashboard is slow"): coming back to the
+ * dashboard, or another tab asking for the same chart, is answered at once instead of queuing again for the workspace's
+ * two database connections. Per workspace and person, as what each may see differs; a minute old at most.
+ */
+const WIDGET_CACHE = new Map<string, { at: number; result: Promise<WidgetResult> }>();
+const WIDGET_CACHE_MS = 60_000;
+const WIDGET_CACHE_MOST = 500;
+
 export async function widgetData(ctx: DashboardContext, spec: ChartSpec, dashboardRange: RangeKey): Promise<WidgetResult> {
+  const key = `${(await currentTenant()).id}|${ctx.userId}|${resultKey(spec, dashboardRange)}|${JSON.stringify(spec)}`;
+  const now = Date.now();
+  const kept = WIDGET_CACHE.get(key);
+  if (kept && now - kept.at < WIDGET_CACHE_MS) return kept.result;
+  const result = freshWidgetData(ctx, spec, dashboardRange);
+  WIDGET_CACHE.set(key, { at: now, result });
+  // A failure is not kept: the next ask tries again.
+  result.then((r) => { if (!r.ok) WIDGET_CACHE.delete(key); }, () => WIDGET_CACHE.delete(key));
+  if (WIDGET_CACHE.size > WIDGET_CACHE_MOST) {
+    for (const [k, v] of WIDGET_CACHE) if (now - v.at >= WIDGET_CACHE_MS || WIDGET_CACHE.size > WIDGET_CACHE_MOST) WIDGET_CACHE.delete(k);
+  }
+  return result;
+}
+
+async function freshWidgetData(ctx: DashboardContext, spec: ChartSpec, dashboardRange: RangeKey): Promise<WidgetResult> {
   if (!(await sourceOpen(ctx, spec.source))) return { ok: false, error: "You don't have access to this data any more." };
   const range = spec.range === "inherit" ? dashboardRange : spec.range;
   const w = windowOf(ctx.clock, range);
@@ -292,8 +324,20 @@ async function periodOf(ctx: DashboardContext, spec: ChartSpec): Promise<string 
     case "renewals.due":
     case "renewals.upcoming":
       return "Next 30 days";
+    case "attendance.today":
+      return "Today";
+    case "approvals.leave":
+      return "Oldest first";
     case "targets.monthly":
       return "This month";
+    case "renewals.retention":
+      return "Last 12 whole months · renewed whenever";
+    case "leads.conversionTrend":
+      return "Last 12 months";
+    case "finance.forecast":
+      return "Last 12 months and the next 3";
+    case "customers.locations":
+      return spec.filters.measure === "revenue" ? `Invoiced · ${fiscalYearOf(new Date()).label}` : "Customers, by their main location";
   }
   return null;
 }
@@ -465,6 +509,53 @@ async function read(ctx: DashboardContext, spec: ChartSpec, w: Window): Promise<
         attendanceRate(ctx, spec.filters[DEPARTMENT_FILTER], w.prev.gte, w.prev.lt),
       ]);
       return { kind: "number", value: now === null ? "—" : `${now}%`, ...pointsChange(w.range, now, before) };
+    }
+
+    case "attendance.today": {
+      // The overview's rule (src/lib/hr/overview.ts whereToday), over the people this person's attendance reaches.
+      const { counts, holidayToday } = await whereToday(await attendancePeople(ctx, spec.filters[DEPARTMENT_FILTER]), new Date());
+      const inToday = counts.IN + counts.WFH + counts.HALF_DAY;
+      const items = [
+        { label: "In the office", value: counts.IN },
+        { label: "From home", value: counts.WFH },
+        { label: "Half day", value: counts.HALF_DAY },
+        { label: "On leave", value: counts.ON_LEAVE },
+        { label: "Absent", value: counts.ABSENT },
+        { label: "Not in yet", value: counts.NOT_IN_YET },
+      ].filter((i) => i.value > 0);
+      const delta = holidayToday
+        ? `Holiday — ${holidayToday}`
+        : counts.expected === 0
+          ? "Nobody expected today"
+          : `${shareOf(inToday, counts.expected)}% of ${counts.expected} expected${counts.ABSENT ? ` · ${counts.ABSENT} absent` : ""}`;
+      return { kind: "category", items, headline: { value: String(inToday), delta, tone: counts.ABSENT > 0 ? "warn" : "flat" } };
+    }
+
+    case "approvals.leave": {
+      if (!(await moduleOn(ctx, "hr"))) return { kind: "rows", columns: [], rows: [], empty: "People (HR) isn't switched on." };
+      // As the approvals queue reads it (approvalKinds): anyone's with "Approve any leave", else the people under them — never their own.
+      const anyone = await hasEffectivePermission(ctx.userId, "hr.approveLeave");
+      const scope = anyone ? { userId: { not: ctx.userId } } : { userId: { in: await downline(ctx) } };
+      const rows = await db.leaveRequest.findMany({
+        where: { ...scope, status: "PENDING" },
+        orderBy: { createdAt: "asc" },
+        take: 8,
+        select: { id: true, fromDate: true, toDate: true, days: true, createdAt: true, user: { select: { name: true } }, type: { select: { name: true } } },
+      });
+      return {
+        kind: "rows",
+        columns: [{ label: "Who" }, { label: "When" }, { label: "Days", align: "right" }, { label: "Type" }, { label: "Asked" }],
+        rows: rows.map((r) => {
+          const from = toKey(r.fromDate);
+          const to = toKey(r.toDate);
+          return {
+            id: r.id,
+            href: "/people/leave?view=all&status=PENDING",
+            cells: [r.user.name, from === to ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`, String(Number(r.days)), r.type.name, ago(clock, r.createdAt)],
+          };
+        }),
+        empty: "No leave waiting for you.",
+      };
     }
 
     case "team.performance":
@@ -658,6 +749,242 @@ async function read(ctx: DashboardContext, spec: ChartSpec, w: Window): Promise<
       return { kind: "number", value: v.onboarding.toLocaleString(baseLocale()), delta: `${v.active} active · ${v.inactive} inactive`, tone: "flat" };
     }
 
+    // ─── Owner, 29 Nov 2026: retention, conversion, locations, the leads overview and a forecast ───────────────────
+    case "renewals.retention": {
+      // Subscriptions whose term ended in each of the last 12 full months, and whether they were renewed — whenever.
+      // A typed end date is held at UTC midnight: the month is its own.
+      const thisMonth = clock.today().slice(0, 7);
+      const months = monthsFrom(shiftMonth(thisMonth, -12), shiftMonth(thisMonth, -1));
+      const access = await once(ctx, "orderAccess", () => orderAccess(ctx.userId, "view"));
+      const subs = await db.companyProduct.findMany({
+        where: {
+          AND: [
+            access,
+            {
+              item: { type: "SUBSCRIPTION" },
+              parentId: null,
+              orderStatus: { notIn: ["CANCELLED", "REJECTED"] },
+              endDate: { gte: new Date(`${months[0]}-01T00:00:00Z`), lt: new Date(`${thisMonth}-01T00:00:00Z`) },
+            },
+          ],
+        },
+        take: 20_000,
+        select: { endDate: true, renewedBy: { select: { orderStatus: true } }, company: { select: { employeeCount: true } } },
+      });
+      const rows = subs.map((s) => ({
+        month: s.endDate!.toISOString().slice(0, 7),
+        renewed: !!s.renewedBy && s.renewedBy.orderStatus !== "CANCELLED" && s.renewedBy.orderStatus !== "REJECTED",
+        size: sizeGroup(s.company.employeeCount),
+      }));
+      const { overall, bySize } = retentionSeries(rows, months);
+      const last = overall[overall.length - 1] ?? null;
+      const before = overall[overall.length - 2] ?? null;
+      return {
+        kind: "series",
+        grain: "month",
+        keys: months,
+        combine: "avg",
+        stacked: false,
+        percent: true,
+        series: [{ name: "All customers", values: overall.map((v) => v ?? 0) }, ...bySize.map((s) => ({ name: s.name, values: s.values.map((v) => v ?? 0) }))],
+        headline: { value: last === null ? "–" : `${last}%`, ...pointsDelta(last, before, "vs the month before") },
+      };
+    }
+    case "leads.conversion": {
+      const where = { AND: [await leadWhere(ctx, spec.filters), await salesLeads(), { status: { in: CLOSED_LEAD } }] };
+      const closedIn = (gte: Date, lt: Date): Prisma.LeadWhereInput => ({ OR: [{ stageChangedAt: { gte, lt } }, { stageChangedAt: null, updatedAt: { gte, lt } }] });
+      const [now, before] = await Promise.all([
+        db.lead.groupBy({ by: ["status"], where: { AND: [where, closedIn(w.gte, w.lt)] }, _count: true }),
+        db.lead.groupBy({ by: ["status"], where: { AND: [where, closedIn(w.prev.gte, w.prev.lt)] }, _count: true }),
+      ]);
+      const tally = (g: { status: LeadStatus; _count: number }[]) => ({ won: g.find((x) => x.status === "WON")?._count ?? 0, closed: g.reduce((s, x) => s + x._count, 0) });
+      const a = tally(now);
+      const b = tally(before);
+      const rate = winRate(a.won, a.closed);
+      if (rate === null) return { kind: "number", value: "–", delta: "No leads won or lost in this period", tone: "flat" };
+      const change = pointsDelta(rate, winRate(b.won, b.closed), againstWords(w.range));
+      return { kind: "number", value: `${rate}%`, delta: `${a.won} won of ${a.closed} closed${change.delta ? ` · ${change.delta}` : ""}`, tone: change.tone };
+    }
+    case "leads.conversionTrend": {
+      const thisMonth = clock.today().slice(0, 7);
+      const months = monthsFrom(shiftMonth(thisMonth, -11), thisMonth);
+      const from = clock.startOfDay(`${months[0]}-01`)!;
+      const where = { AND: [await leadWhere(ctx, spec.filters), await salesLeads(), { status: { in: CLOSED_LEAD } }] };
+      const closed = await db.lead.findMany({
+        where: { AND: [where, { OR: [{ stageChangedAt: { gte: from } }, { stageChangedAt: null, updatedAt: { gte: from } }] }] },
+        take: 50_000,
+        select: { status: true, stageChangedAt: true, updatedAt: true },
+      });
+      const byMonth = new Map(months.map((m) => [m, { won: 0, closed: 0 }]));
+      for (const l of closed) {
+        const slot = byMonth.get(clock.monthKey(l.stageChangedAt ?? l.updatedAt));
+        if (!slot) continue;
+        slot.closed += 1;
+        if (l.status === "WON") slot.won += 1;
+      }
+      const rates = months.map((m) => winRate(byMonth.get(m)!.won, byMonth.get(m)!.closed));
+      // The month before this one: this month isn't over.
+      const last = rates[rates.length - 2] ?? null;
+      const before = rates[rates.length - 3] ?? null;
+      return {
+        kind: "series",
+        grain: "month",
+        keys: months,
+        combine: "avg",
+        stacked: false,
+        percent: true,
+        series: [{ name: "Win rate", values: rates.map((v) => v ?? 0) }],
+        headline: { value: last === null ? "–" : `${last}%`, ...pointsDelta(last, before, "vs the month before") },
+      };
+    }
+    case "leads.byOwner": {
+      const where = { AND: [await leadWhere(ctx, spec.filters), await salesLeads(), { status: { in: CLOSED_LEAD } }] };
+      const closed = await db.lead.findMany({
+        where: { AND: [where, { OR: [{ stageChangedAt: { gte: w.gte, lt: w.lt } }, { stageChangedAt: null, updatedAt: { gte: w.gte, lt: w.lt } }] }] },
+        take: 20_000,
+        select: { ownerUserId: true, status: true, estimatedValue: true, createdAt: true, stageChangedAt: true, updatedAt: true },
+      });
+      const ids = [...new Set(closed.map((l) => l.ownerUserId).filter((id): id is string => !!id))];
+      const names = new Map((ids.length ? await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : []).map((u) => [u.id, u.id === ctx.userId ? "You" : u.name]));
+      return {
+        kind: "people",
+        fewest: FEWEST_TO_RATE,
+        empty: "No leads won or lost in this period.",
+        rows: ownerRows(
+          closed.map((l) => ({ ownerId: l.ownerUserId, won: l.status === "WON", value: Number(l.estimatedValue ?? 0), createdAt: l.createdAt, closedAt: l.stageChangedAt ?? l.updatedAt })),
+          names,
+        ),
+      };
+    }
+    case "leads.overview": {
+      const base = await leadWhere(ctx, spec.filters);
+      const created = { AND: [base, { createdAt: { gte: w.gte, lt: w.lt } }] };
+      const [byStatus, bySource, open] = await Promise.all([
+        db.lead.groupBy({ by: ["status"], where: created, _count: true }),
+        db.lead.groupBy({ by: ["source", "status"], where: created, _count: true }),
+        db.lead.findMany({ where: { AND: [base, { status: { notIn: CLOSED_LEAD } }, { score: { not: null } }] }, select: { score: true }, take: 50_000 }),
+      ]);
+      const status = STATUS_GROUPS.map((g) => ({ label: g, value: byStatus.filter((s) => statusGroup(s.status) === g).reduce((t, s) => t + s._count, 0) }));
+      const STATUS_HREF: Partial<Record<string, string>> = { Won: "/leads?status=WON", Lost: "/leads?status=LOST" };
+      const sources = new Map<string, { value: number; won: number; closed: number }>();
+      for (const s of bySource) {
+        const slot = sources.get(s.source) ?? { value: 0, won: 0, closed: 0 };
+        slot.value += s._count;
+        if (CLOSED_LEAD.includes(s.status)) slot.closed += s._count;
+        if (s.status === "WON") slot.won += s._count;
+        sources.set(s.source, slot);
+      }
+      const grades = { HOT: 0, WARM: 0, COLD: 0 };
+      for (const l of open) grades[l.score! >= 70 ? "HOT" : l.score! >= 40 ? "WARM" : "COLD"] += 1;
+      // How often each grade was won over the last year (Settings › Lead scoring's report), where it has been counted.
+      const outcomes = await db.leadScoreOutcome
+        .groupBy({ by: ["grade", "outcome"], where: { closedAt: { gte: new Date(Date.now() - 365 * DAY) } }, _count: true })
+        .catch(() => [] as { grade: string; outcome: string; _count: number }[]);
+      const gradeNote = (g: string) => {
+        const rows = outcomes.filter((o) => o.grade === g);
+        const closedN = rows.reduce((t, o) => t + o._count, 0);
+        const wonN = rows.filter((o) => o.outcome === "WON").reduce((t, o) => t + o._count, 0);
+        return closedN >= 5 ? `won ${winRate(wonN, closedN)}% of ${closedN} before` : undefined;
+      };
+      return {
+        kind: "tabs",
+        tabs: [
+          {
+            key: "status",
+            label: "Status",
+            about: "Leads created in the period, as they stand now",
+            items: status.map((s) => ({ ...s, ...(STATUS_HREF[s.label] ? { href: STATUS_HREF[s.label] } : {}) })),
+            empty: "No leads created in this period.",
+          },
+          {
+            key: "sources",
+            label: "Sources",
+            about: "Where the period's leads came from, and how many of those closed were won",
+            items: [...sources.entries()]
+              .sort((a, b) => b[1].value - a[1].value)
+              .map(([source, s]) => ({
+                label: LEAD_SOURCE_LABELS[source as keyof typeof LEAD_SOURCE_LABELS] ?? source,
+                value: s.value,
+                ...(s.closed >= 3 ? { note: `won ${winRate(s.won, s.closed)}% of ${s.closed} closed` } : {}),
+                href: `/leads?source=${source}`,
+              })),
+            empty: "No leads created in this period.",
+          },
+          {
+            key: "quality",
+            label: "Qualification",
+            about: "Open leads by their score — hot 70 and over, cold under 40",
+            items: (["HOT", "WARM", "COLD"] as const).map((g) => ({
+              label: g === "HOT" ? "Hot" : g === "WARM" ? "Warm" : "Cold",
+              value: grades[g],
+              ...(gradeNote(g) ? { note: gradeNote(g) } : {}),
+              href: `/leads?grade=${g}`,
+            })),
+            empty: "No open leads with a score.",
+          },
+        ],
+      };
+    }
+    case "customers.locations": {
+      const revenue = spec.filters.measure === "revenue";
+      if (revenue && !(await sourceOpen(ctx, "finance"))) throw new NotOffered();
+      const where: Prisma.CompanyWhereInput = { AND: [await companyAccess(ctx.userId, "view"), await clientSide(), await boughtFromUsWhere()] };
+      const companies = await db.company.findMany({
+        where,
+        take: 50_000,
+        select: { id: true, locations: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1, select: { city: true, state: true, country: true } } },
+      });
+      let value = new Map(companies.map((c) => [c.id, 1]));
+      if (revenue) {
+        const fy = fiscalYearOf(new Date());
+        const docs = await db.tradeDocument.findMany({
+          where: { AND: [await documentAccess(ctx.userId, "view"), { companyId: { in: companies.map((c) => c.id) }, docType: "INVOICE", status: { notIn: ["DRAFT", "CANCELLED"] }, issueDate: { gte: fy.from, lte: fy.to } }] },
+          select: { companyId: true, total: true, exchangeRate: true },
+        });
+        value = new Map();
+        for (const d of docs) value.set(d.companyId, (value.get(d.companyId) ?? 0) + Number(d.total) * Number(d.exchangeRate ?? 1));
+      }
+      return {
+        kind: "tree",
+        levels: ["Country", "State", "City"],
+        money: revenue,
+        unitWord: revenue ? "invoiced" : "customers",
+        empty: revenue ? "Nothing invoiced this financial year yet." : "No customers yet.",
+        items: placeTree(companies.map((c) => ({ country: c.locations[0]?.country ?? null, state: c.locations[0]?.state ?? null, city: c.locations[0]?.city ?? null, value: value.get(c.id) ?? 0 }))),
+      };
+    }
+    case "finance.forecast": {
+      const now = new Date();
+      const ie = await incomeAndExpense(cashWindowFrom(now), now, "accrual");
+      const thisMonth = ie.months[ie.months.length - 1]?.key ?? clock.today().slice(0, 7);
+      // Whole months only: this one isn't over, so it is forecast too, with what's in so far beside it.
+      const full = ie.months.filter((m) => m.key < thisMonth);
+      const history = full.map((m) => Math.max(0, Math.round(m.income)));
+      const ahead = forecastFrom(history);
+      const soFar = Math.round(ie.months.find((m) => m.key === thisMonth)?.income ?? 0);
+      const future = monthsFrom(thisMonth, shiftMonth(thisMonth, FORECAST_AHEAD - 1));
+      const keys = [...full.map((m) => m.key), ...future];
+      const blank = full.map(() => null);
+      const lastFull = history[history.length - 1] ?? null;
+      const beforeFull = history[history.length - 2] ?? null;
+      const change = lastFull !== null && beforeFull ? changeOf("30d", lastFull, beforeFull) : { delta: null, tone: "flat" as Tone };
+      return {
+        kind: "forecast",
+        keys,
+        actual: [...history, soFar, ...future.slice(1).map(() => null)],
+        // Joined to the last whole month, so the line runs on from it.
+        forecast: ahead ? [...blank.slice(0, -1), lastFull, ...ahead.mid] : keys.map(() => null),
+        low: ahead ? [...blank.slice(0, -1), lastFull, ...ahead.mid.map((m, i) => Math.max(0, m - ahead.spread[i]!))] : keys.map(() => null),
+        high: ahead ? [...blank.slice(0, -1), lastFull, ...ahead.mid.map((m, i) => m + ahead.spread[i]!)] : keys.map(() => null),
+        lowWide: ahead ? [...blank.slice(0, -1), lastFull, ...ahead.mid.map((m, i) => Math.max(0, m - 2 * ahead.spread[i]!))] : keys.map(() => null),
+        highWide: ahead ? [...blank.slice(0, -1), lastFull, ...ahead.mid.map((m, i) => m + 2 * ahead.spread[i]!)] : keys.map(() => null),
+        headline: { value: lastFull === null ? "–" : shortRupees(lastFull), delta: change.delta ? change.delta.replace(/vs prev\. 30 days/, "vs the month before") : null, tone: change.tone },
+        note: ahead
+          ? `Forecast from the trend of the last ${history.length} months; the darker band is where it most likely lands, the lighter one the wider range.`
+          : `A forecast needs ${FORECAST_NEEDS} whole months of income — there ${history.filter((v) => v > 0).length === 1 ? "is" : "are"} ${history.filter((v) => v > 0).length} so far.`,
+        empty: history.every((v) => v === 0) && soFar === 0 ? "No income recorded in the last 12 months." : null,
+      };
+    }
     case "activity.recent": {
       // Through listActivity, which decides whose trail this is — the older card's reasoning, kept.
       const recent = await listActivity({ filters: {}, page: 1, pageSize: 6 });

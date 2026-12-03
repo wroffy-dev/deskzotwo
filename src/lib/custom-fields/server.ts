@@ -5,8 +5,11 @@ import { can } from "@/lib/authz/resolve";
 import { PEOPLE_ONLY } from "@/lib/people";
 import { encryptSecret } from "@/lib/crypto";
 import {
+  BRAND_SCOPED_ENTITIES,
   applyInput,
   fileRef,
+  forBrand,
+  offBrandKeys,
   formValues,
   formatValue,
   secretTail,
@@ -68,7 +71,17 @@ export const definitionsFor = cache(async (entity: CustomFieldEntityKey): Promis
       where: { entity },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     });
+    // The brands a product's or order's field belongs to (owner, 29 Nov 2026), read on their own: none before the migration.
+    const scopes = BRAND_SCOPED_ENTITIES.includes(entity) && rows.length
+      ? new Map(
+          (await db.customFieldBrandScope.findMany({ where: { definitionId: { in: rows.map((r) => r.id) } }, select: { definitionId: true, brandIds: true } }).catch(() => [])).map((s) => [
+            s.definitionId,
+            s.brandIds,
+          ]),
+        )
+      : new Map<string, string[]>();
     return rows.map((r) => ({
+      brandIds: scopes.get(r.id) ?? [],
       id: r.id,
       entity: r.entity as CustomFieldEntityKey,
       key: r.key,
@@ -206,6 +219,22 @@ export async function valuesOf(entity: CustomFieldEntityKey, ids: string[]): Pro
   return out;
 }
 
+/**
+ * The brand a product or order is of, for its fields that belong to some brands only (`forBrand`): a product's own, an
+ * order's product's; null with none. Undefined for a record type whose fields aren't scoped by brand.
+ */
+export async function brandOfRecord(entity: CustomFieldEntityKey, id: string): Promise<string | null | undefined> {
+  if (entity === "ITEM") return (await db.item.findUnique({ where: { id }, select: { brandId: true } }))?.brandId ?? null;
+  if (entity === "ORDER") return (await db.companyProduct.findUnique({ where: { id }, select: { item: { select: { brandId: true } } } }))?.item.brandId ?? null;
+  return undefined;
+}
+
+/** A product's brand, for an order being made for it. */
+export async function brandOfItem(itemId: string | null | undefined): Promise<string | null> {
+  if (!itemId) return null;
+  return (await db.item.findUnique({ where: { id: itemId }, select: { brandId: true } }))?.brandId ?? null;
+}
+
 /** One record's stored values. */
 export async function valuesFor(entity: CustomFieldEntityKey, id: string): Promise<CustomFieldValues> {
   return (await valuesOf(entity, [id])).get(id) ?? {};
@@ -250,8 +279,14 @@ export async function prepareCustomFields(params: {
   only?: Iterable<string>;
   /** Keys hidden from this person where the record is — see `applyInput`. */
   skip?: Iterable<string>;
+  /**
+   * A product's or order's brand (null: none): another brand's fields are left as they are, never asked for or required
+   * (`offBrandKeys`). Undefined: not scoped by brand.
+   */
+  brandId?: string | null;
 }): Promise<PreparedFields> {
   const { all, canSeeRestricted: restricted, restrictedByPolicy: byPolicy } = await fieldsFor(params.entity, params.userId);
+  const offBrand = params.brandId === undefined ? [] : offBrandKeys(all, params.brandId);
   const existing = params.existing ?? {};
   const applied = applyInput({
     defs: all,
@@ -261,7 +296,7 @@ export async function prepareCustomFields(params: {
     checkRequired: params.checkRequired,
     only: params.only,
     // A field this person's field access restricts is one they can't see, so they can't change it either.
-    skip: [...(params.skip ?? []), ...byPolicy],
+    skip: [...(params.skip ?? []), ...byPolicy, ...offBrand],
   });
   if (!applied.ok) return { ok: false, errors: applied.errors, error: applied.errors.map((e) => e.message).join(" ") };
 
@@ -313,10 +348,13 @@ export async function displayFields(
   entity: CustomFieldEntityKey,
   userId: string,
   values: CustomFieldValues,
-  /** How each value's words are shown — a lead's page masks them as its field access says. */
-  options: { present?: (key: string, text: string) => string } = {},
+  /**
+   * How each value's words are shown — a lead's page masks them as its field access says. `brandId`: a product's or
+   * order's brand, so another brand's fields aren't shown (null: no brand).
+   */
+  options: { present?: (key: string, text: string) => string; brandId?: string | null } = {},
 ): Promise<DisplayedFields> {
-  const { visible } = await fieldsFor(entity, userId);
+  const visible = (await fieldsFor(entity, userId)).visible.filter((d) => options.brandId === undefined || forBrand(d, options.brandId));
   if (visible.length === 0) return [];
   const names = await namesOf(personIds(visible, [values]));
   const present = options.present ?? ((_key: string, text: string) => text);
@@ -371,6 +409,7 @@ export function clientDef(d: StoredDefinition): CustomFieldDef {
     group: d.group,
     restricted: d.restricted,
     archived: d.archived,
+    ...(d.brandIds?.length ? { brandIds: d.brandIds } : {}),
   };
 }
 
@@ -378,11 +417,11 @@ export function clientDef(d: StoredDefinition): CustomFieldDef {
  * What a form needs for one record type: the fields this person fills in, the values they start
  * with (a new record's are empty) and, when a field names a person, the workspace's people.
  */
-export async function formSetup(entity: CustomFieldEntityKey, userId: string, existing?: CustomFieldValues, options: { exclude?: Iterable<string> } = {}) {
+export async function formSetup(entity: CustomFieldEntityKey, userId: string, existing?: CustomFieldValues, options: { exclude?: Iterable<string>; brandId?: string | null } = {}) {
   const exclude = new Set(options.exclude ?? []);
-  // A field left out here — one masked on a lead not unmasked today — is neither shown nor sent back,
-  // and the save keeps what it holds (`updateLeadCustomFields`).
-  const visible = (await fieldsFor(entity, userId)).visible.filter((d) => !exclude.has(d.key));
+  // A field left out here — one masked on a lead not unmasked today, another brand's on a product or order — is neither
+  // shown nor sent back, and the save keeps what it holds (`updateLeadCustomFields`, `saveCustomFields`).
+  const visible = (await fieldsFor(entity, userId)).visible.filter((d) => !exclude.has(d.key) && (options.brandId === undefined || forBrand(d, options.brandId)));
   const people = visible.some((d) => d.type === "USER") ? await peopleForFields() : [];
   return { fields: visible.map(clientDef), values: formValues(visible, existing ?? {}), people };
 }
@@ -417,10 +456,12 @@ export async function saveCustomFields(
   id: string,
   userId: string,
   input: unknown,
-  options: { skip?: Iterable<string>; only?: Iterable<string> } = {},
+  /** `brandId`: the brand the record is now of, when the same save changes it; otherwise its own is read. */
+  options: { skip?: Iterable<string>; only?: Iterable<string>; brandId?: string | null } = {},
 ): Promise<{ ok: true; changed: string[] } | { ok: false; error: string }> {
   const existing = await valuesFor(entity, id);
-  const prepared = await prepareCustomFields({ entity, userId, input, existing, checkRequired: true, skip: options.skip, only: options.only });
+  const brandId = options.brandId !== undefined ? options.brandId : await brandOfRecord(entity, id);
+  const prepared = await prepareCustomFields({ entity, userId, input, existing, checkRequired: true, skip: options.skip, only: options.only, brandId });
   if (!prepared.ok) return { ok: false, error: prepared.error };
   if (prepared.changed.length === 0) return { ok: true, changed: [] };
   const data = { customFields: prepared.values as Prisma.InputJsonValue };
@@ -456,9 +497,10 @@ export async function customFieldsForCreate(
   entity: CustomFieldEntityKey,
   userId: string,
   input: unknown,
-  options: { checkRequired?: boolean } = {},
+  /** `brandId`: the new product's brand, or the order's product's (null: none) — another brand's fields aren't kept. */
+  options: { checkRequired?: boolean; brandId?: string | null } = {},
 ): Promise<{ ok: true; data: { customFields?: Prisma.InputJsonValue } } | { ok: false; error: string }> {
-  const prepared = await prepareCustomFields({ entity, userId, input, checkRequired: options.checkRequired ?? true });
+  const prepared = await prepareCustomFields({ entity, userId, input, checkRequired: options.checkRequired ?? true, brandId: options.brandId });
   if (!prepared.ok) return { ok: false, error: prepared.error };
   return { ok: true, data: Object.keys(prepared.values).length > 0 ? { customFields: prepared.values as Prisma.InputJsonValue } : {} };
 }

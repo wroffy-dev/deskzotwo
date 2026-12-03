@@ -30,6 +30,7 @@ export const FEATURE_TEAMMATE: Record<AiFeature, TeammateKey> = {
   "automate.draft": "mira",
   "inbox.answer": "kabir",
   "research.brief": "ved",
+  "insights.news": "ved",
   "research.plan": "ved",
   "nurture.email": "tara",
   "nurture.reply": "tara",
@@ -40,6 +41,8 @@ export const FEATURE_TEAMMATE: Record<AiFeature, TeammateKey> = {
   "receipts.read": "arjun",
   "bank.match": "arjun",
   "tickets.draft": "kabir",
+  "tickets.summary": "kabir",
+  "tickets.guide": "kabir",
   "hr.answer": "priya",
 };
 

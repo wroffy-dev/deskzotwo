@@ -17,6 +17,8 @@ import { isModuleEnabled } from "@/actions/module";
 import { currentUser, viewAsContext } from "@/lib/session";
 import { db } from "@/lib/db";
 import { Badge, Card, CardContent, CardHeader } from "@/components/ui/card";
+import { PhoneFold } from "@/components/ui/phone-fold";
+import { FileText, ListChecks } from "lucide-react";
 import { ModuleDisabledNotice } from "@/components/settings/module-disabled-notice";
 import { OrderActionsPanel } from "@/components/orders/order-actions-panel";
 import { SuperAdminDeleteButton } from "@/components/super-admin/delete-button";
@@ -42,7 +44,7 @@ import { COST_SOURCE_LABELS, DEAL_REG_LABELS, needsLossApproval, unitCostOf, typ
 import { FollowUpPanel } from "@/components/collections/follow-up-panel";
 import { CustomFieldsCard } from "@/components/custom-fields/custom-fields-card";
 import { EditCustomFields } from "@/components/custom-fields/edit-custom-fields";
-import { definitionsFor, displayFields, formSetup, valuesFor } from "@/lib/custom-fields/server";
+import { brandOfRecord, definitionsFor, displayFields, formSetup, valuesFor } from "@/lib/custom-fields/server";
 import { isSealedType } from "@/lib/custom-fields/rules";
 import { OrderProgress } from "@/components/orders/order-progress";
 import { RecurringBillingCard } from "@/components/orders/recurring-billing-card";
@@ -258,10 +260,12 @@ export async function OrderDetail({
   const deliveryOnly = order.orderStatus === "FULFILLED" && (speaksForSales || canProcess) && sealedKeys.length > 0;
   const fieldsEditable = dealEditable || deliveryOnly;
   const customValues = await valuesFor("ORDER", order.id);
+  // Only the fields of its product's brand, where a field belongs to some brands (owner, 29 Nov 2026).
+  const orderBrand = (await brandOfRecord("ORDER", order.id)) ?? null;
   const sealedExcluded = deliveryOnly ? (await definitionsFor("ORDER")).filter((d) => !isSealedType(d.type)).map((d) => d.key) : [];
   const [customShown, customForm, mayReveal] = await Promise.all([
-    displayFields("ORDER", userId, customValues),
-    fieldsEditable ? formSetup("ORDER", userId, customValues, { exclude: sealedExcluded }) : null,
+    displayFields("ORDER", userId, customValues, { brandId: orderBrand }),
+    fieldsEditable ? formSetup("ORDER", userId, customValues, { exclude: sealedExcluded, brandId: orderBrand }) : null,
     can(userId, "fields.revealSecrets"),
   ]);
 
@@ -270,7 +274,7 @@ export async function OrderDetail({
   const followUps = (await isModuleEnabled("receivables")) ? await followUpPanel({ companyProductId: order.id }) : null;
 
   return (
-    <div className="@container space-y-6">
+    <div className="@container space-y-6 max-md:pb-16">
       {viaReseller && (
         <div className="rounded-md border border-info bg-info-bg px-4 py-3 text-sm text-info">
           <span className="font-medium">{slot(wording, "Reseller order.", "order", "Reseller {one:lower}.")}</span> Placed by{" "}
@@ -333,11 +337,45 @@ export async function OrderDetail({
         {(await actingAsSuperAdmin(userId)) && <SuperAdminDeleteButton kind="order" id={order.id} name={formatOrderId(order.orderSeq)} noun="order" backTo="/orders" />}
       </div>
 
+      {/*
+        On a phone, the money first (owner, 29 Nov 2026: it sat under Financials near the bottom), and the everyday actions
+        in a bar above the app's own tabs.
+      */}
+      <div className="grid grid-cols-2 gap-2 md:hidden">
+        {[
+          { label: "Order value", value: formatCurrency(String(total)) },
+          { label: "Billed", value: `${ownBilling.invoiced} of ${ownBilling.ordered}` },
+          { label: "Received", value: formatCurrency(String(paid)) },
+          { label: "Due", value: formatCurrency(String(Math.max(0, balance))), warn: balance > 0 },
+        ].map((t) => (
+          <div key={t.label} className="rounded-lg bg-surface-sunken px-3 py-2">
+            <div className="text-[11px] text-subtle">{t.label}</div>
+            <div className={`text-sm font-semibold tabular-nums ${t.warn ? "text-warning" : "text-text"}`}>{t.value}</div>
+          </div>
+        ))}
+      </div>
+      <div
+        className="fixed inset-x-0 z-30 flex items-center justify-around gap-1 border-t border-line bg-surface/95 px-2 py-1.5 backdrop-blur-md md:hidden"
+        style={{ bottom: "calc(3.5rem + env(safe-area-inset-bottom))" }}
+        role="group"
+        aria-label="Actions"
+      >
+        {showCall && <CallButton companyId={order.company.id} companyName={order.company.name} companyProductId={order.id} variant="ghost" />}
+        <a href="#invoicing" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-text hover:bg-surface-sunken">
+          <FileText className="h-4 w-4" aria-hidden="true" />
+          Invoice
+        </a>
+        <a href="#order-actions" className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-text hover:bg-surface-sunken">
+          <ListChecks className="h-4 w-4" aria-hidden="true" />
+          Actions
+        </a>
+      </div>
+
       <div className="grid grid-cols-1 gap-6 @3xl:grid-cols-3">
         {/* min-w-0 on both columns: a grid item is as wide as its widest content by default, so one
             row of buttons that can't shrink would widen the column past the page. */}
-        <div className="min-w-0 space-y-6 @3xl:col-span-2">
-          <Card>
+        <div className="flex min-w-0 flex-col gap-6 @3xl:col-span-2">
+          <Card className="max-md:order-2">
             <CardHeader className="text-sm font-medium text-text">{slot(wording, "Order details", "order", "{one} details")}</CardHeader>
             <CardContent className="grid grid-cols-1 gap-x-6 gap-y-2 @lg:grid-cols-2 text-sm">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -392,6 +430,8 @@ export async function OrderDetail({
             </CardContent>
           </Card>
 
+          {/* Where it's got to, first on a phone. */}
+          <div className="max-md:order-1">
           <OrderProgress
             orderId={order.id}
             status={order.orderStatus}
@@ -401,7 +441,9 @@ export async function OrderDetail({
             editable={stepEditable}
             history={moves.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() }))}
           />
+          </div>
 
+          <div id="invoicing" className="scroll-mt-20 max-md:order-3">
           <OrderInvoicingCard
             order={{ id: order.id, orderSeq: order.orderSeq, unit: order.item.unit ?? null }}
             billing={ownBilling}
@@ -411,7 +453,10 @@ export async function OrderDetail({
             po={order.poNumber?.trim() || null}
             siblings={poSiblings}
           />
+          </div>
 
+          {/* On a phone the rest folds behind one header, after what's needed on every visit. */}
+          <PhoneFold title="Billing plan, more details, vendor, rebates and financials" className="max-md:order-4">
           {recurring && <RecurringBillingCard view={recurring} />}
           <OrderServiceCycles orderId={order.id} companyId={order.companyId} closed={order.orderStatus === "CANCELLED" || order.orderStatus === "REJECTED"} />
 
@@ -780,10 +825,11 @@ export async function OrderDetail({
               </CardContent>
             </Card>
           )}
+          </PhoneFold>
         </div>
 
         <div className="min-w-0 space-y-6">
-          <Card>
+          <Card id="order-actions" className="scroll-mt-20">
             <CardHeader className="flex items-center justify-between text-sm font-medium text-text">
               <span>Actions</span>
               <span className="flex items-center gap-1">

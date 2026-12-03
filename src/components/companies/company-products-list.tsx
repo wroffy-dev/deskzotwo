@@ -10,7 +10,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { termsLocked, updateCompanyProductSchema, type UpdateCompanyProductInput } from "@/lib/validation/company-product";
 import { removeCompanyProduct, updateCompanyProduct } from "@/actions/company";
 import { IndianRupee, Pencil, Trash2 } from "lucide-react";
@@ -378,9 +378,9 @@ export function CompanyProductsList({
               return (
                 <tr key={p.id} className="border-b border-line last:border-0 hover:bg-surface-sunken">
                   <td className="px-3 py-2.5 font-mono text-xs">
-                    <Link href={orderPath(p.orderSeq)} className="text-muted hover:underline">
+                    <RecordLink href={orderPath(p.orderSeq)} className="text-muted hover:underline">
                       {formatOrderId(p.orderSeq)}
-                    </Link>
+                    </RecordLink>
                   </td>
                   <td className="px-3 py-2.5">
                     <Badge tone={ORDER_STATUS_TONE[p.orderStatus]}>{statusSlot(wording, p.orderStatus, p.orderStatus.replaceAll("_", " "))}</Badge>

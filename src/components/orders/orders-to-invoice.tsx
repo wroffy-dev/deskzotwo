@@ -2,7 +2,7 @@
 
 import { workspacePack } from "@/lib/country-pack";
 import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { createInvoicesForOrders, type ToInvoiceGroup } from "@/actions/order-billing";
@@ -85,9 +85,9 @@ export function OrdersToInvoice({ groups, canInvoice }: { groups: ToInvoiceGroup
                 {g.orders.map((o) => (
                   <tr key={o.id} className="border-b border-line last:border-0">
                     <td className="px-4 py-2 font-mono text-xs">
-                      <Link href={orderPath(o.orderSeq)} className="text-text hover:underline">
+                      <RecordLink href={orderPath(o.orderSeq)} className="text-text hover:underline">
                         {formatOrderId(o.orderSeq)}
-                      </Link>
+                      </RecordLink>
                     </td>
                     <td className="px-4 py-2 text-muted">{o.itemName}</td>
                     <td className="px-4 py-2">

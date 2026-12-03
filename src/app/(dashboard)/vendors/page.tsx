@@ -181,10 +181,16 @@ export default async function VendorsPage({
                 <Button size="sm" variant="secondary">Marked as customers</Button>
               </Link>
             )}
-            <Link href="/vendors/new">
+            <Link href="/vendors/new" className="max-md:hidden">
               <Button size="sm">{slot(w, "New vendor", "vendor", "New {one:lower}")}</Button>
             </Link>
           </>
+        }
+        // New beside the title on a phone (owner, 29 Nov 2026).
+        primary={
+          <Link href="/vendors/new" className="md:hidden">
+            <Button size="sm">+ New</Button>
+          </Link>
         }
       />
 

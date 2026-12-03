@@ -52,7 +52,7 @@ export function LeadScoreCard({ result, title = "Lead score" }: { result: LeadSc
           ))}
         </ul>
         <p className="text-[11px] text-subtle">
-          Out of 100: fit, intent, engagement and stage, less anything going cold. 70 and over is hot, under 40 cold.
+          Out of 100: fit, intent, engagement and stage, less anything going cold — tuned by the leads you&apos;ve won and lost. 70 and over is hot, under 40 cold.
         </p>
       </CardContent>
     </Card>

@@ -32,6 +32,7 @@ import {
 import { logFollowUp } from "@/actions/collections";
 import { setRemindersPaused } from "@/actions/payment-collection";
 import type { ActionResult } from "@/actions/company";
+import { whatsappUseSetting } from "@/lib/whatsapp-uses/server";
 
 /**
  * Arjun, the Collections teammate (owner, 19 Nov 2026 — src/lib/collections/chase-server.ts). Everything here takes what
@@ -223,12 +224,21 @@ export type ArjunToday = {
   replies: ReplyView[];
   /** May press "Draft email": Deskzo AI on, and theirs to use. */
   mayDraft: boolean;
+  /** WhatsApp chasers are switched on in Settings › WhatsApp messages (owner, 28 Nov 2026 — src/lib/whatsapp-uses). */
+  mayWhatsApp: boolean;
 };
 
 /** Arjun's part of My collections: who to chase today, drafts waiting, and replies to act on. Null for somebody who can't. */
 export async function arjunForMe(): Promise<ArjunToday | null> {
   const user = await requireModuleUser("receivables");
   if (!(await mayLogFollowUps(user.id))) return null;
-  const [list, waiting, replies, config, mayUse] = await Promise.all([chaseListFor(user.id), waitingChasesFor(user.id), repliesFor(user.id), copilotConfig(), can(user.id, "copilot.use")]);
-  return { list: list.items, considered: list.considered, waiting, replies, mayDraft: config.enabled && mayUse };
+  const [list, waiting, replies, config, mayUse, whatsapp] = await Promise.all([
+    chaseListFor(user.id),
+    waitingChasesFor(user.id),
+    repliesFor(user.id),
+    copilotConfig(),
+    can(user.id, "copilot.use"),
+    whatsappUseSetting("chase.payment").catch(() => null),
+  ]);
+  return { list: list.items, considered: list.considered, waiting, replies, mayDraft: config.enabled && mayUse, mayWhatsApp: !!whatsapp?.enabled };
 }

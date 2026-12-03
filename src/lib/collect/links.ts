@@ -1,10 +1,14 @@
 import { randomBytes } from "crypto";
-import type { PaymentGatewayProvider, PaymentLink } from "@prisma/client";
+import { Prisma, type PaymentGatewayProvider, type PaymentLink } from "@prisma/client";
 import { db } from "@/lib/db";
 import { GatewayError } from "@/lib/billing/gateway";
 import { GATEWAY_NAMES, gatewayApi, roundIn, type GatewayLink } from "@/lib/collect/gateway-api";
 import { gatewayFor, gatewayKeys } from "@/lib/collect/gateways";
 import { invoiceBalance } from "@/lib/collect/balance";
+import { chargeAfterPayment, chargeForDocument, chargesFor, chargeTotal, gatewayChargePercent, saveLinkCharge } from "@/lib/collect/charges";
+import { advanceTotal, applyProformaAdvances, proformaAdvances } from "@/lib/receivables/proforma-advance";
+import { postPaymentToLedger } from "@/lib/ledger/journal";
+import { emitPaymentReceived } from "@/lib/automate/emit-records";
 import { recordPaymentOnInvoice } from "@/lib/receivables/record";
 import { lockSettlement } from "@/lib/finance/settlement-lock";
 import { syncInvoiceStatus } from "@/lib/receivables/sync";
@@ -40,7 +44,12 @@ import { workspaceClock } from "@/lib/time/workspace";
  *     Paid, it is a payment in that currency at the day's rate, and the existing settlement posts the realised
  *     exchange difference against the invoice's own rate. A gateway that reports a different currency from the
  *     one asked is never recorded by itself: the link is held for a person (`heldReason`).
- *   · No convenience fee is added to any link, rupee or foreign: the link is for exactly the balance.
+ *   · A proforma (owner, 30 Nov 2026): a link for what is still to receive on it — its total less the advances against
+ *     it — in rupees. Paid, the money is the proforma's advance (src/lib/receivables/proforma-advance.ts), applied to
+ *     the tax invoice raised from it as any advance is.
+ *   · A gateway charge (owner, 30 Nov 2026 — src/lib/collect/charges.ts): where an admin sets one, a rupee link adds
+ *     that % of what is owed and GST on it, and the charge becomes a draft debit note once paid. With none set, and on
+ *     a link in another currency, the link is for exactly what is owed.
  */
 
 export const LINK_DAYS = 30;
@@ -49,17 +58,40 @@ const FRESH_FOR_MS = 3 * 86_400_000;
 /** How long the sweep leaves an open link before asking the gateway again. */
 const RECHECK_MS = 10 * 60_000;
 
-export type PayLink = { url: string; amount: number; currency: string; provider: PaymentGatewayProvider; expiresAt: Date | null };
+/** `charge` is the gateway charge and its GST within `amount` (src/lib/collect/charges.ts) — 0 for none. */
+export type PayLink = { url: string; amount: number; currency: string; provider: PaymentGatewayProvider; expiresAt: Date | null; charge: number };
 export type PayLinkResult = { ok: true; link: PayLink } | { ok: false; error: string };
 export type LinkOutcome = "paid" | "open" | "expired" | "cancelled" | "missing" | "error";
 
-const shape = (link: Pick<PaymentLink, "url" | "amount" | "currency" | "expiresAt">, provider: PaymentGatewayProvider): PayLink => ({
+const shape = (link: Pick<PaymentLink, "url" | "amount" | "currency" | "expiresAt">, provider: PaymentGatewayProvider, charge = 0): PayLink => ({
   url: link.url,
   amount: Number(link.amount),
   currency: link.currency,
   provider,
   expiresAt: link.expiresAt,
+  charge,
 });
+
+/** A proforma that takes an advance — as src/actions/proforma-advance.ts records one by hand. */
+const TAKES_ADVANCE = ["ISSUED", "ACCEPTED", "PARTIALLY_PAID", "PAID"];
+
+/**
+ * What a link for this document asks for, before any gateway charge: an issued invoice's (or debit note's) balance, or
+ * what is still to receive on a live proforma — its total less the advances against it (owner, 30 Nov 2026).
+ */
+export async function owedOnDocument(documentId: string): Promise<{ owed: number; currency: string; proforma: boolean } | { error: string }> {
+  const doc = await db.tradeDocument.findUnique({ where: { id: documentId }, select: { docType: true, status: true, total: true, currency: true } });
+  if (doc?.docType === "PROFORMA") {
+    if (!TAKES_ADVANCE.includes(doc.status)) return { error: doc.status === "DRAFT" ? "Issue the proforma before making a pay-now link for it." : "This proforma is no longer live, so it can't be paid online." };
+    // An advance is in rupees (src/actions/proforma-advance.ts): another currency's is recorded and applied by hand.
+    if (!isBaseCurrency(doc.currency)) return { error: `Pay-now links on a proforma are in rupees, and this one is in ${doc.currency}.` };
+    const received = advanceTotal(await proformaAdvances(documentId), doc.currency);
+    return { owed: Math.round((Number(doc.total) - received) * 100) / 100, currency: doc.currency, proforma: true };
+  }
+  const due = await invoiceBalance(documentId);
+  if (!due) return { error: "Pay-now links are for issued tax invoices and proformas." };
+  return { owed: due.balance, currency: due.currency, proforma: false };
+}
 
 async function noteGatewayError(gatewayId: string, err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
@@ -88,28 +120,32 @@ async function payer(companyId: string): Promise<{ email: string | null; phone: 
  * asked — a person, or null for a reminder or the portal.
  */
 export async function payLinkFor(invoiceId: string, by: string | null, depth = 0): Promise<PayLinkResult> {
-  const due = await invoiceBalance(invoiceId);
-  if (!due) return { ok: false, error: "Pay-now links are for issued tax invoices." };
+  const owing = await owedOnDocument(invoiceId);
+  if ("error" in owing) return { ok: false, error: owing.error };
+  const due = { balance: owing.owed, currency: owing.currency };
   // An invoice in another currency is paid in it, where the gateway takes international payments (owner, 30 Oct 2026).
   const chosen = await gatewayFor(due.currency);
   if (!chosen.ok) return { ok: false, error: chosen.error };
   const gateway = chosen.gateway;
   const balance = roundIn(due.balance, due.currency);
-  if (balance < 1) return { ok: false, error: "Nothing is left to pay on this invoice." };
+  if (balance < 1) return { ok: false, error: owing.proforma ? "The whole proforma has been received already." : "Nothing is left to pay on this invoice." };
+  // The gateway charge on top, where an admin set one (src/lib/collect/charges.ts): rupee links only.
+  const charge = await chargeForDocument(invoiceId, balance, due.currency, await gatewayChargePercent());
+  const asked = roundIn(balance + chargeTotal(charge), due.currency);
   // A payment the gateway took but we wouldn't record (another currency than asked) waits for a person: until the
   // balance moves — they record it by hand, or settle it otherwise — no new link asks the customer again.
   const held = await heldLinkFor(invoiceId);
-  if (held && Math.abs(held.amount - balance) < 0.005) return { ok: false, error: held.reason };
+  if (held && (Math.abs(held.amount - balance) < 0.005 || Math.abs(held.amount - asked) < 0.005)) return { ok: false, error: held.reason };
 
   const open = await db.paymentLink.findMany({ where: { documentId: invoiceId, status: "ACTIVE" }, orderBy: { createdAt: "desc" } });
   const right = open.find(
     (l) =>
       l.gatewayId === gateway.id &&
       l.currency === due.currency &&
-      Math.abs(Number(l.amount) - balance) < 0.005 &&
+      Math.abs(Number(l.amount) - asked) < 0.005 &&
       (!l.expiresAt || l.expiresAt.getTime() - Date.now() > FRESH_FOR_MS),
   );
-  if (right) return { ok: true, link: shape(right, gateway.provider) };
+  if (right) return { ok: true, link: shape(right, gateway.provider, chargeTotal((await chargesFor([right.id])).get(right.id) ?? null)) };
   // Any other open link is retired first. One paid in between is recorded instead, and the balance read again.
   for (const link of open) {
     const outcome = await retireLink(link.id);
@@ -129,9 +165,9 @@ export async function payLinkFor(invoiceId: string, by: string | null, depth = 0
   try {
     made = await gatewayApi(keys.provider).create(keys, {
       reference,
-      amount: balance,
+      amount: asked,
       currency: due.currency,
-      purpose: `${tradeDocumentLabels[doc.docType]} ${number} from ${org.tradeName || org.legalName || "us"}`,
+      purpose: `${tradeDocumentLabels[doc.docType]} ${number} from ${org.tradeName || org.legalName || "us"}${charge ? `, with ${charge.percent}% gateway charges and GST` : ""}`,
       customer: { name: doc.company.name, email: contact.email, phone: contact.phone },
       expiresAt,
       // Cashfree is told where to say it was paid; it takes only https. Razorpay's is set on its dashboard.
@@ -149,20 +185,21 @@ export async function payLinkFor(invoiceId: string, by: string | null, depth = 0
       companyId: doc.companyId,
       providerLinkId: made.providerLinkId,
       url: made.url,
-      amount: balance,
+      amount: asked,
       currency: due.currency,
       expiresAt,
       createdByUserId: by,
     },
   });
+  if (charge) await saveLinkCharge(row.id, charge);
   await recordAudit({
     userId: by ?? (await automationUserId()),
     action: "CREATE",
     entityType: "TradeDocument",
     entityId: invoiceId,
-    entityLabel: `Pay-now link for ${formatMoney(balance, due.currency)} on ${number}, through ${GATEWAY_NAMES[keys.provider]}`,
+    entityLabel: `Pay-now link for ${formatMoney(asked, due.currency)} on ${number}${charge ? ` (${formatMoney(chargeTotal(charge), due.currency)} of it gateway charges and GST)` : ""}, through ${GATEWAY_NAMES[keys.provider]}`,
   });
-  return { ok: true, link: shape(row, gateway.provider) };
+  return { ok: true, link: shape(row, gateway.provider, chargeTotal(charge)) };
 }
 
 /** Records a paid link's payment, once: the claim and the payment are one transaction. Null when another run got there first. */
@@ -174,6 +211,7 @@ async function recordLinkPayment(
     where: { id: link.documentId },
     select: {
       id: true,
+      docType: true,
       docNumber: true,
       companyId: true,
       branchId: true,
@@ -183,6 +221,7 @@ async function recordLinkPayment(
     },
   });
   if (!doc) return null;
+  const proforma = doc.docType === "PROFORMA";
   const [branchId, userId] = await Promise.all([doc.branchId ? Promise.resolve(doc.branchId) : ensureHeadOffice().then((b) => b.id), automationUserId()]);
   const first = remote.payments[0];
   const paidAt = first?.at ?? new Date();
@@ -214,6 +253,29 @@ async function recordLinkPayment(
     if (claimed.count !== 1) return null;
     // Settled up to what's left now; more than that stays on account. Read under the invoice's settlement lock
     // (security audit, 11 Nov 2026, SEC-12), so a payment recorded by hand at the same moment isn't counted twice.
+    // A proforma's link: all of it the proforma's advance, on account until its tax invoice takes it — as an advance
+    // recorded by hand is (src/actions/proforma-advance.ts).
+    if (proforma) {
+      const made = await tx.payment.create({
+        data: {
+          companyId: doc.companyId,
+          branchId,
+          amount: new Prisma.Decimal(amount),
+          paidOn: paidAt,
+          method: first?.method ?? "OTHER",
+          reference: first?.id ?? link.providerLinkId,
+          notes: `Advance against proforma ${doc.docNumber ?? ""}, paid online through ${name} by its pay-now link.`,
+          bankAccountId,
+          recordedByUserId: userId,
+        },
+        select: { id: true },
+      });
+      await tx.proformaAdvance.create({ data: { paymentId: made.id, proformaId: doc.id } });
+      await postPaymentToLedger(tx, made.id, userId);
+      await emitPaymentReceived(tx, made.id, userId);
+      await tx.paymentLink.update({ where: { id: link.id }, data: { paymentId: made.id } });
+      return { id: made.id, applied: 0 };
+    }
     await lockSettlement(tx, { documents: [doc.id] });
     const due = await invoiceBalance(doc.id, tx);
     const applied = roundIn(Math.max(0, Math.min(amount, due?.balance ?? 0)), currency);
@@ -237,15 +299,30 @@ async function recordLinkPayment(
   });
   if (!payment) return null;
 
-  await syncInvoiceStatus(doc.id);
-  await settlePromisesFor({ documentIds: [doc.id] }).catch(() => undefined);
+  if (proforma) {
+    // An invoice raised from the proforma and issued already takes it now, as one recorded by hand does; then its charge.
+    const issued = await db.tradeDocument.findMany({
+      where: { sourceDocumentId: doc.id, docType: "INVOICE", status: { in: ["ISSUED", "PARTIALLY_PAID"] } },
+      orderBy: { issueDate: "asc" },
+      select: { id: true },
+    });
+    for (const invoice of issued) await applyProformaAdvances(invoice.id, userId).catch(() => undefined);
+    if (issued[0]) await chargeAfterPayment(link.id, issued[0].id);
+  } else {
+    await syncInvoiceStatus(doc.id);
+    await settlePromisesFor({ documentIds: [doc.id] }).catch(() => undefined);
+    // The gateway charge paid with it: on account now, a draft debit note for someone to issue.
+    if (doc.docType === "INVOICE") await chargeAfterPayment(link.id, doc.id);
+  }
   const extra = roundIn(amount - payment.applied, currency);
   await recordAudit({
     userId,
     action: "CREATE",
     entityType: "Payment",
     entityId: payment.id,
-    entityLabel: `${formatMoney(amount, currency)} paid online through ${name} against ${doc.docNumber ?? "an invoice"}${extra > 0 ? ` — ${formatMoney(extra, currency)} more than was left, kept on account` : ""}`,
+    entityLabel: proforma
+      ? `${formatMoney(amount, currency)} paid online through ${name} as an advance against proforma ${doc.docNumber ?? ""}`
+      : `${formatMoney(amount, currency)} paid online through ${name} against ${doc.docNumber ?? "an invoice"}${extra > 0 ? ` — ${formatMoney(extra, currency)} more than was left, kept on account` : ""}`,
     subject: { companyId: doc.companyId },
   });
   // The salesperson and whoever looks after the account are told, once each.
@@ -406,8 +483,10 @@ export async function sweepPayLinks(now: Date = new Date(), limit = 40): Promise
       continue;
     }
     if (outcome !== "open") continue;
-    const due = await invoiceBalance(row.documentId);
-    if (!due || due.balance < Number(row.amount) - 0.005) {
+    // Against what the link asked before its gateway charge (src/lib/collect/charges.ts).
+    const owing = await owedOnDocument(row.documentId);
+    const asked = Number(row.amount) - chargeTotal((await chargesFor([row.id])).get(row.id) ?? null);
+    if ("error" in owing || owing.owed < asked - 0.005) {
       if ((await retireLink(row.id)) === "cancelled") report.retired += 1;
     }
   }
@@ -420,9 +499,11 @@ export async function openLinkFor(invoiceId: string): Promise<(PayLink & { creat
     const link = await db.paymentLink.findFirst({
       where: { documentId: invoiceId, status: "ACTIVE" },
       orderBy: { createdAt: "desc" },
-      select: { url: true, amount: true, currency: true, expiresAt: true, createdAt: true, gateway: { select: { provider: true } } },
+      select: { id: true, url: true, amount: true, currency: true, expiresAt: true, createdAt: true, gateway: { select: { provider: true } } },
     });
-    return link ? { ...shape(link, link.gateway.provider), createdAt: link.createdAt } : null;
+    if (!link) return null;
+    const charge = chargeTotal((await chargesFor([link.id])).get(link.id) ?? null);
+    return { ...shape(link, link.gateway.provider, charge), createdAt: link.createdAt };
   } catch (err) {
     if (notMigratedYet(err)) return null;
     throw err;

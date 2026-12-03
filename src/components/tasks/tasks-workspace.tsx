@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpDown, CalendarDays, CheckSquare, LayoutGrid, List, Lock, MessageSquare, Paperclip, Pencil, Plus, Star, Trash2, Trophy } from "lucide-react";
@@ -57,6 +57,18 @@ const BOARD: { status: TaskStatusKey; label: string; panel: string; title: strin
   { status: "CANCELLED", label: "Cancelled", panel: "bg-danger-bg", title: "text-danger" },
 ];
 
+const NEW_TASK_EVENT = "deskzo:new-task";
+
+/** The phone's status chips — the Status filter's own values; "" is All. */
+const PHONE_STATUSES = [
+  { value: "", label: "All" },
+  { value: "open", label: "Open" },
+  { value: "todo", label: "To do" },
+  { value: "in_progress", label: "In progress" },
+  { value: "need_help", label: "Need help" },
+  { value: "done", label: "Complete" },
+];
+
 /**
  * The Tasks page's body (owner, 16 Oct 2026): a table with sortable columns, or a board by status to
  * drag across; a star on what matters to you; a click opens the task in full. New tasks and challenges
@@ -110,9 +122,44 @@ export function TasksWorkspace({
   // Dragged to Need help or Cancelled, a task asks for its note first (src/components/tasks/status-note.tsx).
   const { move, dialog: noteDialog } = useStatusMove((id, status, note) => run(() => setTaskStatus(id, status, note)));
 
+  // New task from the page header on a phone (NewTaskButton, below).
+  useEffect(() => {
+    const open = () => setEditing("new");
+    window.addEventListener(NEW_TASK_EVENT, open);
+    return () => window.removeEventListener(NEW_TASK_EVENT, open);
+  }, []);
+  const statusNow = params.get("status") ?? "";
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/*
+        On a phone (owner, 29 Nov 2026), one row that slides: the statuses as chips, then the board switch and Challenges —
+        New task sits beside the page title. Wider, the toolbar below, as before.
+      */}
+      <div className="-mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0 md:hidden">
+        {PHONE_STATUSES.map((s) => (
+          <Link
+            key={s.value}
+            href={href({ status: s.value || null })}
+            aria-current={statusNow === s.value ? "page" : undefined}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${statusNow === s.value ? "border-brand bg-brand-subtle text-brand" : "border-line bg-surface text-muted"}`}
+          >
+            {s.label}
+          </Link>
+        ))}
+        <Link
+          href={href({ view: view === "board" ? null : "board" })}
+          className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-muted"
+        >
+          {view === "board" ? <List className="h-3.5 w-3.5" aria-hidden /> : <LayoutGrid className="h-3.5 w-3.5" aria-hidden />}
+          {view === "board" ? "List" : "Board"}
+        </Link>
+        <button type="button" onClick={() => setShowChallenges(true)} className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-muted">
+          <Trophy className="h-3.5 w-3.5" aria-hidden />
+          Challenges
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 max-md:hidden">
         <div className="flex overflow-hidden rounded-base border border-line">
           <Link
             href={href({ view: null })}
@@ -148,7 +195,52 @@ export function TasksWorkspace({
       {view === "board" ? (
         <TaskBoard tasks={tasks} today={today} onOpen={setOpenId} onMove={(id, status) => move(id, status, tasks.find((t) => t.id === id)?.title ?? "")} />
       ) : (
-        <Card className="overflow-x-auto p-0">
+        <>
+        {/* Below xl, a card a task (owner, 29 Nov 2026: the table's twelve columns slid off a phone); a tap opens it. */}
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+          {tasks.map((t) => {
+            const shown = shownStatus(t, today);
+            const due = t.dueDate ? taskDue(t.dueDate, clock) : null;
+            const overdue = !!due && !t.done && due.key < today;
+            const about = t.company?.name ?? t.lead?.title ?? (t.ticket ? `Ticket ${t.ticket.ticketSeq}` : null);
+            return (
+              <li key={t.id} className="flex items-start gap-3 px-4 py-3">
+                <button type="button" aria-label={t.starred ? "Unstar" : "Star"} onClick={() => run(() => toggleTaskStar(t.id))} className="mt-0.5 shrink-0">
+                  <Star className={`h-4 w-4 ${t.starred ? "fill-warning text-warning" : "text-subtle"}`} />
+                </button>
+                <div className="min-w-0 flex-1">
+                  <button type="button" onClick={() => setOpenId(t.id)} className={`block w-full text-left text-sm font-medium ${t.done ? "text-muted line-through" : "text-text"}`}>
+                    {t.title}
+                  </button>
+                  {(about || t.department || t.challenge) && (
+                    <div className="mt-0.5 truncate text-xs text-muted">{[about, t.department?.name, t.challenge?.name].filter(Boolean).join(" · ")}</div>
+                  )}
+                  <TaskCounts task={t} />
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                    <Badge tone={STATUS_TONES[shown]}>{STATUS_LABELS[shown]}</Badge>
+                    <Badge tone={PRIORITY_TONES[t.priority]}>{PRIORITY_LABELS[t.priority]}</Badge>
+                    {due && (
+                      <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 ${overdue ? "bg-danger-bg text-danger" : "bg-surface-sunken text-muted"}`}>
+                        <CalendarDays className="h-3 w-3" aria-hidden />
+                        {due.label}
+                      </span>
+                    )}
+                    {t.assignedTo ? (
+                      <span className="inline-flex min-w-0 items-center gap-1 text-muted">
+                        <Avatar user={t.assignedTo} size="xs" />
+                        <span className="truncate">{t.assignedTo.name}</span>
+                      </span>
+                    ) : (
+                      <span className="text-subtle">Unassigned</span>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+          {tasks.length === 0 && <li className="px-4 py-10 text-center text-sm text-subtle">No tasks match these filters.</li>}
+        </ul>
+        <Card className="hidden overflow-x-auto p-0 xl:block">
           <table className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs font-medium text-muted">
               <tr>
@@ -247,6 +339,7 @@ export function TasksWorkspace({
             </tbody>
           </table>
         </Card>
+        </>
       )}
 
       {openId && <TaskPanel taskId={openId} onClose={() => setOpenId(null)} options={options} />}
@@ -325,15 +418,51 @@ function TaskBoard({
   const clock = useClock();
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<TaskStatusKey | null>(null);
+  const [shownCol, setShownCol] = useState<TaskStatusKey>("TODO");
+  const scroller = useRef<HTMLDivElement>(null);
+  const jump = (status: TaskStatusKey) => {
+    setShownCol(status);
+    const box = scroller.current;
+    const col = box?.querySelector<HTMLElement>(`[data-col="${status}"]`);
+    // Sideways only: the page itself stays where it is.
+    if (box && col) box.scrollTo({ left: col.offsetLeft - box.offsetLeft - 16, behavior: "smooth" });
+  };
   return (
-    <div className="flex gap-4 overflow-x-auto pb-4">
+    <>
+    {/* On a phone (owner, 29 Nov 2026), the columns by name, a tap to each — one column fills the screen and snaps into place. */}
+    <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [&>*]:shrink-0 md:hidden">
+      {BOARD.map((col) => (
+        <button
+          key={col.status}
+          type="button"
+          onClick={() => jump(col.status)}
+          className={`rounded-full border px-3 py-1 text-xs font-medium ${shownCol === col.status ? "border-brand bg-brand-subtle text-brand" : "border-line bg-surface text-muted"}`}
+        >
+          {col.label} <span className="tabular-nums">{tasks.filter((t) => effectiveStatus(t) === col.status).length}</span>
+        </button>
+      ))}
+    </div>
+    <div
+      ref={scroller}
+      onScroll={(e) => {
+        // The chip follows the column a swipe lands on.
+        const el = e.currentTarget;
+        const first = el.firstElementChild as HTMLElement | null;
+        if (!first) return;
+        const i = Math.round(el.scrollLeft / (first.offsetWidth + 16));
+        const col = BOARD[Math.min(BOARD.length - 1, Math.max(0, i))]!.status;
+        if (col !== shownCol) setShownCol(col);
+      }}
+      className="flex gap-4 overflow-x-auto pb-4 max-md:-mx-4 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-4 max-md:px-4"
+    >
       {BOARD.map((col) => {
         const items = tasks.filter((t) => effectiveStatus(t) === col.status);
         return (
           <section
             key={col.status}
+            data-col={col.status}
             aria-label={col.label}
-            className={`flex min-h-[55vh] w-72 flex-shrink-0 flex-col rounded-xl ${col.panel} ${over === col.status ? "ring-2 ring-brand" : ""}`}
+            className={`flex min-h-[55vh] w-72 flex-shrink-0 snap-start flex-col rounded-xl max-md:w-[86vw] ${col.panel} ${over === col.status ? "ring-2 ring-brand" : ""}`}
             onDragOver={(e) => {
               e.preventDefault();
               if (over !== col.status) setOver(col.status);
@@ -405,5 +534,19 @@ function TaskBoard({
         );
       })}
     </div>
+    </>
+  );
+}
+
+/**
+ * New task beside the page title on a phone (owner, 29 Nov 2026): it asks the workspace below to open its form, as
+ * the toolbar's own New task does wider.
+ */
+export function NewTaskButton({ className }: { className?: string }) {
+  return (
+    <Button type="button" size="sm" className={className} onClick={() => window.dispatchEvent(new Event(NEW_TASK_EVENT))}>
+      <Plus className="mr-1 h-4 w-4" aria-hidden />
+      New task
+    </Button>
   );
 }

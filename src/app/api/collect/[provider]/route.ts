@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { confirmLink } from "@/lib/collect/links";
 import { readTextWithin } from "@/lib/http/body";
 import { notMigratedYet } from "@/lib/not-migrated";
+import { refundNoticed } from "@/lib/receivables/refunds";
 
 /**
  * A gateway saying one of this workspace's pay-now links changed (owner, 23 Oct 2026 — src/lib/collect).
@@ -14,6 +15,8 @@ import { notMigratedYet } from "@/lib/not-migrated";
  *
  *   · Razorpay: set on the business's Razorpay dashboard, events payment_link.* — the link is
  *     payload.payment_link.entity.id.
+ *     And refund.* (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts): the refund is payload.refund.entity.id, asked
+ *     about again with the business's keys in the same way.
  *   · Cashfree: given with each link (link_meta.notify_url) — the link is data.link_id, as JSON or form data.
  */
 
@@ -40,6 +43,18 @@ function linkIdFrom(provider: "RAZORPAY" | "CASHFREE", raw: string, contentType:
   }
 }
 
+/** A Razorpay refund notice's refund (refund.processed, refund.failed…), or null for any other notice. */
+function refundIdFrom(raw: string): string | null {
+  try {
+    const body = JSON.parse(raw) as { event?: unknown; payload?: { refund?: { entity?: { id?: unknown } } } };
+    if (typeof body.event !== "string" || !body.event.startsWith("refund.")) return null;
+    const id = body.payload?.refund?.entity?.id;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider: segment } = await params;
   const provider = segment === "razorpay" ? "RAZORPAY" : segment === "cashfree" ? "CASHFREE" : null;
@@ -48,6 +63,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
   // Security audit, 11 Nov 2026 (SEC-27): read streamed and stopped at 200 KB; a larger notice names no link.
   const raw = await readTextWithin(request, 200_000);
   if (raw === null) return NextResponse.json({ ok: true, ignored: "too large" });
+  if (provider === "RAZORPAY") {
+    const refundId = refundIdFrom(raw);
+    if (refundId) {
+      try {
+        return NextResponse.json({ ok: true, refund: await refundNoticed(refundId) });
+      } catch (err) {
+        console.error("refund notice failed", err);
+        return NextResponse.json({ ok: false }, { status: 500 });
+      }
+    }
+  }
   const providerLinkId = linkIdFrom(provider, raw, request.headers.get("content-type") ?? "");
   if (!providerLinkId) return NextResponse.json({ ok: true, ignored: "no link named" });
 

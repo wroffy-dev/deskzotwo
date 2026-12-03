@@ -28,6 +28,12 @@ export function categoryLabel(key: string | null | undefined, options: readonly 
   return options.find((o) => o.key === key)?.name ?? key.replaceAll("_", " ").toLowerCase().replace(/^./, (ch) => ch.toUpperCase());
 }
 
+/** "Adobe Photoshop": the brand before the product, unless the product's name already starts with it ("Adobe Acrobat"). */
+export function productWithBrand(brand: string | null | undefined, productName: string): string {
+  const b = (brand ?? "").trim();
+  return b && !productName.trim().toLowerCase().startsWith(b.toLowerCase()) ? `${b} ${productName}` : productName;
+}
+
 export const ELSEWHERE_SOURCES = [
   { key: "CUSTOMER_SAID", label: "The customer told us" },
   { key: "SAW_INVOICE", label: "We saw their invoice or licence" },

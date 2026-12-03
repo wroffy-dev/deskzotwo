@@ -77,6 +77,9 @@ const nextConfig: NextConfig = {
       // A terminal's own secret address (security audit SEC-06 — src/lib/hr/device-key.ts): the key sits before the
       // firmware's fixed /iclock/. It starts with "iclock" so the proxy leaves it alone, as it does the plain one.
       { source: "/iclock-k/:key/iclock/:path*", destination: "/api/biometric/key/:key/iclock/:path*" },
+      // The same without the hyphen (owner, 30 Nov 2026: "my machines doesn't have option for symbols like -"): a keypad
+      // that types letters, digits, "." and "/" still reaches it. Also starts with "iclock", so the proxy leaves it alone.
+      { source: "/iclockk/:key/iclock/:path*", destination: "/api/biometric/key/:key/iclock/:path*" },
       // Android's App Link check (security audit round two, R2-12 — src/lib/app/asset-links.ts): read with no session on
       // any host; the proxy's matcher leaves this exact path alone, and the answer is the /api route's.
       { source: "/.well-known/assetlinks.json", destination: "/api/app/asset-links" },

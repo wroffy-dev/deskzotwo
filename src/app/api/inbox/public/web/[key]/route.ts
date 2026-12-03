@@ -14,6 +14,8 @@ import { checkPrechat } from "@/lib/inbox/team-rules";
 import { workspaceClock } from "@/lib/time/workspace";
 import { TenantHostMismatch, TenantNotFound, TenantNotResolved, currentTenant } from "@/lib/tenancy/resolve";
 import { teammate } from "@/lib/ai/teammates-server";
+import { db } from "@/lib/db";
+import { publicWhatsAppButton } from "@/lib/inbox/whatsapp-button";
 
 /**
  * A website's chat bubble talking to the Customer inbox (src/lib/inbox/widget-script.ts): POST, from any
@@ -129,6 +131,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ key
     if (!siteAllowance([{ key: k(`config:${ip}`), max: 120 }], TEN_MINUTES)) return answer({ ok: false }, 429, origin);
     // Outside the channel's office hours the bubble says so up front, as the conversation will.
     const away = settings.hours.on && !withinHours(settings.hours, (await workspaceClock()).parts(new Date())) ? settings.hours.away : null;
+    // "Chat on WhatsApp": the number's digits and the message, nothing else of the channel.
+    const button = settings.whatsappButton;
+    const number =
+      button.on && button.channelId
+        ? await db.inboxChannel.findFirst({ where: { id: button.channelId, kind: "WHATSAPP", active: true, ownerUserId: null }, select: { id: true, kind: true, active: true, ownerUserId: true, displayPhone: true } })
+        : null;
     return answer(
       {
         ok: true,
@@ -151,6 +159,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ key
         files: settings.files.customers,
         // Website activity: on, and how the visitor agrees to it. Nothing is reported without that.
         activity: settings.activity.on ? { consent: settings.activity.consent, notice: settings.activity.notice } : null,
+        // { digits, text } while the bubble offers WhatsApp, else null (src/lib/inbox/whatsapp-button.ts).
+        whatsapp: publicWhatsAppButton(settings, number),
       },
       200,
       origin,

@@ -38,6 +38,7 @@ type Field = {
   restricted: boolean;
   showInList: boolean;
   showInPortal: boolean;
+  brandIds: string[];
   archived: boolean;
   inUse: number;
 };
@@ -54,6 +55,7 @@ type Draft = {
   restricted: boolean;
   showInList: boolean;
   showInPortal: boolean;
+  brandIds: string[];
 };
 
 /** One line on what a field is, under its name. */
@@ -71,7 +73,7 @@ function summary(f: Field) {
  * The custom fields settings screen (src/actions/custom-fields.ts): a tab for each kind of record,
  * its fields in the order forms show them, and a dialog to add or change one.
  */
-export function CustomFieldsManager({ entities }: { entities: { entity: CustomFieldEntityKey; label: string; fields: Field[] }[] }) {
+export function CustomFieldsManager({ entities, brands = [] }: { entities: { entity: CustomFieldEntityKey; label: string; fields: Field[] }[]; brands?: { id: string; name: string }[] }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [tab, setTab] = useState<CustomFieldEntityKey>(entities[0]?.entity ?? "COMPANY");
@@ -100,7 +102,7 @@ export function CustomFieldsManager({ entities }: { entities: { entity: CustomFi
 
   function add() {
     setError(null);
-    setDraft({ id: "", entity: tab, label: "", type: "TEXT", options: [], required: false, helpText: "", group: "", restricted: false, showInList: false, showInPortal: false });
+    setDraft({ id: "", entity: tab, label: "", type: "TEXT", options: [], required: false, helpText: "", group: "", restricted: false, showInList: false, showInPortal: false, brandIds: [] });
   }
 
   function edit(f: Field) {
@@ -117,6 +119,7 @@ export function CustomFieldsManager({ entities }: { entities: { entity: CustomFi
       restricted: f.restricted,
       showInList: f.showInList,
       showInPortal: f.showInPortal,
+      brandIds: f.brandIds,
     });
   }
 
@@ -205,6 +208,11 @@ export function CustomFieldsManager({ entities }: { entities: { entity: CustomFi
                     {f.restricted && <Badge tone="amber">Restricted</Badge>}
                     {f.showInList && <Badge tone="default">In the list</Badge>}
                     {f.showInPortal && <Badge tone="green">{f.entity === "VERIFIABLE" ? "On the public page" : "In the portal"}</Badge>}
+                    {f.brandIds.length > 0 && (
+                      <Badge tone="default">
+                        Only {f.brandIds.map((id) => brands.find((b) => b.id === id)?.name ?? "a removed brand").join(", ")}
+                      </Badge>
+                    )}
                   </p>
                   <p className="text-muted">{summary(f)}</p>
                   {f.helpText && <p className="text-xs text-subtle">{f.helpText}</p>}
@@ -435,6 +443,33 @@ export function CustomFieldsManager({ entities }: { entities: { entity: CustomFi
                     </span>
                   </span>
                 </label>
+              )}
+              {/* Only for some brands (owner, 29 Nov 2026): "Tenant ID" on Microsoft orders, "Contract number" on Autodesk's. */}
+              {(draft.entity === "ORDER" || draft.entity === "ITEM") && (
+                <fieldset className="space-y-1.5 text-sm text-text">
+                  <legend>Only for these brands</legend>
+                  <span className="block text-xs text-subtle">
+                    {draft.entity === "ORDER"
+                      ? "Shown, asked for and required only on orders whose product is of a brand ticked here. None ticked: every order."
+                      : "Shown, asked for and required only on products of a brand ticked here. None ticked: every product."}
+                  </span>
+                  {brands.length === 0 ? (
+                    <span className="block text-xs text-subtle">No brands yet — add them on your products first.</span>
+                  ) : (
+                    <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-line p-2">
+                      {brands.map((b) => (
+                        <label key={b.id} className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={draft.brandIds.includes(b.id)}
+                            onChange={(e) => set("brandIds", e.target.checked ? [...draft.brandIds, b.id] : draft.brandIds.filter((x) => x !== b.id))}
+                          />
+                          {b.name}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </fieldset>
               )}
             </div>
           </div>

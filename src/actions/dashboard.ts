@@ -6,6 +6,8 @@ import { db, getTenantDb } from "@/lib/db";
 import { boughtFromUsWhere } from "@/lib/customers/bought";
 import { requireUser } from "@/lib/session";
 import { isModuleEnabled } from "@/actions/module";
+import { hasEffectivePermission } from "@/actions/permission";
+import { getDownlineUserIds } from "@/lib/org-chart";
 import { paymentsSnapshot } from "@/actions/payment";
 import { addDays } from "@/lib/date-range-presets";
 import { SLA_HOURS } from "@/lib/tickets";
@@ -39,6 +41,7 @@ import { listLeadMasker, maskLeads } from "@/lib/leads/masking";
 import {
   DEFAULT_CHARTS,
   DEFAULT_RANGE,
+  PEOPLE_CHARTS,
   LAYOUT_MARKER,
   asWidgets,
   decodeChart,
@@ -711,11 +714,21 @@ export async function resetDashboardPreferences(): Promise<ActionResult<null>> {
  */
 export async function getDashboardLayout(): Promise<{ entries: string[]; customized: boolean; defaults: string[] }> {
   const prefs = await getDashboardPreferences();
+  // HR, and anybody with people under them, open with who's in today and the leave waiting for them (owner, 29 Nov 2026).
+  const people = (await peopleCharts()) ? PEOPLE_CHARTS.map(encodeChart) : [];
   const charts = DEFAULT_CHARTS.map(encodeChart);
-  const defaults = asWidgets([LAYOUT_MARKER, ...charts, ...prefs.defaults]);
+  const defaults = asWidgets([LAYOUT_MARKER, ...people, ...charts, ...prefs.defaults]);
   if (!prefs.customized) return { entries: defaults, customized: false, defaults };
   if (prefs.widgets.includes(LAYOUT_MARKER)) return { entries: asWidgets(prefs.widgets), customized: true, defaults };
   return { entries: asWidgets([LAYOUT_MARKER, ...charts, ...prefs.widgets]), customized: true, defaults };
+}
+
+/** Whether the People charts belong on this person's dashboard: People (HR) on, and HR or somebody with people under them. */
+async function peopleCharts(): Promise<boolean> {
+  const user = await requireUser();
+  if (!(await isModuleEnabled("hr"))) return false;
+  if ((await hasEffectivePermission(user.id, "hr.viewAll")) || (await hasEffectivePermission(user.id, "hr.manage"))) return true;
+  return (await getDownlineUserIds(user.id)).length > 0;
 }
 
 /**

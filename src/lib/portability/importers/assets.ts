@@ -67,6 +67,34 @@ const COLUMNS = [
   "Notes",
 ];
 
+/**
+ * The template's example row (owner, 30 Nov 2026: "include one test record in import template of it asset"): an
+ * asset of ours, so it needs no company or person this workspace may not have. Its tag says what it is, and `resolve`
+ * refuses it — a template sent back unedited must not put a made-up laptop on the register.
+ */
+const EXAMPLE_TAG = "EXAMPLE-0001";
+const EXAMPLE: Record<string, string> = {
+  "Asset tag": EXAMPLE_TAG,
+  "Serial number": "EXAMPLE-SN-5CG1234XYZ",
+  Name: "Example laptop — replace or delete this row",
+  Kind: "Laptop",
+  Status: "IN_STOCK",
+  Ownership: "INTERNAL",
+  "Owner company": "",
+  "Site company": "",
+  Custodian: "",
+  Make: "HP",
+  Model: "EliteBook 840 G9",
+  Specification: "Core i5, 16 GB RAM, 512 GB SSD",
+  Vendor: "",
+  "Purchased on": "15/04/2026",
+  "Purchase cost": "72500",
+  "Warranty ends": "14/04/2029",
+  "AMC ends": "",
+  Seats: "",
+  Notes: "Owner company, Site company, Custodian and Vendor must already be in Deskzo",
+};
+
 /** The shared lookups have the required company and the optional person, but not this one. */
 async function optionalCompanyRef(column: string, value: string): Promise<Resolved<CompanyRef | null>> {
   if (!value.trim()) return { value: null };
@@ -228,6 +256,9 @@ async function resolve(row: Record<string, string>): Promise<Resolved<ResolvedAs
   const seats = r.number("Seats");
   if (r.error) return { error: r.error };
 
+  if (assetTag === EXAMPLE_TAG) {
+    return { error: "This is the template's example row. Put your own asset over it, or delete the row." };
+  }
   if (!assetTag && !serialNumber) {
     return { error: "Give the row an Asset tag or a Serial number — with neither there is nothing to match it on." };
   }
@@ -308,6 +339,7 @@ async function resolve(row: Record<string, string>): Promise<Resolved<ResolvedAs
 
 export const assetsImporter: Importer = {
   templateColumns: COLUMNS,
+  templateExample: EXAMPLE,
 
   async plan(row, line) {
     const resolved = await resolve(row);

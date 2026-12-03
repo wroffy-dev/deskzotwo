@@ -98,7 +98,8 @@ export function comparisonRows(product: Product, country: string) {
     const rows = group(other.modules);
     if (rows.length) groups.push({ title: productSoldIn(other, country) ? other.name : `${other.name}: in ${suiteName} here`, rows });
   }
-  const included = ADD_ONS.filter((a) => a.includedIn.includes("one") && a.modules.length && a.modules.every(sold)).map((a) => ({
+  // An add-on that is also sold as a product (the Customer inbox, as Deskzo Inbox) is listed with that product, not again here.
+  const included = ADD_ONS.filter((a) => a.includedIn.includes("one") && a.modules.length && a.modules.every(sold) && !a.modules.every((m) => seen.has(m))).map((a) => ({
     key: a.key,
     label: a.modules.length === 1 && label(a.modules[0]!) === a.name ? a.name : `${a.name}: ${a.modules.map(label).join(", ")}`,
     inProduct: a.onProduct === product.key ? ("addon" as const) : false,

@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { CompanyLink } from "@/components/companies/company-link";
+import { CompanyLink, RecordLink } from "@/components/companies/company-link";
 import { listCompanyCommissions, listCompanyCommissionParties } from "@/actions/commission-party";
 import { LinkedCompaniesManager } from "@/components/companies/linked-companies-manager";
 import { Card, CardContent, CardHeader, Badge } from "@/components/ui/card";
@@ -98,9 +97,9 @@ export async function CompanyCommission({
                   {commissions.map((commission) => (
                     <tr key={commission.id} className="border-b border-line last:border-0">
                       <td className="px-5 py-2">
-                        <Link href={orderPath(commission.order.orderSeq)} className="font-mono text-xs text-text hover:underline">
+                        <RecordLink href={orderPath(commission.order.orderSeq)} className="font-mono text-xs text-text hover:underline">
                           {formatOrderId(commission.order.orderSeq)}
-                        </Link>
+                        </RecordLink>
                         <div className="text-xs text-subtle">{commission.order.itemName}</div>
                       </td>
                       <td className="px-3 py-2">

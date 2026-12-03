@@ -7,7 +7,8 @@ import { updateTicketPriority } from "@/actions/ticket";
 import { ticketPriorityValues } from "@/lib/validation/ticket";
 import { Select } from "@/components/ui/input";
 
-export function TicketPriorityControl({ ticketId, priority }: { ticketId: string; priority: TicketPriority }) {
+/** `locked`: why this person may not change it (src/lib/tickets/who-updates.ts) — shown, not changeable. */
+export function TicketPriorityControl({ ticketId, priority, locked = null }: { ticketId: string; priority: TicketPriority; locked?: string | null }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,8 @@ export function TicketPriorityControl({ ticketId, priority }: { ticketId: string
       <Select
         aria-label="Priority"
         value={priority}
-        disabled={isPending}
+        disabled={isPending || !!locked}
+        title={locked ?? undefined}
         onChange={(e) => handleChange(e.target.value as TicketPriority)}
         className="w-32"
       >

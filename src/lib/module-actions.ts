@@ -135,6 +135,10 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "nurture.ts": "core",
   "reengage.ts": "core",
   "mail-reading.ts": "core",
+  // Contacts › Suggested from email (src/lib/email-contacts): the companies and contacts it makes are core.
+  "email-contacts.ts": "core",
+  // Settings › Privacy and a contact's consents (src/lib/privacy): every workspace's, whatever its plan.
+  "privacy.ts": "core",
   "company.ts": "core",
   // "Show" on a masked company's page, against the daily limit (owner, 5 Nov 2026 — Phase 3 masking fixes, wave B;
   // src/lib/authz/unmask.ts): companies are core, as the company page is.
@@ -219,6 +223,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "lead-assignment.ts": ["leads"],
   "lead-capture.ts": ["leads"],
   "lead.ts": ["leads"],
+  // The Leads list's side preview: notes with @mentions, reactions (owner, 29 Nov 2026).
+  "lead-preview.ts": ["leads"],
   "prospects.ts": ["leads"],
   // Unmasking a lead's fields on its page, against the daily limit (src/lib/authz/unmask.ts).
   "lead-unmask.ts": ["leads"],
@@ -262,6 +268,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   // Settings › Asset types (owner, 18 Nov 2026).
   "asset-types.ts": ["it_assets"],
   "inbox-admin.ts": ["inbox"],
+  // Starting a WhatsApp chat from a lead or contact, and its switch (src/lib/inbox/start-chat.ts).
+  "inbox-start.ts": ["inbox"],
   "inbox-visitors.ts": ["inbox"],
   "notification.ts": ["notifications"],
   "order-notice.ts": ["orders", "renewals"],
@@ -554,6 +562,7 @@ export const SHARED_ACTIONS: Record<string, string> = {
   "pipeline.ts restorePipeline": "/settings/pipeline (TeamPipelines)",
   "pipeline.ts deletePipeline": "/settings/pipeline (TeamPipelines)",
   "pipeline.ts saveLeadStage": "/settings/pipeline (TeamPipelines)",
+  "pipeline.ts saveLeadStagePath": "/settings/pipeline (LeadStagePathSwitch)",
   "pipeline.ts moveLeadStage": "/settings/pipeline (TeamPipelines)",
   "pipeline.ts retireLeadStage": "/settings/pipeline (TeamPipelines)",
   "pipeline.ts restoreLeadStage": "/settings/pipeline (TeamPipelines)",
@@ -732,6 +741,9 @@ export const SHARED_ACTIONS: Record<string, string> = {
   "inbox-admin.ts setInboxChannelActive": "/settings/inbox (InboxSettings)",
   "inbox-admin.ts deleteInboxChannel": "/settings/inbox (InboxSettings)",
   "inbox-admin.ts saveInboxWhatsApp": "/settings/inbox (InboxSettings)",
+  "inbox-start.ts whatsappStartOptions": "StartWhatsAppButton on LeadDetail and CompanyDetail's contacts",
+  "inbox-start.ts startWhatsAppChat": "StartWhatsAppButton on LeadDetail and CompanyDetail's contacts",
+  "inbox-start.ts saveWhatsAppStartSettings": "/settings/inbox (WhatsAppStartSettings)",
   "inbox-admin.ts saveInboxSavedReply": "/settings/inbox (InboxSettings)",
   "inbox-admin.ts deleteInboxSavedReply": "/settings/inbox (InboxSettings)",
   "inbox-admin.ts removeInboxBlock": "/settings/inbox (InboxSettings)",

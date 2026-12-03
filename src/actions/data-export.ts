@@ -51,7 +51,10 @@ export async function exportableAreas() {
       label: a.label,
       description: a.description,
       canExport: await can(user.id, a.exportPermission),
-      canImport: a.importPermission ? await can(user.id, a.importPermission) : false,
+      canImport: a.importPermission
+        ? (await can(user.id, a.importPermission)) ||
+          (!!a.importAlsoWith?.length && (await Promise.all(a.importAlsoWith.map((k) => can(user.id, k)))).every(Boolean))
+        : false,
       importRefusedBecause: a.importRefusedBecause ?? null,
       importable: a.importPermission !== null,
       // A permission without an importer behind it would be a button that refuses on click.

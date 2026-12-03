@@ -17,6 +17,8 @@ import { ReengageSettings } from "@/components/settings/reengage-settings";
 import { HouseStyleSettings } from "@/components/settings/house-style-settings";
 import { getMailReading } from "@/actions/mail-reading";
 import { MailReadingSettings } from "@/components/settings/mail-reading-settings";
+import { getEmailFollowUpSettings } from "@/actions/email-followups";
+import { EmailFollowUpsSettings } from "@/components/settings/email-followups-settings";
 
 export const metadata = { title: "Deskzo AI" };
 export const dynamic = "force-dynamic";
@@ -33,6 +35,7 @@ export default async function CopilotSettingsPage() {
   const style = await getHouseStyle();
   const reengage = await getReengageSettings();
   const mailReading = await getMailReading();
+  const followUps = await getEmailFollowUpSettings();
   if (!settings) notFound();
   return (
     <div className="max-w-3xl space-y-4">
@@ -57,6 +60,8 @@ export default async function CopilotSettingsPage() {
       {arjun && arjun.migrated && <ArjunSettings settings={arjun} />}
       {/* Priya, the HR desk, for everybody with My HR (owner, 20 Nov 2026 — src/lib/hr-desk). */}
       {hrDesk && hrDesk.migrated && <HrDeskSettings settings={hrDesk} />}
+      {/* Waiting replies, bounces and people who left, and quote follow-ups (owner, 27 Nov 2026 — src/lib/email-followups). */}
+      {followUps && <EmailFollowUpsSettings settings={followUps} />}
       {/* The AI teammates reading connected mailboxes, mailbox by mailbox (owner, 23 Nov 2026 — src/lib/mail-reading). */}
       {mailReading && mailReading.ready && <MailReadingSettings view={mailReading} />}
     </div>

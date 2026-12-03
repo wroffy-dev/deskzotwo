@@ -117,7 +117,8 @@ export function ActivityFeed({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+      {/* On a phone, one row that slides (owner, 29 Nov 2026) — stacked, the five took most of a screen. */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-sm [&>*]:shrink-0 md:flex-wrap md:overflow-visible md:pb-0">
         {/* Search (owner, 20 Nov 2026): matched in the database, so "Show older" pages through what matches. */}
         <form
           role="search"

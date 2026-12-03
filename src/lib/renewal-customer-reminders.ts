@@ -7,6 +7,9 @@ import { renewalManagersOf } from "@/lib/companies/renewal-manager";
 import { ladderStep, upForRenewalWhere } from "@/lib/renewal-watch-rules";
 import { queueCustomerNotice, resolveNoticeRecipients } from "@/lib/marketing/order-notice";
 import { sameDaySubscriptions } from "@/lib/subscriptions/same-day";
+import { formatCalendarDay } from "@/lib/time/zone";
+import { sendUse, whatsappUseSetting } from "@/lib/whatsapp-uses/server";
+import { firstName } from "@/lib/whatsapp-uses/catalogue";
 
 const DAY = 86_400_000;
 
@@ -86,9 +89,36 @@ export async function runCustomerRenewalReminders(now = new Date(), opts: { only
     const result = await queueCustomerNotice({ companyProductId: sub.id, contactIds: to, kind: "RENEWAL", origin, together, ...(cc.length ? { cc } : {}) });
     if (!result.ok) continue;
     sent += result.data.sent;
-    if (result.data.sent > 0) subscriptions += ids.length;
+    if (result.data.sent > 0) {
+      subscriptions += ids.length;
+      await whatsappRenewal(sub.id, to, left, stepDay).catch((err) => console.error("renewal reminder: WhatsApp failed", err));
+    }
   }
   return { sent, subscriptions };
+}
+
+/**
+ * The reminder by WhatsApp as well, where an admin switched it on in Settings › WhatsApp messages (owner, 28 Nov 2026 —
+ * src/lib/whatsapp-uses): to the first of the people emailed with a phone number, once a step.
+ */
+async function whatsappRenewal(subscriptionId: string, contactIds: string[], daysLeft: number, stepDay: Date): Promise<void> {
+  if (!(await whatsappUseSetting("remind.renewal"))?.enabled) return;
+  const [sub, contacts] = await Promise.all([
+    db.companyProduct.findUnique({ where: { id: subscriptionId }, select: { companyId: true, endDate: true, item: { select: { name: true } }, company: { select: { owner: { select: { name: true } } } } } }),
+    db.contact.findMany({ where: { id: { in: contactIds }, phone: { not: null } }, select: { id: true, name: true } }),
+  ]);
+  const contact = contactIds.map((id) => contacts.find((c) => c.id === id)).find((c) => !!c);
+  if (!sub || !contact) return;
+  await sendUse({
+    key: "remind.renewal",
+    companyId: sub.companyId,
+    contactId: contact.id,
+    values: [firstName(contact.name), sub.item.name, sub.endDate ? formatCalendarDay(sub.endDate) : null, String(daysLeft), sub.company.owner?.name ?? "your account manager"],
+    label: sub.item.name,
+    companyProductId: subscriptionId,
+    noticeKind: "RENEWAL",
+    claim: `renewal:${subscriptionId}:${stepDay.toISOString().slice(0, 10)}`,
+  });
 }
 
 /** Past orders entered with 15 days or less to go — no automatic customer reminder for them. */

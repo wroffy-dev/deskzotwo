@@ -34,7 +34,8 @@ type TicketRow = {
   ticketType: TicketType;
   createdAt: string | Date;
   updatedAt: string | Date;
-  company: { id: string; name: string; companySeq: number };
+  /** `owner`: its account manager — whose customer it is, for support (owner, 2 Dec 2026). */
+  company: { id: string; name: string; companySeq: number; owner?: { id: string; name: string } | null };
   companyProduct: { id: string; orderSeq: number } | null;
   assignedTo: { id: string; name: string } | null;
 };
@@ -65,7 +66,7 @@ export function TicketsTable({
 
   const bulkEnabled = !!bulkAgents;
   const hasChanges = !!assignedToUserId || !!status || !!priority;
-  const columnCount = (showCompany ? 9 : 8) + (bulkEnabled ? 1 : 0);
+  const columnCount = (showCompany ? 10 : 8) + (bulkEnabled ? 1 : 0);
 
   function apply() {
     setError(null);
@@ -93,7 +94,7 @@ export function TicketsTable({
   return (
     <>
       {bulkEnabled && (
-        <div className="px-4 pt-4">
+        <div className="hidden px-4 pt-4 xl:block">
           <BulkBar count={selection.count} onClear={selection.clear} error={error} notice={notice}>
             {/*
               The bulk bar is a row of bare controls — the first option carries the caption on
@@ -137,7 +138,34 @@ export function TicketsTable({
         </div>
       )}
 
-      <table className="w-full text-sm">
+      {/* Below xl, a card a ticket (owner, 29 Nov 2026: the columns squeezed to a word a line on a phone); a tap opens it. */}
+      <ul className="divide-y divide-line xl:hidden">
+        {tickets.map((t) => {
+          const sla = getTicketSlaStatus(t.priority, t.status, t.createdAt, clock);
+          return (
+            <li key={t.id} className="relative px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <Link href={ticketPath(t.ticketSeq)} className="font-mono text-xs font-medium text-brand after:absolute after:inset-0">
+                  {formatTicketId(t.ticketSeq)}
+                </Link>
+                <span className="shrink-0 text-xs text-subtle">{clock.date(t.updatedAt)}</span>
+              </div>
+              <div className="mt-0.5 text-sm font-medium text-text">{t.title}</div>
+              <div className="mt-0.5 truncate text-xs text-muted">
+                {[showCompany ? t.company.name : null, showCompany && t.company.owner ? `AM ${t.company.owner.name}` : null, t.assignedTo?.name ?? "Unassigned"].filter(Boolean).join(" · ")}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Badge tone={ticketStatusTones[t.status]}>{t.status.replaceAll("_", " ")}</Badge>
+                <Badge tone={ticketPriorityTones[t.priority]}>{t.priority}</Badge>
+                <Badge tone={sla.tone}>{sla.label}</Badge>
+              </div>
+            </li>
+          );
+        })}
+        {tickets.length === 0 && <li className="px-4 py-6 text-center text-sm text-subtle">{slot(w, "No tickets found.", "ticket", "No {many:lower} found.")}</li>}
+      </ul>
+
+      <table className="hidden w-full text-sm xl:table">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>
             {bulkEnabled && (
@@ -151,6 +179,8 @@ export function TicketsTable({
             )}
             <th className="px-4 py-2.5">{slot(w, "Ticket", "ticket", "{one}")}</th>
             {showCompany && <th className="px-4 py-2.5">{slot(w, "Company", "company", "{one}")}</th>}
+            {/* One company's tab leaves it out: it would say the same on every row. */}
+            {showCompany && <th className="px-4 py-2.5">Account manager</th>}
             <th className="px-4 py-2.5">{slot(w, "Order", "order", "{one}")}</th>
             <th className="px-4 py-2.5">Type</th>
             <th className="px-4 py-2.5">Priority</th>
@@ -187,6 +217,7 @@ export function TicketsTable({
                     </CompanyLink>
                   </td>
                 )}
+                {showCompany && <td className="px-4 py-2.5 text-muted">{t.company.owner?.name ?? "—"}</td>}
                 <td className="px-4 py-2.5 text-muted">
                   {t.companyProduct ? formatOrderId(t.companyProduct.orderSeq) : "Free Support"}
                 </td>

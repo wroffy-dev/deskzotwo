@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { deleteBookingPage, saveBookingPage, saveBookingQuestions, type BookingRow, type ManagedBookingPage } from "@/actions/booking";
 import { QuestionnaireEditor } from "@/components/settings/questionnaire-editor";
 import { BOOKING_QUESTION_TYPES } from "@/lib/booking/questions";
@@ -191,9 +191,9 @@ export function BookingPagesManager({
                     <td className="py-2 pr-3 tabular-nums">{when(b.startsAt)}</td>
                     <td className="py-2 pr-3">
                       {b.leadHref ? (
-                        <Link href={b.leadHref} className="text-brand underline">
+                        <RecordLink href={b.leadHref} className="text-brand underline">
                           {b.name}
-                        </Link>
+                        </RecordLink>
                       ) : (
                         b.name
                       )}

@@ -10,12 +10,17 @@ import { toPlain } from "@/lib/serialize";
 import { recordAudit } from "@/lib/audit";
 import { notifyUser } from "@/lib/notify";
 import { hasEffectivePermission } from "@/actions/permission";
-import { awayFromSite, canMove, checkOwnership, mayBeCapitalised, statusAfter } from "@/lib/assets/lifecycle";
+import { awayFromSite, canMove, checkOwnership, coverState, mayBeCapitalised, ownershipLabels, statusAfter, statusLabels } from "@/lib/assets/lifecycle";
 import { workspaceClock } from "@/lib/time/workspace";
 import { companyMasker, type CompanyMasker } from "@/lib/companies/masking";
 import type { ActionResult } from "@/actions/company";
 import { clip, TEXT_MAX } from "@/lib/text/bounded";
 import { assetTypes, assetTypesReady, typeForSave, withTypeNames } from "@/lib/assets/types";
+import { assetListWhere, type AssetFilters } from "@/lib/assets/list-where";
+import { logActivity } from "@/lib/activity";
+import { getSecurityPolicy } from "@/lib/security/store";
+import { exportDecision } from "@/lib/security/policy";
+import { toCsv, toWorkbookBuffer } from "@/lib/portability/export";
 
 /**
  * The IT asset register — the operational one.
@@ -83,65 +88,137 @@ function placedAsSeen<T extends { location: { city: string | null } | null }>(m:
   return rows.map((r) => (r.location ? { ...r, location: m.location(r.location) } : r));
 }
 
-export type AssetFilters = {
-  search?: string;
-  ownership?: string;
-  status?: string;
-  kind?: string;
-  /** An asset type's id (src/lib/assets/types.ts). */
-  type?: string;
-  companyId?: string;
-  custodianUserId?: string;
-  /** "mine" narrows to what the signed-in person is holding. */
-  scope?: string;
-};
+export type { AssetFilters };
 
 export async function listAssets(filters?: AssetFilters) {
   const { user, viewAll } = await accessIfOpen();
-
-  // Without the view-all permission somebody sees exactly what they are holding, which is the
-  // useful default for everybody else — "what have I got, and when does it go back".
-  const mine = !viewAll || filters?.scope === "mine";
-  // Text only: a server action is handed whatever the caller sends, and an object here would be a Prisma filter.
-  const text = (value: unknown) => (typeof value === "string" && value ? value : null);
-  const custodian = text(filters?.custodianUserId);
-  const companyId = text(filters?.companyId);
-  const search = text(filters?.search);
-
   const places = await companyMasker(user.id, "list");
   return toPlain(
     placedAsSeen(places, await withTypeNames(await db.asset.findMany({
-      // The scope apart from the filters, under AND (security review, 23 Oct 2026): spread in one object, a
-      // custodian filter after it took its place, and the company's OR and the search's OR overwrote each other.
-      where: {
-        AND: [
-          mine ? { custodianUserId: user.id } : {},
-          text(filters?.ownership) ? { ownership: filters!.ownership as AssetOwnership } : {},
-          text(filters?.status) ? { status: filters!.status as AssetStatus } : {},
-          text(filters?.kind) ? { kind: filters!.kind as AssetKind } : {},
-          // The workspace's own type (owner, 18 Nov 2026 — src/lib/assets/types.ts), where it has them.
-          // Not migrated yet: a built-in type's id names its kind.
-          text(filters?.type) ? ((await assetTypesReady()) ? { typeId: filters!.type as string } : { kind: String(filters!.type).replace(/^atype_/, "").toUpperCase() as AssetKind }) : {},
-          custodian ? { custodianUserId: custodian } : {},
-          companyId ? { OR: [{ ownerCompanyId: companyId }, { siteCompanyId: companyId }] } : {},
-          search
-            ? {
-                OR: [
-                  { assetTag: { contains: search, mode: "insensitive" as const } },
-                  { serialNumber: { contains: search, mode: "insensitive" as const } },
-                  { name: { contains: search, mode: "insensitive" as const } },
-                  { make: { contains: search, mode: "insensitive" as const } },
-                  { model: { contains: search, mode: "insensitive" as const } },
-                ],
-              }
-            : {},
-        ],
-      },
+      where: await assetListWhere(user.id, viewAll, filters),
       orderBy: [{ status: "asc" }, { assetTag: "asc" }],
       take: 500,
       select: assetSelect,
     }))),
   );
+}
+
+/**
+ * The register on screen as a file (owner, 30 Nov 2026: "import export it asset option here on screen with permission"):
+ * every asset the filters hold for this person — the same `assetListWhere` as the list, without its 500 cap — in the
+ * import's own columns first, so the file comes back in through Import unchanged, then what the screen shows beside
+ * them (where it is, who holds it, the cover). `assets.export` or Settings' `data.exportCrm`; the DLP row limit; logged.
+ * Never the licence key — see src/lib/portability/exporters/assets.ts.
+ */
+export async function exportAssets(
+  filters?: AssetFilters,
+  format: "xlsx" | "csv" = "xlsx",
+): Promise<ActionResult<{ filename: string; contentType: string; base64: string; rows: number }>> {
+  const { user, viewAll } = await accessIfOpen();
+  const allowed =
+    (await hasEffectivePermission(user.id, "assets.export")) || (await hasEffectivePermission(user.id, "data.exportCrm"));
+  if (!allowed) {
+    await logActivity({
+      kind: "PERMISSION_DENIED",
+      severity: "WARNING",
+      summary: `${user.name} tried to download IT assets without the export permission`,
+      metadata: { report: "it-assets" },
+    });
+    return { ok: false, error: "You can see these assets but not download them. Downloading needs the Export IT assets permission." };
+  }
+
+  const where = await assetListWhere(user.id, viewAll, filters);
+  const count = await db.asset.count({ where });
+  const policy = await getSecurityPolicy();
+  const verdict = exportDecision(count, policy);
+  if (!verdict.allowed) {
+    await logActivity({
+      kind: "EXPORT",
+      severity: "WARNING",
+      summary: `${user.name} was refused a download of ${count.toLocaleString("en-IN")} IT assets, over the limit`,
+      metadata: { report: "it-assets", rows: count, limit: policy.exportRowLimit },
+    });
+    return { ok: false, error: verdict.reason };
+  }
+  if (count === 0) return { ok: false, error: "There are no assets to download with these filters." };
+
+  const rows = await withTypeNames(
+    await db.asset.findMany({
+      where,
+      orderBy: [{ status: "asc" }, { assetTag: "asc" }],
+      select: {
+        ...assetSelect,
+        specification: true,
+        notes: true,
+        vendorCompany: { select: { name: true } },
+      },
+    }),
+  );
+  const places = await companyMasker(user.id, "list");
+  const clock = await workspaceClock();
+  // @db.Date columns hold the day itself, read back as UTC midnight; the created time is a moment, on the workspace's clock.
+  const date = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
+  const sheet = placedAsSeen(places, rows).map((a) => {
+    const cover = coverState(a);
+    return {
+      // The import's columns, in its order (src/lib/portability/importers/assets.ts COLUMNS).
+      "Asset tag": a.assetTag,
+      "Serial number": a.serialNumber ?? "",
+      Name: a.name,
+      Kind: a.typeName,
+      Status: a.status,
+      Ownership: a.ownership,
+      "Owner company": a.ownerCompany?.name ?? "",
+      "Site company": a.siteCompany?.name ?? "",
+      Custodian: a.custodian?.name ?? "",
+      Make: a.make ?? "",
+      Model: a.model ?? "",
+      Specification: a.specification ?? "",
+      Vendor: a.vendorCompany?.name ?? "",
+      "Purchased on": date(a.purchasedOn),
+      // Zero is a fact — something acquired at no cost — so it is written rather than blanked.
+      "Purchase cost": a.purchaseCost === null ? null : Number(a.purchaseCost),
+      "Warranty ends": date(a.warrantyEndsOn),
+      "AMC ends": date(a.amcEndsOn),
+      Seats: a.seats,
+      Notes: a.notes ?? "",
+      // What the screen adds — the import reads none of these back.
+      Whose: ownershipLabels[a.ownership],
+      "Status (as shown)": statusLabels[a.status],
+      Location: a.location ? [a.location.label, a.location.city].filter(Boolean).join(", ") : "",
+      "Held by (client contact)": a.holder?.name ?? "",
+      Cover: cover.label,
+      "Cover days left": cover.daysLeft,
+      "Retired on": date(a.retiredOn),
+      "Added on": clock.dateKey(a.createdAt),
+    };
+  });
+
+  const narrowed = [
+    filters?.ownership && ownershipLabels[filters.ownership as AssetOwnership],
+    filters?.status && statusLabels[filters.status as AssetStatus],
+    filters?.search ? `matching "${filters.search}"` : "",
+    !viewAll || filters?.scope === "mine" ? "held by me" : "",
+  ].filter(Boolean);
+  const name = `it-assets-${clock.today()}`;
+  await logActivity({
+    kind: "EXPORT",
+    severity: "NOTICE",
+    summary: `${user.name} downloaded ${rows.length.toLocaleString("en-IN")} IT asset(s)`,
+    metadata: { report: "it-assets", rows: rows.length, format, filters: narrowed.join(", ") || "none" },
+  });
+  if (format === "csv") {
+    return {
+      ok: true,
+      data: { filename: `${name}.csv`, contentType: "text/csv;charset=utf-8", base64: Buffer.from(toCsv(sheet), "utf8").toString("base64"), rows: rows.length },
+    };
+  }
+  const title = `IT assets${narrowed.length ? ` — ${narrowed.join(", ")}` : ""}`;
+  const buffer = await toWorkbookBuffer([{ name: "IT assets", rows: sheet }], { title, by: `${user.name} <${user.email}>`, generatedAt: new Date() });
+  return {
+    ok: true,
+    data: { filename: `${name}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64: buffer.toString("base64"), rows: rows.length },
+  };
 }
 
 export async function getAsset(id: string) {

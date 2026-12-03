@@ -1,7 +1,7 @@
 "use client";
 
 import { workspacePack } from "@/lib/country-pack";
-import Link from "next/link";
+import { RecordLink } from "@/components/companies/company-link";
 import { cn, formatCurrency } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -138,9 +138,9 @@ export function OrderSummary({
         <div role="status" aria-live="polite">
           {justPunched && (
             <p className="rounded-md bg-success-bg px-3 py-2 text-xs text-success">
-              <Link href={`/orders/${justPunched}`} className="font-medium underline underline-offset-2">
+              <RecordLink href={`/orders/${justPunched}`} className="font-medium underline underline-offset-2">
                 {justPunched}
-              </Link>{" "}
+              </RecordLink>{" "}
               punched. Choose the next product.
             </p>
           )}

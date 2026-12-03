@@ -1,3 +1,4 @@
+import { splitParamList } from "@/lib/filters/param-list";
 import type { JournalSource, Prisma, RevenueScheduleKind, RevenueScheduleStatus } from "@prisma/client";
 import { SYSTEM_ACCOUNTS } from "@/lib/ledger/chart";
 import { documentPostingSelect, revenueInRupees } from "@/lib/ledger/journal";
@@ -159,7 +160,8 @@ export async function listSchedules(
   if (f.pendingApproval) and.push({ status: "PENDING_APPROVAL" });
   if (f.kind) and.push({ kind: f.kind });
   if (f.companyId) and.push({ companyId: f.companyId });
-  if (f.itemId) and.push({ itemId: f.itemId });
+  // One item or several, `item=a,b` (owner, 2 Dec 2026).
+  if (f.itemId) and.push({ itemId: { in: splitParamList(f.itemId) } });
   if (f.documentId) and.push({ documentId: f.documentId });
   if (f.opening !== undefined) and.push({ opening: f.opening });
   if (f.from || f.to) {

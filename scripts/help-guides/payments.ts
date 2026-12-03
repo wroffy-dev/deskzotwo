@@ -70,6 +70,10 @@ export const guide: SeedGuide = {
         "payments.delete",
         "Delete a payment — its allocations go with it — and un-apply a payment from an order. Accounts and Management have it by default.",
       ),
+      perm(
+        "payments.refund",
+        "Refund a customer out of what's left of their payment — by hand, or back through Razorpay for a payment made by a pay-now link. Management has it by default, and the Accounts manager preset; not the Accounts executive.",
+      ),
     ],
     setup: [
       p(

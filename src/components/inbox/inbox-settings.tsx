@@ -24,6 +24,7 @@ import { botReply, type BotState, type Known } from "@/lib/inbox/bot";
 import {
   DETAIL_FIELDS,
   DETAIL_LABELS,
+  DEFAULT_WHATSAPP_TEXT,
   INBOX_LIMITS,
   WEEKDAYS,
   defaultChannelSettings,
@@ -40,7 +41,10 @@ import { TEAM_LIMITS } from "@/lib/inbox/team-rules";
 import { cn } from "@/lib/utils";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { WhatsAppSetupGuide } from "@/components/inbox/whatsapp-setup-guide";
+import { BusinessAppConnect } from "@/components/inbox/business-app-connect";
 import { useTeammate } from "@/components/ai/teammate-avatar";
+import { WhatsAppShare } from "@/components/inbox/whatsapp-share";
+import { buttonNumberRefusal } from "@/lib/inbox/whatsapp-button";
 
 /**
  * Settings › Customer inbox's form (src/actions/inbox-admin.ts): a card for each website bubble and
@@ -60,6 +64,8 @@ type ChannelView = {
   phoneNumberId: string | null;
   displayPhone: string | null;
   ownerUserId: string | null;
+  /** WHATSAPP: connected from the WhatsApp Business app (src/lib/inbox/meta-app.ts), not set up by hand. */
+  fromApp: boolean;
   settings: ChannelSettings;
   conversations: number;
   /** Whom Deskzo AI's answers on this channel are charged as, by name, while they're on. */
@@ -103,10 +109,13 @@ export function InboxSettings({
   ai,
   channels,
   whatsapp,
+  businessApp,
   savedReplies,
   blocks,
   knowledgeForCustomers,
 }: {
+  /** Whether Deskzo's own Meta app is set up in the console, for "Connect your WhatsApp Business app". */
+  businessApp: boolean;
   origin: string;
   people: { id: string; name: string }[];
   /** Where Deskzo AI's answers would go — null until staff set up the feature. */
@@ -197,6 +206,14 @@ export function InboxSettings({
       )}
     </div>
   );
+  /** WhatsApp numbers the whole team answers — what a bubble's "Chat on WhatsApp" may open. */
+  const teamNumbers = channels
+    .filter((c) => c.kind === "WHATSAPP" && !c.ownerUserId)
+    .map((c) => {
+      const refused = buttonNumberRefusal({ id: c.id, kind: c.kind, active: c.active, ownerUserId: c.ownerUserId, displayPhone: c.displayPhone });
+      const why = !c.active ? " (switched off)" : refused ? " (no number with its country code)" : "";
+      return { id: c.id, usable: !refused, label: `${c.name} · ${c.displayPhone ?? c.phoneNumberId ?? ""}${why}` };
+    });
   const day = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: clock.zone, day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
 
   function save() {
@@ -267,7 +284,15 @@ export function InboxSettings({
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <Label htmlFor="ch-pnid">Phone number ID</Label>
-            <Input id="ch-pnid" className="mt-1" inputMode="numeric" value={d.phoneNumberId} onChange={(e) => set({ phoneNumberId: e.target.value })} placeholder="From Meta › WhatsApp › API setup" />
+            <Input
+              id="ch-pnid"
+              className="mt-1"
+              inputMode="numeric"
+              value={d.phoneNumberId}
+              disabled={channels.some((c) => c.id === d.id && c.fromApp)}
+              onChange={(e) => set({ phoneNumberId: e.target.value })}
+              placeholder="From Meta › WhatsApp › API setup"
+            />
           </div>
           <div>
             <Label htmlFor="ch-phone">The number, as people dial it</Label>
@@ -635,6 +660,56 @@ export function InboxSettings({
         </fieldset>
       )}
 
+      {/* "Chat on WhatsApp" in the bubble (owner's inbox plan, Phase 1; src/lib/inbox/whatsapp-button.ts). */}
+      {d.kind === "WEB" && (
+        <fieldset className="space-y-2 rounded-base border border-line p-3">
+          <legend className="px-1 text-sm font-medium text-text">WhatsApp button</legend>
+          {teamNumbers.length === 0 ? (
+            <p className="text-xs text-muted">Add a WhatsApp number the whole team answers, below, and the bubble can offer it too.</p>
+          ) : (
+            <>
+              <label className="flex items-center gap-2 text-sm text-text">
+                <input
+                  type="checkbox"
+                  checked={d.settings.whatsappButton.on}
+                  onChange={(e) =>
+                    setS({ whatsappButton: { ...d.settings.whatsappButton, on: e.target.checked, channelId: d.settings.whatsappButton.channelId ?? (e.target.checked ? (teamNumbers.find((n) => n.usable)?.id ?? null) : null) } })
+                  }
+                />
+                Offer “Chat on WhatsApp” in the bubble, for visitors who&apos;d rather carry on there
+              </label>
+              {d.settings.whatsappButton.on && (
+                <div className="ml-6 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="wa-number">Which number</Label>
+                    <Select id="wa-number" className="mt-1" value={d.settings.whatsappButton.channelId ?? ""} onChange={(e) => setS({ whatsappButton: { ...d.settings.whatsappButton, channelId: e.target.value || null } })}>
+                      <option value="">Choose a number…</option>
+                      {teamNumbers.map((n) => (
+                        <option key={n.id} value={n.id} disabled={!n.usable}>
+                          {n.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="wa-text">Message, ready to send</Label>
+                    <Input
+                      id="wa-text"
+                      className="mt-1"
+                      value={d.settings.whatsappButton.text}
+                      maxLength={INBOX_LIMITS.whatsappText}
+                      placeholder={DEFAULT_WHATSAPP_TEXT}
+                      onChange={(e) => setS({ whatsappButton: { ...d.settings.whatsappButton, text: e.target.value } })}
+                    />
+                  </div>
+                  <p className="text-xs text-muted sm:col-span-2">Your website is given only the number people dial and this message — the chat itself then happens in WhatsApp, and comes into the inbox like any other.</p>
+                </div>
+              )}
+            </>
+          )}
+        </fieldset>
+      )}
+
       <fieldset className="space-y-3 rounded-base border border-line p-3">
         <legend className="px-1 text-sm font-medium text-text">Office hours</legend>
         <label className="flex items-center gap-2 text-sm text-text">
@@ -722,6 +797,7 @@ export function InboxSettings({
           <p className="font-medium text-text">{c.name}</p>
           <span className="text-xs text-muted">
             {c.kind === "WHATSAPP" ? `${c.displayPhone ?? c.phoneNumberId} · ${c.ownerUserId ? `${people.find((p) => p.id === c.ownerUserId)?.name ?? "A rep"}'s own` : "shared"}` : c.settings.allowedSites.length ? c.settings.allowedSites.join(", ") : "any site"}
+            {c.fromApp ? " · from the WhatsApp Business app" : ""}
             {` · bot ${c.settings.bot.on ? `on, ${c.settings.bot.answers.length} answers${c.settings.bot.ai.on ? " and Deskzo AI" : ""}` : "off"}`}
             {c.settings.hours.on ? " · office hours" : ""}
             {c.settings.assign.mode === "rotate" && !c.ownerUserId ? " · round-robin" : ""}
@@ -755,6 +831,7 @@ export function InboxSettings({
             </div>
           </div>
         )}
+        {c.kind === "WHATSAPP" && !editing && <WhatsAppShare name={c.name} displayPhone={c.displayPhone} onCopy={copy} />}
         {editing && draft && <div className="mt-4 border-t border-line pt-4">{form(draft)}</div>}
         {!editing && c.settings.bot.on && (
           <form
@@ -824,6 +901,7 @@ export function InboxSettings({
           </p>
         </CardHeader>
         <CardContent className="space-y-5">
+          <BusinessAppConnect available={businessApp} people={people} />
           <WhatsAppSetupGuide webhookUrl={whatsapp.webhookUrl} hasToken={whatsapp.hasToken || whatsapp.providerToken} hasAppSecret={whatsapp.hasAppSecret} numbers={numbers.length} />
           <form
             className="space-y-3"

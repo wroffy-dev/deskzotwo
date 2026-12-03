@@ -12,8 +12,10 @@ import { NOTIFICATION_CATALOGUE } from "@/lib/notifications/catalogue";
  * And a letter or document HR issues somebody (owner, 18 Nov 2026): it's theirs, so they hear of it by email. And Arjun's
  * Monday note (19 Nov 2026): an admin chose who gets it, by name — a weekly note is read in the inbox.
  * And a help desk's answer (owner, 25 Nov 2026): whoever asked may not have Deskzo open all day.
+ * And a biometric terminal offline or back (owner, 30 Nov 2026): attendance stops reaching Deskzo while it is, and HR
+ * may not be looking at the bell.
  */
-export const EMAILED_BY_DEFAULT: ReadonlySet<NotificationType> = new Set<NotificationType>(["PROFORMA_ISSUED", "AI_CREDITS", "RENEWAL_EXPIRING", "LETTER_ISSUED", "COLLECTIONS_WEEKLY", "SMART_LIST_REMINDER", "DESK_REQUEST_UPDATE"]);
+export const EMAILED_BY_DEFAULT: ReadonlySet<NotificationType> = new Set<NotificationType>(["PROFORMA_ISSUED", "AI_CREDITS", "RENEWAL_EXPIRING", "LETTER_ISSUED", "COLLECTIONS_WEEKLY", "SMART_LIST_REMINDER", "DESK_REQUEST_UPDATE", "BIOMETRIC_TERMINAL"]);
 
 /**
  * Since when a swept reminder that is emailed by default counts as switched on, where no admin has chosen: the day

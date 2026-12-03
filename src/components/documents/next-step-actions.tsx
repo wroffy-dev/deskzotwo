@@ -67,7 +67,8 @@ export function NextStepActions({
     );
 
   return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+    // On a phone, one row that scrolls sideways (owner, 29 Nov 2026 — "keep the sliding row"); wider, as it wraps.
+    <div className="mt-2.5 flex items-center gap-2 overflow-x-auto pb-1 [&>*]:shrink-0 lg:flex-wrap lg:overflow-visible lg:pb-0">
       {nextStage && (
         <Button size="sm" disabled={pending} onClick={() => run(() => invoiceBillingStage(nextStage.id), (data) => router.push(`/documents/${(data as { id: string }).id}`))}>
           <IndianRupee className="mr-1.5 h-3.5 w-3.5" aria-hidden /> Invoice &ldquo;{nextStage.label}&rdquo;

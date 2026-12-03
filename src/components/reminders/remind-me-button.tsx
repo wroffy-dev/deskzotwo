@@ -26,9 +26,10 @@ type Target =
 /**
  * "Remind me" on a renewal or a lead (owner, 31 Oct 2026): a day and a note, for the person pressing it — their task for
  * that day (src/lib/renewal-reminders.ts, src/lib/lead-reminders.ts), so the bell rings then. Once set, the button
- * shows the day; pressing it again changes it or marks it done. `look`: an icon in a row, or a button on a record's page.
+ * shows the day; pressing it again changes it or marks it done. `look`: an icon in a row, a button on a record's page, or
+ * a "Follow-up" tile in a phone's action bar (owner, 2 Dec 2026), drawn with `className`.
  */
-export function RemindMeButton({ target, label, reminder, look = "icon" }: { target: Target; label: string; reminder: { remindOn: string | null; note: string | null } | null; look?: "icon" | "button" }) {
+export function RemindMeButton({ target, label, reminder, look = "icon", className }: { target: Target; label: string; reminder: { remindOn: string | null; note: string | null } | null; look?: "icon" | "button" | "tile"; className?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState("");
@@ -91,7 +92,12 @@ export function RemindMeButton({ target, label, reminder, look = "icon" }: { tar
 
   return (
     <>
-      {reminder?.remindOn ? (
+      {look === "tile" ? (
+        <Button type="button" variant="ghost" onClick={show} className={className} title={reminder?.note ? `Your reminder: ${reminder.note}` : "Follow up"} aria-label={`Follow up on ${label}`}>
+          {reminder?.remindOn ? <BellRing aria-hidden="true" className="h-4 w-4" /> : <BellPlus aria-hidden="true" className="h-4 w-4" />}
+          {reminder?.remindOn ? shortDay(reminder.remindOn) : "Follow-up"}
+        </Button>
+      ) : reminder?.remindOn ? (
         <button
           type="button"
           onClick={show}
@@ -111,7 +117,7 @@ export function RemindMeButton({ target, label, reminder, look = "icon" }: { tar
           <BellPlus className="h-4 w-4" />
         </Button>
       )}
-      <Dialog open={open} onClose={() => setOpen(false)} title="Remind me">
+      <Dialog open={open} onClose={() => setOpen(false)} title={look === "tile" ? "Follow up" : "Remind me"}>
         <div className="space-y-3">
           <p className="text-sm text-muted">{label}</p>
           <div className="flex flex-wrap gap-1.5">

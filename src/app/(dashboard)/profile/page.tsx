@@ -102,7 +102,7 @@ export default async function ProfilePage({
           <Card>
             <CardHeader className="text-sm font-medium text-text">Contact</CardHeader>
             <CardContent>
-              <ContactForm email={profile.email} phone={profile.phone} />
+              <ContactForm email={profile.email} phone={profile.phone} name={profile.name} />
             </CardContent>
           </Card>
 
@@ -130,7 +130,7 @@ export default async function ProfilePage({
                 <span className="text-text sm:ml-2">{profile.manager?.name ?? "—"}</span>
               </div>
               <p className="col-span-full pt-1 text-xs text-subtle">
-                Name, role, and department are managed by an admin under Settings → Staff → Users.
+                Role, department and reporting manager are managed by an admin under Settings → Staff → Users. Your name you can change yourself, above.
               </p>
             </CardContent>
           </Card>

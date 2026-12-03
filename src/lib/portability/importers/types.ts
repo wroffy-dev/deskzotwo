@@ -94,6 +94,11 @@ export type Importer = {
    */
   customEntity?: CustomFieldEntityKey;
   /**
+   * One filled-in row the template carries under its headings, to show what goes where (owner, 30 Nov 2026 — IT
+   * assets). By template column; the rest blank. The importer must refuse it if it comes back unchanged.
+   */
+  templateExample?: Record<string, string>;
+  /**
    * What this row would do. **Must not write.** A preview somebody abandons has to leave the
    * database exactly as it found it, including lookup tables like industries and brands.
    */

@@ -13,6 +13,7 @@ import { Input, Label } from "@/components/ui/input";
 import { SearchParamInput } from "@/components/ui/search-param-input";
 import { SelectParamFilter } from "@/components/ui/select-param-filter";
 import { formatCurrency } from "@/lib/utils";
+import { shortMoney } from "@/lib/collections/chase";
 import { monthLabel } from "@/lib/hr/calendar";
 import { indiaClock } from "@/lib/time/zone";
 import { personPath } from "@/lib/record-links";
@@ -46,6 +47,8 @@ export function PayrollRegister({
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Slip | null>(null);
   const [explaining, setExplaining] = useState<Slip | null>(null);
+  // On a phone, a payslip opens as a sheet with every figure and its warning (no hovering on a phone).
+  const [viewing, setViewing] = useState<Slip | null>(null);
 
   const draft = run.status === "DRAFT";
   const shown = totals ?? { count: run.payslips.length, gross: 0, deductions: 0, net: 0, cost: 0 };
@@ -66,7 +69,7 @@ export function PayrollRegister({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="relative flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href="/people/payroll" className="text-sm text-muted hover:text-text">
             ← Payroll
@@ -86,7 +89,8 @@ export function PayrollRegister({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* On a phone the month's buttons sit up beside "Payroll". */}
+        <div className="flex flex-wrap items-center gap-2 max-md:absolute max-md:right-0 max-md:top-0">
           {draft && (
             <Button disabled={pending} onClick={() => move("LOCKED")}>
               <Lock className="mr-1.5 h-3.5 w-3.5" />
@@ -110,15 +114,16 @@ export function PayrollRegister({
 
       {error && <p className="text-sm text-danger">{error}</p>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Gross" value={formatCurrency(shown.gross)} hint={`${shown.count} payslip(s)`} />
-        <Stat label="Deductions" value={formatCurrency(shown.deductions)} hint="PF, ESI, PT and tax" />
-        <Stat label="Net to pay" value={formatCurrency(shown.net)} hint="what leaves the bank" />
-        <Stat label="Cost to company" value={formatCurrency(shown.cost)} hint="gross plus employer share" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 max-md:gap-2">
+        <Stat label="Gross" value={formatCurrency(shown.gross)} short={shortMoney(shown.gross)} hint={`${shown.count} payslip(s)`} />
+        <Stat label="Deductions" value={formatCurrency(shown.deductions)} short={shortMoney(shown.deductions)} hint="PF, ESI, PT and tax" />
+        {/* Net first on a phone: it is what leaves the bank. */}
+        <Stat label="Net to pay" value={formatCurrency(shown.net)} short={shortMoney(shown.net)} hint="what leaves the bank" className="max-md:order-first" />
+        <Stat label="Cost to company" value={formatCurrency(shown.cost)} short={shortMoney(shown.cost)} hint="gross plus employer share" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchParamInput paramName="search" placeholder="Name or employee code" className="w-56" />
+      <div className="flex flex-wrap items-center gap-3 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[&>*]:shrink-0">
+        <SearchParamInput paramName="search" placeholder="Name or employee code" className="w-56 max-md:w-44" />
         <SelectParamFilter
           paramName="departmentId"
           label="Team"
@@ -154,14 +159,45 @@ export function PayrollRegister({
           <span className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {withWarnings} payslip(s) have something worth reading before you lock the month — hover the ⚠ on the row.
+              <span className="max-xl:hidden">{withWarnings} payslip(s) have something worth reading before you lock the month — hover the ⚠ on the row.</span>
+              <span className="xl:hidden">{withWarnings} payslip(s) need a look before you lock the month. Tap one to see why.</span>
             </span>
           </span>
         </Card>
       )}
 
       <Card className="overflow-hidden p-0">
-        <div className="overflow-x-auto">
+        {/* Below xl (owner, 29 Nov 2026), a row a payslip with net on the right; a tap shows every figure. */}
+        <ul className="divide-y divide-line xl:hidden">
+          {run.payslips.map((s) => {
+            const deductions = num(s.grossEarnings) - num(s.netPay);
+            return (
+              <li key={s.id}>
+                <button type="button" onClick={() => setViewing(s)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-text">
+                      <span className="truncate">{s.user.name}</span>
+                      {s.note && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-label="Needs a look" />}
+                    </span>
+                    <span className="block truncate text-xs text-muted">
+                      {[s.user.employeeProfile?.designation, `${num(s.paidDays)}/${num(s.monthDays)} days`].filter(Boolean).join(" · ")}
+                      {num(s.lopDays) > 0 && <span className="text-danger"> · −{num(s.lopDays)} LOP</span>}
+                    </span>
+                    <span className="block truncate text-xs text-subtle">
+                      Gross {shortMoney(num(s.grossEarnings))} · less {shortMoney(deductions)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-sm font-semibold tabular-nums text-text">{shortMoney(num(s.netPay))}</span>
+                    <span className="block text-[11px] text-subtle">net</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+          {run.payslips.length === 0 && <li className="px-4 py-8 text-center text-sm text-subtle">Nothing calculated for this month yet.</li>}
+        </ul>
+        <div className="overflow-x-auto max-xl:hidden">
           <table className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
               <tr>
@@ -241,6 +277,58 @@ export function PayrollRegister({
         </div>
       </Card>
 
+      {viewing && (
+        <Dialog open onClose={() => setViewing(null)} title={`${viewing.user.name} — ${monthLabel(run.month, run.year)}`}>
+          <div className="space-y-3 text-sm">
+            {viewing.note && (
+              <p className="flex items-start gap-2 rounded-base bg-warning-bg px-3 py-2 text-xs text-warning">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {viewing.note}
+              </p>
+            )}
+            <table className="w-full">
+              <tbody className="divide-y divide-line">
+                {(
+                  [
+                    ["Paid days", `${num(viewing.paidDays)} of ${num(viewing.monthDays)}${num(viewing.lopDays) > 0 ? ` (−${num(viewing.lopDays)} loss of pay)` : ""}`],
+                    ["Basic", formatCurrency(num(viewing.basic))],
+                    ["Gross", formatCurrency(num(viewing.grossEarnings))],
+                    ["PF", formatCurrency(num(viewing.pfEmployee))],
+                    ["ESI", formatCurrency(num(viewing.esiEmployee))],
+                    ["Professional tax", formatCurrency(num(viewing.professionalTax))],
+                    ["Income tax (TDS)", formatCurrency(num(viewing.incomeTax))],
+                    ...(num(viewing.otherDeduction) > 0 ? [[viewing.otherDeductionNote || "Other deduction", formatCurrency(num(viewing.otherDeduction))]] : []),
+                  ] as [string, string][]
+                ).map(([label, value]) => (
+                  <tr key={label}>
+                    <td className="py-1.5 pr-3 text-muted">{label}</td>
+                    <td className="py-1.5 text-right tabular-nums text-text">{value}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className="py-2 pr-3 font-medium text-text">Net pay</td>
+                  <td className="py-2 text-right font-semibold tabular-nums text-text">{formatCurrency(num(viewing.netPay))}</td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="flex flex-wrap gap-2">
+              {draft && (
+                <Button size="sm" onClick={() => (setEditing(viewing), setViewing(null))}>
+                  Adjust
+                </Button>
+              )}
+              {workingOf(viewing) && (
+                <Button size="sm" variant="secondary" onClick={() => (setExplaining(viewing), setViewing(null))}>
+                  How the TDS was worked out
+                </Button>
+              )}
+              <Link href={personPath(viewing.user.userSeq)} className="inline-flex h-8 items-center px-2 text-sm text-brand">
+                Their record →
+              </Link>
+            </div>
+          </div>
+        </Dialog>
+      )}
       {editing && <AdjustDialog key={editing.id} slip={editing} onClose={() => setEditing(null)} />}
       {explaining && <TaxWorkingDialog slip={explaining} onClose={() => setExplaining(null)} />}
     </div>
@@ -374,12 +462,13 @@ function TaxWorkingDialog({ slip, onClose }: { slip: Slip; onClose: () => void }
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
+function Stat({ label, value, hint, short, className }: { label: string; value: string; hint: string; /** A phone's narrower figure. */ short?: string; className?: string }) {
   return (
-    <Card className="px-4 py-3">
-      <div className="text-xs uppercase tracking-wide text-subtle">{label}</div>
-      <div className="mt-1 text-lg font-semibold text-text">{value}</div>
-      <div className="mt-0.5 text-xs text-muted">{hint}</div>
+    <Card className={`px-4 py-3 max-md:px-3 max-md:py-2.5 ${className ?? ""}`}>
+      <div className="text-xs uppercase tracking-wide text-subtle max-md:normal-case max-md:tracking-normal">{label}</div>
+      <div className="mt-1 text-lg font-semibold text-text max-md:hidden">{value}</div>
+      <div className="mt-0.5 text-base font-semibold text-text md:hidden" title={value}>{short ?? value}</div>
+      <div className="mt-0.5 text-xs text-muted max-md:hidden">{hint}</div>
     </Card>
   );
 }
