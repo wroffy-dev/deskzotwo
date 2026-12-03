@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { decode, encode } from "../src/lib/internal-api/codec";
+import { decode, encode, materialize } from "../src/lib/internal-api/codec";
 import { internalApiReachable } from "../src/lib/internal-api/gate";
 import { consoleServedHere } from "../src/lib/tenancy/host";
 import { MAX_SKEW_MS, acceptedSecrets, sign, signaturesMatch, spendNonce } from "../src/lib/internal-api/signing";
@@ -126,5 +126,29 @@ console.log("\n— The old console, switched off here —\n");
   ok("the scheduler ticks on the bare domain", scheduler.includes("process.env.SCHEDULER_TICK_HOST?.trim() || DOMAIN"));
 }
 
-console.log(failures ? `\n${failures} failed.\n` : "\nAll passed.\n");
-process.exit(failures ? 1 : 0);
+/**
+ * An upload from the admin app: a server action given a FormData with a file (Reference data's HSN/SAC directory,
+ * the website's images, help content, AI training files). It must arrive on the CRM as the File it was, not as
+ * its text "[object File]" — which it did until 4 Dec 2026, so every console upload through the admin app was
+ * refused as "no file".
+ */
+async function uploads() {
+  console.log("\n— Uploads —\n");
+  const bytes = new Uint8Array(4096).map((_, i) => i % 251);
+  const form = new FormData();
+  form.append("file", new File([bytes], "hsn-sac.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  form.append("note", "a text field");
+  const [back] = decode(JSON.parse(JSON.stringify(encode(await materialize([form]))))) as [FormData];
+  const file = back instanceof FormData ? back.get("file") : null;
+  ok("a FormData comes back a FormData", back instanceof FormData);
+  ok("its file comes back a File, with its name and type", file instanceof File && file.name === "hsn-sac.xlsx" && file.type.includes("spreadsheetml"));
+  ok("with every byte", file instanceof File && Buffer.from(await file.arrayBuffer()).equals(Buffer.from(bytes)));
+  ok("its text fields come back text", back.get("note") === "a text field");
+  const [lone] = decode(JSON.parse(JSON.stringify(encode(await materialize([new File([bytes], "a.bin")]))))) as [File];
+  ok("a File on its own comes back a File", lone instanceof File && lone.size === bytes.length);
+}
+
+void uploads().then(() => {
+  console.log(failures ? `\n${failures} failed.\n` : "\nAll passed.\n");
+  process.exit(failures ? 1 : 0);
+});
