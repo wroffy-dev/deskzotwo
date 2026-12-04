@@ -6,9 +6,10 @@ import { microsoftApp, microsoftRefresh, sendWithGraph } from "@/lib/mail/micros
 import { googleRefresh, rawMessage, sendWithGmail } from "@/lib/mail/google";
 import { regionOfAccountsServer, sendWithZoho, zohoRefresh } from "@/lib/mail/zoho";
 import { markMailboxBroken } from "@/lib/mail/store";
-import { googleApp, mailProviders, zohoApp } from "@/lib/workplace/settings";
+import { googleApp, mailProviders, WORKPLACE_INTEGRATION, zohoApp } from "@/lib/workplace/settings";
 import { MAIL_NAMES, PROVIDER_NAMES, SIGN_IN_NAMES, type WorkplaceProvider, type ZohoRegion } from "@/lib/workplace/providers";
 import type { OutgoingMail, ProviderSend, SendOutcome, TokenOutcome } from "@/lib/mail/types";
+import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * A person's own mailbox, whichever provider: Outlook (microsoft.ts), Gmail (google.ts) or Zoho Mail
@@ -73,6 +74,8 @@ export async function workplaceAccess(userId: string, force = false): Promise<Ac
     select: { provider: true, mailbox: true, displayName: true, refreshTokenCipher: true, accessTokenCipher: true, accessTokenExpiresAt: true, brokenAt: true, scopes: true },
   });
   if (!c) return { ok: false, error: "Connect your mailbox first — My profile → Email.", reconnect: true };
+  // Switched off by the company, not withdrawn by the person: nothing to reconnect — it works again once it's on.
+  if (!(await integrationSwitchedOn(WORKPLACE_INTEGRATION[c.provider]))) return { ok: false, error: integrationOffMessage(WORKPLACE_INTEGRATION[c.provider]), reconnect: false };
   if (!(await mailProviders()).includes(c.provider)) {
     return { ok: false, error: `Your company doesn't send mail through ${PROVIDER_NAMES[c.provider]} any more. Connect the mailbox it uses from My profile.`, reconnect: true };
   }

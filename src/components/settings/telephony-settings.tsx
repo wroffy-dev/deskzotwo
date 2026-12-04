@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   connectCallerdesk,
   deleteTelephonyRoute,
+  connectKnowlarity,
   disconnectTelephony,
   newWebhookAddress,
   saveMissedCallsPerson,
@@ -18,26 +20,38 @@ import {
 import type { TelephonyMember } from "@/lib/telephony/types";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input, Label } from "@/components/ui/input";
+import { Input, Label, Select } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { useClock } from "@/components/time/clock-provider";
 import { confirmAction } from "@/components/ui/confirm";
 
+type Provider = "CALLERDESK" | "KNOWLARITY";
+const NAMES: Record<Provider, string> = { CALLERDESK: "CallerDesk", KNOWLARITY: "Knowlarity" };
+const CHANNELS = ["Basic", "Advance", "Premium", "Enterprise"] as const;
+
 /**
- * Settings › Cloud calling (owner, 26 Oct 2026 — src/lib/telephony): the CallerDesk account, its webhook's
- * address, which CallerDesk member each person is, and who a missed call nobody owns goes to — each saved on its own.
+ * Settings › Cloud calling (owner, 26 Oct 2026 — src/lib/telephony): the account — CallerDesk's or, since 4 Dec 2026,
+ * Knowlarity's, one at a time — its webhook's address, whose phone is whose, and who a missed call nobody owns goes
+ * to — each saved on its own.
  */
 export function TelephonySettings({ view }: { view: TelephonyView }) {
   if (!view.migrated) {
     return <p className="text-sm text-muted">This workspace is still being updated for cloud calling. Come back in a few minutes.</p>;
   }
+  const current = view.connection;
   return (
     <div className="space-y-6">
-      <AccountCard view={view} />
-      {view.connection && (
+      {current && !current.switchedOn && (
+        <p className="rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm text-muted">
+          {current.name} is switched off in <Link href="/settings/integrations" className="underline">Settings › Integrations</Link>: Call buttons don&apos;t ring through it and no calls
+          come in until it&apos;s switched back on — then the calls from the time it was off are read in.
+        </p>
+      )}
+      {current ? current.provider === "KNOWLARITY" ? <KnowlarityCard view={view} /> : <AccountCard view={view} /> : <ProviderChoice view={view} />}
+      {current && (
         <>
-          <WebhookCard url={view.connection.webhookUrl} />
-          <MembersCard view={view} />
+          <WebhookCard url={current.webhookUrl} provider={current.provider} />
+          {current.provider === "KNOWLARITY" ? <KnowlarityAgentsCard view={view} /> : <MembersCard view={view} />}
           <RoutesCard view={view} />
           <MissedCallsCard view={view} />
         </>
@@ -75,16 +89,128 @@ const keyOf = (n: string | null | undefined) => {
   return d.length >= 10 ? d.slice(-10) : null;
 };
 
-// ─── The account ─────────────────────────────────────────────────────────────────────────────
+// ─── Which provider ──────────────────────────────────────────────────────────────────────────
+
+/** Nothing connected: CallerDesk or Knowlarity — whichever is switched on in Settings › Integrations. */
+function ProviderChoice({ view }: { view: TelephonyView }) {
+  const offered = (["CALLERDESK", "KNOWLARITY"] as const).filter((p) => view.switchedOn[p]);
+  const [choice, setChoice] = useState<Provider | null>(offered[0] ?? null);
+  if (!choice) {
+    return (
+      <p className="text-sm text-muted">
+        CallerDesk and Knowlarity are both switched off in <Link href="/settings/integrations" className="underline">Settings › Integrations</Link>. Switch one on there to connect it.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm font-medium text-text">Your cloud calling provider</legend>
+        <div className="flex flex-wrap gap-2">
+          {(["CALLERDESK", "KNOWLARITY"] as const).map((p) => (
+            <label
+              key={p}
+              className={`flex min-w-48 flex-1 cursor-pointer items-start gap-2 rounded-base border p-3 text-sm ${choice === p ? "border-brand bg-surface-sunken" : "border-line"} ${view.switchedOn[p] ? "" : "cursor-not-allowed opacity-60"}`}
+            >
+              <input type="radio" name="telephony-provider" className="mt-0.5 h-4 w-4" checked={choice === p} disabled={!view.switchedOn[p]} onChange={() => setChoice(p)} />
+              <span>
+                <span className="block font-medium text-text">{NAMES[p]}</span>
+                <span className="block text-xs text-muted">
+                  {!view.switchedOn[p] ? "Switched off in Settings › Integrations" : p === "CALLERDESK" ? "One API key from CallerDesk." : "SuperReceptionist — its SR API key and an application access key."}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-subtle">One account at a time. Calls already logged stay if you move from one to the other.</p>
+      </fieldset>
+      {choice === "KNOWLARITY" ? <KnowlarityCard view={view} /> : <AccountCard view={view} />}
+    </div>
+  );
+}
+
+/** What it does here (owner, 30 Oct 2026): calls and recordings always; outgoing and incoming as chosen. */
+function WhatItDoes(props: { name: string; outgoing: boolean; setOutgoing: (v: boolean) => void; incoming: boolean; setIncoming: (v: boolean) => void }) {
+  const { name } = props;
+  return (
+    <fieldset className="space-y-2 sm:col-span-2">
+      <legend className="mb-1 text-sm font-medium text-text">What {name} does here</legend>
+      <label className="flex items-start gap-2 text-sm text-text">
+        <input type="checkbox" checked disabled className="mt-0.5 h-4 w-4" />
+        <span>
+          Calls and recordings
+          <span className="block text-xs text-muted">Always: every call on your {name} numbers, in and out, comes to Calls with its recording.</span>
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm text-text">
+        <input type="checkbox" checked={props.outgoing} onChange={(e) => props.setOutgoing(e.target.checked)} className="mt-0.5 h-4 w-4" />
+        <span>
+          Outgoing — Call buttons ring through {name}
+          <span className="block text-xs text-muted">{name} rings your phone, then the customer, who sees the business number. Off, Call buttons stay as they are.</span>
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm text-text">
+        <input type="checkbox" checked={props.incoming} onChange={(e) => props.setIncoming(e.target.checked)} className="mt-0.5 h-4 w-4" />
+        <span>
+          Incoming — a customer&apos;s missed call becomes a callback
+          <span className="block text-xs text-muted">For the company&apos;s owner, due at once. Off, missed calls are only logged.</span>
+        </span>
+      </label>
+      <p className="text-xs text-subtle">Both off is reports only.</p>
+    </fieldset>
+  );
+}
+
+/** Read calls now, Change and Disconnect — for whichever provider is connected. */
+function LineButtons({ name, connected, open, setOpen, pending, run }: { name: string; connected: boolean; open: boolean; setOpen: (f: (o: boolean) => boolean) => void } & Pick<ReturnType<typeof useSave>, "pending" | "run">) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {connected && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={pending}
+          onClick={() =>
+            run(
+              () => syncTelephonyNow().then((r) => (r.ok ? { ok: true as const, done: `${r.data.calls} calls read, ${r.data.logged} logged${r.data.done ? "." : " — the rest on the next read."}${r.data.note ? ` (${r.data.note})` : ""}` } : r)),
+              "Read.",
+            )
+          }
+        >
+          Read calls now
+        </Button>
+      )}
+      <Button type="button" variant="secondary" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {connected ? "Change" : "Connect"}
+      </Button>
+      {connected && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={pending}
+          onClick={async () => {
+            if (!(await confirmAction(`Disconnect ${name}? Its key is wiped, Call buttons stop ringing through it and new calls stop coming in. The calls already logged stay.`))) return;
+            run(() => disconnectTelephony().then((r) => (r.ok ? { ok: true as const } : r)), `${name} disconnected.`);
+          }}
+        >
+          Disconnect
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// ─── CallerDesk ──────────────────────────────────────────────────────────────────────────────
 
 function AccountCard({ view }: { view: TelephonyView }) {
   const clock = useClock();
   const { pending, run, messages } = useSave();
-  const current = view.connection;
+  const current = view.connection?.provider === "CALLERDESK" ? view.connection : null;
   const [open, setOpen] = useState(!current);
   const [authCode, setAuthCode] = useState("");
   const [deskphone, setDeskphone] = useState(current?.deskphone ?? "");
-  // What it does here (owner, 30 Oct 2026): calls and recordings always; outgoing and incoming as chosen.
   const [outgoing, setOutgoing] = useState(!current || !!current.deskphone);
   const [incoming, setIncoming] = useState(current?.incomingCallbacks ?? true);
 
@@ -146,69 +272,11 @@ function AccountCard({ view }: { view: TelephonyView }) {
               </p>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            {current && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={pending}
-                onClick={() =>
-                  run(
-                    () => syncTelephonyNow().then((r) => (r.ok ? { ok: true as const, done: `${r.data.calls} calls read, ${r.data.logged} logged${r.data.done ? "." : " — the rest on the next read."}${r.data.note ? ` (${r.data.note})` : ""}` } : r)),
-                    "Read.",
-                  )
-                }
-              >
-                Read calls now
-              </Button>
-            )}
-            <Button type="button" variant="secondary" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-              {current ? "Change" : "Connect"}
-            </Button>
-            {current && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={pending}
-                onClick={async () => {
-                  if (!(await confirmAction("Disconnect CallerDesk? Its key is wiped, Call buttons stop ringing through it and new calls stop coming in. The calls already logged stay."))) return;
-                  run(() => disconnectTelephony().then((r) => (r.ok ? { ok: true as const } : r)), "CallerDesk disconnected.");
-                }}
-              >
-                Disconnect
-              </Button>
-            )}
-          </div>
+          <LineButtons name="CallerDesk" connected={!!current} open={open} setOpen={setOpen} pending={pending} run={run} />
         </div>
         {open && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <fieldset className="space-y-2 sm:col-span-2">
-              <legend className="mb-1 text-sm font-medium text-text">What CallerDesk does here</legend>
-              <label className="flex items-start gap-2 text-sm text-text">
-                <input type="checkbox" checked disabled className="mt-0.5 h-4 w-4" />
-                <span>
-                  Calls and recordings
-                  <span className="block text-xs text-muted">Always: every call on your CallerDesk numbers, in and out, comes to Calls with its recording.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-text">
-                <input type="checkbox" checked={outgoing} onChange={(e) => setOutgoing(e.target.checked)} className="mt-0.5 h-4 w-4" />
-                <span>
-                  Outgoing — Call buttons ring through CallerDesk
-                  <span className="block text-xs text-muted">CallerDesk rings your phone, then the customer, who sees the business number. Off, Call buttons stay as they are.</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm text-text">
-                <input type="checkbox" checked={incoming} onChange={(e) => setIncoming(e.target.checked)} className="mt-0.5 h-4 w-4" />
-                <span>
-                  Incoming — a customer&apos;s missed call becomes a callback
-                  <span className="block text-xs text-muted">For the company&apos;s owner, due at once. Off, missed calls are only logged.</span>
-                </span>
-              </label>
-              <p className="text-xs text-subtle">Both off is reports only.</p>
-            </fieldset>
+            <WhatItDoes name="CallerDesk" outgoing={outgoing} setOutgoing={setOutgoing} incoming={incoming} setIncoming={setIncoming} />
             <div className="space-y-1.5">
               <Label htmlFor="cd-key">API key</Label>
               <Input id="cd-key" type="password" value={authCode} onChange={(e) => setAuthCode(e.target.value)} placeholder={current ? "Unchanged" : ""} autoComplete="new-password" />
@@ -232,20 +300,218 @@ function AccountCard({ view }: { view: TelephonyView }) {
   );
 }
 
+// ─── Knowlarity ──────────────────────────────────────────────────────────────────────────────
+
+function KnowlarityCard({ view }: { view: TelephonyView }) {
+  const clock = useClock();
+  const { pending, run, messages } = useSave();
+  const current = view.connection?.provider === "KNOWLARITY" ? view.connection : null;
+  const [open, setOpen] = useState(!current);
+  const [srKey, setSrKey] = useState("");
+  const [appKey, setAppKey] = useState("");
+  const [channel, setChannel] = useState<string>(current?.channel ?? "Basic");
+  const [number, setNumber] = useState(current?.deskphone ?? "");
+  const [outgoing, setOutgoing] = useState(!current || !!current.deskphone);
+  const [incoming, setIncoming] = useState(current?.incomingCallbacks ?? true);
+
+  const save = () =>
+    run(
+      () =>
+        connectKnowlarity({ srKey: srKey.trim(), appKey: appKey.trim(), channel, number: outgoing ? number.trim() : "", outgoing, incomingCallbacks: incoming }).then((r) => {
+          if (!r.ok) return r;
+          setSrKey("");
+          setAppKey("");
+          setOpen(false);
+          const said = current ? "Knowlarity saved." : "Knowlarity connected. Its last 30 days of calls are read in over the next few minutes.";
+          return { ok: true as const, done: r.data.warning ? `${said} ${r.data.warning}` : said };
+        }),
+      "Knowlarity saved.",
+    );
+
+  return (
+    <Card>
+      <CardHeader className="text-sm font-medium text-text">Knowlarity</CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted">
+          Connect your Knowlarity SuperReceptionist account and a Call button can ring through your business number: Knowlarity rings your phone first, then the customer, who sees the
+          business number. Every call on the account — made here, made in Knowlarity, or a customer ringing in — comes back from Knowlarity&apos;s call log: calls to people on file are
+          logged on Calls as whoever took them, and a missed one becomes a callback.
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-base border border-line p-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-medium text-text">Knowlarity{current?.channel ? ` · ${current.channel}` : ""}</span>
+              {current ? <Badge tone={current.lastError ? "amber" : "green"}>{current.lastError ? "Needs attention" : "Connected"}</Badge> : <Badge>Not connected</Badge>}
+            </div>
+            {current && (
+              <p className="text-xs text-muted">
+                {current.deskphone ? (
+                  <>
+                    Outgoing from <span className="font-mono">{current.deskphone}</span>
+                  </>
+                ) : (
+                  "No outgoing"
+                )}
+                {current.incomingCallbacks ? " · missed calls become callbacks" : " · no callbacks"} · calls and recordings · connected {clock.date(current.connectedAt)} · {current.callsKept} calls kept
+                {current.lastSyncAt ? ` · calls last read ${clock.dateTime(current.lastSyncAt)}` : " · calls not read yet"}
+                {current.lastError ? <span className="text-danger"> · {current.lastError}</span> : null}
+              </p>
+            )}
+          </div>
+          <LineButtons name="Knowlarity" connected={!!current} open={open} setOpen={setOpen} pending={pending} run={run} />
+        </div>
+        {open && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <WhatItDoes name="Knowlarity" outgoing={outgoing} setOutgoing={setOutgoing} incoming={incoming} setIncoming={setIncoming} />
+            <div className="space-y-1.5">
+              <Label htmlFor="kn-sr-key">SR API key</Label>
+              <Input id="kn-sr-key" type="password" value={srKey} onChange={(e) => setSrKey(e.target.value)} placeholder={current ? "Unchanged" : ""} autoComplete="new-password" />
+              <p className="text-xs text-muted">Your SuperReceptionist account&apos;s API key, from its settings. Kept encrypted and never shown again.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="kn-app-key">Application access key</Label>
+              <Input id="kn-app-key" type="password" value={appKey} onChange={(e) => setAppKey(e.target.value)} placeholder={current ? "Unchanged" : ""} autoComplete="new-password" />
+              <p className="text-xs text-muted">From Knowlarity&apos;s developer portal (developer.knowlarity.com) — the key it calls x-api-key. Kept encrypted too.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="kn-channel">Plan channel</Label>
+              <Select id="kn-channel" value={channel} onChange={(e) => setChannel(e.target.value)}>
+                {CHANNELS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </Select>
+              <p className="text-xs text-muted">The plan your Knowlarity account is on — its API addresses are under it. Most accounts are Basic.</p>
+            </div>
+            <div className={outgoing ? "space-y-1.5" : "hidden"}>
+              <Label htmlFor="kn-number">Business number to call from</Label>
+              <Input id="kn-number" value={number} onChange={(e) => setNumber(e.target.value)} placeholder="The account's first number" className="font-mono" autoComplete="off" />
+              <p className="text-xs text-muted">One of your Knowlarity numbers (its &quot;k_number&quot;). Left empty, the first one on the account.</p>
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="button" disabled={pending} onClick={save}>
+                {pending ? "Trying the keys…" : current ? "Save" : "Connect Knowlarity"}
+              </Button>
+            </div>
+          </div>
+        )}
+        {messages}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Whose phone is whose on Knowlarity: it rings an agent's own phone, and doesn't say an agent's number — so it's typed here. */
+function KnowlarityAgentsCard({ view }: { view: TelephonyView }) {
+  const byUser = new Map(view.agents.map((a) => [a.userId, a]));
+  // People with a number first, then the rest by name.
+  const people = [...view.people].sort((a, b) => Number(byUser.has(b.id)) - Number(byUser.has(a.id)) || a.name.localeCompare(b.name));
+  return (
+    <Card>
+      <CardHeader className="text-sm font-medium text-text">Whose phone is whose</CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted">
+          Knowlarity rings an agent&apos;s own phone. Give each person who takes or makes calls the number they&apos;re added with as an agent on your Knowlarity account: calls their phone
+          took are logged as theirs, and only people with a number here get &quot;Call through Knowlarity&quot; in a call dialog.
+        </p>
+        {view.seenAgents.length > 0 && (
+          <p className="text-xs text-muted">
+            Agents&apos; numbers on Knowlarity&apos;s calls lately:{" "}
+            {view.seenAgents.map((s, i) => (
+              <span key={s.number}>
+                {i > 0 && ", "}
+                <span className="font-mono">{s.number}</span>
+                {s.name ? ` (${s.name})` : ""}
+              </span>
+            ))}
+            .
+          </p>
+        )}
+        <datalist id="kn-seen-agents">
+          {view.seenAgents.map((s) => (
+            <option key={s.number} value={s.number}>
+              {s.name ?? ""}
+            </option>
+          ))}
+        </datalist>
+        {people.length === 0 ? (
+          <p className="text-sm text-muted">Nobody is on the team yet.</p>
+        ) : (
+          <div className="divide-y divide-line rounded-base border border-line">
+            {people.map((p) => (
+              <AgentRow key={p.id} person={p} current={byUser.get(p.id)?.memberNumber ?? ""} />
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AgentRow({ person, current }: { person: TelephonyView["people"][number]; current: string }) {
+  const { pending, run, messages } = useSave();
+  const [value, setValue] = useState(current);
+  const save = (number: string) => run(() => saveTelephonyAgent({ userId: person.id, memberId: "", number }).then((r) => (r.ok ? { ok: true as const } : r)), number ? "Saved." : "Removed.");
+  const suggestion = !current && person.phone && keyOf(person.phone) ? person.phone : null;
+  return (
+    <div className="space-y-1 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-text">{person.name}</p>
+          <p className="text-xs text-muted">{current ? <span className="font-mono">{current}</span> : "No number — not an agent here"}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {suggestion && (
+            <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => {
+                setValue(suggestion);
+                save(suggestion);
+              }}>
+              Use {suggestion}
+            </Button>
+          )}
+          <Input
+            aria-label={`${person.name}'s agent number`}
+            list="kn-seen-agents"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="+91…"
+            className="w-44 font-mono"
+            autoComplete="off"
+          />
+          <Button type="button" size="sm" variant="secondary" disabled={pending || value.trim() === current} onClick={() => save(value.trim())}>
+            {value.trim() || !current ? "Save" : "Remove"}
+          </Button>
+        </div>
+      </div>
+      {messages}
+    </div>
+  );
+}
+
 // ─── The webhook ─────────────────────────────────────────────────────────────────────────────
 
-function WebhookCard({ url }: { url: string }) {
+function WebhookCard({ url, provider }: { url: string; provider: Provider }) {
   const { pending, run, messages } = useSave();
   const [copied, setCopied] = useState(false);
+  const name = NAMES[provider];
   return (
     <Card>
       <CardHeader className="text-sm font-medium text-text">Calls as they happen</CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-sm text-muted">
-          Without anything more, calls are read from CallerDesk every five minutes. To have each one here the moment it ends, add this address in CallerDesk: API &amp; Integration ›
-          Webhooks › Create Webhook, and tick <strong>Call Report</strong> and <strong>Live Call</strong>. CallerDesk&apos;s webhooks are a paid add-on — ask your CallerDesk account
-          manager if you don&apos;t see them.
-        </p>
+        {provider === "KNOWLARITY" ? (
+          <p className="text-sm text-muted">
+            Without anything more, calls are read from Knowlarity&apos;s call log every five minutes. To have each one here the moment it ends — and a customer&apos;s call shown to whoever
+            it rings while it rings — Knowlarity can post each call&apos;s details (its CDR and live call events) to this address. Ask your Knowlarity account manager to set it as your
+            account&apos;s webhook.
+          </p>
+        ) : (
+          <p className="text-sm text-muted">
+            Without anything more, calls are read from CallerDesk every five minutes. To have each one here the moment it ends, add this address in CallerDesk: API &amp; Integration ›
+            Webhooks › Create Webhook, and tick <strong>Call Report</strong> and <strong>Live Call</strong>. CallerDesk&apos;s webhooks are a paid add-on — ask your CallerDesk account
+            manager if you don&apos;t see them.
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <Input readOnly value={url} className="min-w-0 flex-1 font-mono text-xs" onFocus={(e) => e.currentTarget.select()} aria-label="Webhook address" />
           <Button
@@ -267,16 +533,16 @@ function WebhookCard({ url }: { url: string }) {
             size="sm"
             disabled={pending}
             onClick={async () => {
-              if (!(await confirmAction("Make a new address? The old one stops working at once — put the new one in CallerDesk straight after."))) return;
-              run(() => newWebhookAddress().then((r) => (r.ok ? { ok: true as const } : r)), "New address made. Put it in CallerDesk in place of the old one.");
+              if (!(await confirmAction(`Make a new address? The old one stops working at once — put the new one in ${name} straight after.`))) return;
+              run(() => newWebhookAddress().then((r) => (r.ok ? { ok: true as const } : r)), `New address made. Put it in ${name} in place of the old one.`);
             }}
           >
             New address
           </Button>
         </div>
         <p className="text-xs text-muted">
-          The address is a secret: anybody holding it could send call notices. They&apos;d log nothing — every call is checked against CallerDesk&apos;s own call list before it&apos;s
-          believed — but make a new one if it gets out.
+          The address is a secret: anybody holding it could send call notices. They&apos;d log nothing — every call is checked against {name}&apos;s own call {provider === "KNOWLARITY" ? "log" : "list"}{" "}
+          before it&apos;s believed — but make a new one if it gets out.
         </p>
         {messages}
       </CardContent>
@@ -284,7 +550,7 @@ function WebhookCard({ url }: { url: string }) {
   );
 }
 
-// ─── Who is who ──────────────────────────────────────────────────────────────────────────────
+// ─── Who is who (CallerDesk) ─────────────────────────────────────────────────────────────────
 
 function MembersCard({ view }: { view: TelephonyView }) {
   const { pending, run, messages } = useSave();

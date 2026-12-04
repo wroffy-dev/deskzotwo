@@ -24,6 +24,7 @@ A: The Company group has:
 - **Plan & billing** — your plan, payments and invoices.
 - **Custom domain** — reach the workspace at your own web address.
 - **Modules** — which parts of the app are switched on.
+- **Integrations** — every outside service Deskzo connects to, with a switch for each.
 - **Deskzo AI** — the AI copilot and its credits.
 - **Your company's guides** and **Company news**.
 - **Document emails** — the message sent with emailed proposals and invoices.
@@ -38,7 +39,7 @@ A: Go to Settings → Branding. You can change the app's own name, logo, colour 
 A: Go to Settings → Wording. For each word (Lead, Company, Customer, Contact, Order, Item, Ticket, Vendor, Visit, Renewal) enter your own singular, plural and "a/an". You can also rename the order statuses. Click **Save the wording**. The menu, page titles and buttons then use your words. Everything works the same. To undo, use the button that goes back to the app's own words. You need the **Change organisation settings** permission.
 
 ## Q: What are industry templates?
-A: Settings → Industry templates gives you a ready setup for your kind of business, such as system integrators, real estate, IT services, manufacturing or software resellers. A template applies a pipeline, order steps, wording and custom fields in one go. It adds and renames things; it never deletes. You can change every part afterwards.
+A: Settings → Industry templates gives you a ready setup for your kind of business, such as system integrators, real estate developers, real estate brokers, IT services, manufacturing or software resellers. A template applies a pipeline, order steps, wording and custom fields in one go. It adds and renames things; it never deletes. You can change every part afterwards.
 
 ## Q: How do I switch a module on or off?
 A: 1. Go to Settings → Modules.
@@ -48,6 +49,15 @@ Switching a module off hides its pages and its place in the sidebar for everyone
 
 ## Q: Why can't I switch on a module in Settings → Modules?
 A: There are two reasons. A module marked **Not in your plan** is not part of your workspace's plan, so its switch is locked off. Only a plan change adds it; ask the workspace owner to upgrade in Settings → Plan & billing. A module marked **Core — always on**, such as Companies & Contacts, cannot be switched off.
+
+## Q: How do I switch an integration on or off?
+A: 1. Go to Settings → Integrations.
+2. Find the integration: search, or pick a category on the left, such as Calling, Lead sources or Payments. **In use here** shows the ones connected now.
+3. Use the switch on its card. Deskzo asks first, and says what stops.
+Switching one off stops it everywhere at once. Its buttons, its syncing and its webhooks all stop, and the record it already made stays. For example, CallerDesk off means Call buttons stop dialling and calls stop being logged. WhatsApp off means nothing is sent, but customers' messages still arrive. Razorpay off means no new pay links, but payments on links already sent are still recorded. Google Workspace off stops mailboxes and calendars, but signing in with Google still works. Each card's **Set up** or **Settings** link opens that integration's own settings page. You need the **Change organisation settings** permission.
+
+## Q: What do the labels on an integration's card mean?
+A: **Connected** — switched on and set up, and the card says how, such as "1 key sending leads". **Not set up** — switched on, but nothing is connected yet; **Set up** takes you there. **Switched off** — an admin turned it off, and the card says who and when. **Not in your plan** — it works inside a module your plan doesn't include, so it can't be switched on until the plan changes. **Coming soon** — on the way, with no switch yet: Knowlarity, MSG91, JustDial, 99acres, MagicBricks and Housing.com.
 
 ## Q: A page says "This module is currently disabled". What does it mean?
 A: The module is in your plan but an admin has switched it off. Ask an admin to switch it on in Settings → Modules. If the page says the module "isn't part of this workspace's plan", the workspace owner must upgrade the plan instead.

@@ -15,7 +15,7 @@ export default async function Page() {
   return (
     <SettingsPage
       settingsKey="telephony"
-      description="Your CallerDesk account: Call buttons ring through your business number, and every call on it — answered, missed, from customers on file or not — comes back to Calls."
+      description="Your CallerDesk or Knowlarity account: Call buttons ring through your business number, and every call on it — answered, missed, from customers on file or not — comes back to Calls."
     >
       <Overview />
     </SettingsPage>

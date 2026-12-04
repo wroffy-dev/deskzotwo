@@ -7,8 +7,8 @@ import { readCallsNow } from "@/actions/telephony";
 import { useClock } from "@/components/time/clock-provider";
 
 /**
- * "Read calls now" on the Calls pages (owner, 31 Oct 2026 — src/actions/telephony.ts `readCallsNow`): CallerDesk's
- * calls fetched without waiting for the five-minute read, with when they were last read beside it.
+ * "Read calls now" on the Calls pages (owner, 31 Oct 2026 — src/actions/telephony.ts `readCallsNow`): the cloud
+ * calling provider's calls (CallerDesk's or Knowlarity's) fetched without waiting for the five-minute read, with when they were last read beside it.
  */
 export function ReadCallsNow({ lastRead }: { lastRead: Date | string | null }) {
   const router = useRouter();
@@ -37,7 +37,7 @@ export function ReadCallsNow({ lastRead }: { lastRead: Date | string | null }) {
         className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 py-1 text-sm text-muted transition-colors hover:text-text disabled:opacity-60"
       >
         <RefreshCw aria-hidden="true" className={`h-3.5 w-3.5 ${pending ? "animate-spin" : ""}`} />
-        {pending ? "Reading CallerDesk…" : "Read calls now"}
+        {pending ? "Reading calls…" : "Read calls now"}
       </button>
       {said ? (
         <span role="status" className={`text-xs ${said.tone === "error" ? "text-danger" : "text-subtle"}`}>

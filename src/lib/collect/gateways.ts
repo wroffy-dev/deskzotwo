@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { notMigratedYet } from "@/lib/not-migrated";
 import type { GatewayKeys } from "@/lib/collect/gateway-api";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * The gateways a workspace has connected (src/lib/collect/gateway-api.ts): at most one Razorpay and one
@@ -16,11 +17,24 @@ const SELECT = { id: true, provider: true, mode: true, keyId: true, bankAccountI
 /** Every gateway connected and switched on. None where the workspace isn't migrated. */
 export async function activeGateways(): Promise<ConnectedGateway[]> {
   try {
-    return await db.paymentGateway.findMany({ where: { active: true }, orderBy: [{ isDefault: "desc" }, { connectedAt: "asc" }], select: SELECT });
+    const rows = await db.paymentGateway.findMany({ where: { active: true }, orderBy: [{ isDefault: "desc" }, { connectedAt: "asc" }], select: SELECT });
+    return await switchedOnGateways(rows);
   } catch (err) {
     if (notMigratedYet(err)) return [];
     throw err;
   }
+}
+
+/** Settings › Integrations' key for each gateway. */
+export const GATEWAY_INTEGRATION: Record<PaymentGateway["provider"], string> = { RAZORPAY: "razorpay", CASHFREE: "cashfree" };
+
+/**
+ * Without the ones the company switched off in Settings › Integrations: no new link is made through them. The keys
+ * themselves (gatewayKeys) stay readable, so a payment on a link already sent is still verified and recorded.
+ */
+async function switchedOnGateways<T extends { provider: PaymentGateway["provider"] }>(rows: T[]): Promise<T[]> {
+  const on = await Promise.all(rows.map((r) => integrationSwitchedOn(GATEWAY_INTEGRATION[r.provider])));
+  return rows.filter((_, n) => on[n]);
 }
 
 /** The one new links are made in: the default, else the only one. */
@@ -40,8 +54,8 @@ export const GATEWAY_HOME_CURRENCY = "INR";
  */
 export async function internationalGatewayIds(): Promise<Set<string>> {
   try {
-    const rows = await db.paymentGateway.findMany({ where: { active: true, internationalOn: true }, select: { id: true } });
-    return new Set(rows.map((r) => r.id));
+    const rows = await db.paymentGateway.findMany({ where: { active: true, internationalOn: true }, select: { id: true, provider: true } });
+    return new Set((await switchedOnGateways(rows)).map((r) => r.id));
   } catch (err) {
     if (notMigratedYet(err)) return new Set();
     throw err;

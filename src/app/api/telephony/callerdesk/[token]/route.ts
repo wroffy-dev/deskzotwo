@@ -8,6 +8,7 @@ import { parseWebhookCall } from "@/lib/telephony/callerdesk";
 import { recordCall } from "@/lib/telephony/ingest";
 import { confirmFromList } from "@/lib/telephony/sync";
 import { announceCall } from "@/lib/telephony/live";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * CallerDesk's webhook (owner, 26 Oct 2026 — src/lib/telephony): a Live Call as a call starts, a Call Report
@@ -40,9 +41,12 @@ async function fieldsOf(request: Request): Promise<Record<string, unknown>> {
 async function handle(request: Request, token: string) {
   if (!/^[A-Za-z0-9_-]{24,100}$/.test(token)) return NextResponse.json({ ok: false }, { status: 404 });
   try {
-    const connection = await db.telephonyConnection.findUnique({ where: { webhookTokenHash: await digestSecret(token) }, select: { id: true, active: true } });
-    if (!connection?.active) return NextResponse.json({ ok: false }, { status: 404 });
+    const connection = await db.telephonyConnection.findUnique({ where: { webhookTokenHash: await digestSecret(token) }, select: { id: true, active: true, provider: true } });
+    // Knowlarity's address is its own (src/app/api/telephony/knowlarity/[token]).
+    if (!connection?.active || connection.provider !== "CALLERDESK") return NextResponse.json({ ok: false }, { status: 404 });
     if (!(await moduleAvailableForTenant("calls"))) return NextResponse.json({ ok: true, ignored: "calls are off" });
+    // Switched off in Settings › Integrations: answered, so CallerDesk doesn't retry, and nothing logged.
+    if (!(await integrationSwitchedOn("callerdesk"))) return NextResponse.json({ ok: true, ignored: "CallerDesk is switched off" });
 
     const call = parseWebhookCall(await fieldsOf(request));
     if (!call) return NextResponse.json({ ok: true, ignored: "not a call" });

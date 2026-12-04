@@ -28,6 +28,8 @@ import {
   Landmark,
   LayoutGrid,
   Link2,
+  Blocks,
+  Store,
   MessageSquareHeart,
   Globe,
   LifeBuoy,
@@ -196,7 +198,7 @@ export const SETTINGS: SettingsSection[] = [
           {
             key: "industry-templates",
             label: "Industry templates",
-            description: "Start from how your kind of business works — a pipeline, order steps, words and fields for system integrators, IT services, software resellers, manufacturing, distribution, logistics, certification bodies, CA and consulting firms, staffing, training, agencies, solar, medical equipment or real estate.",
+            description: "Start from how your kind of business works — a pipeline, order steps, words and fields for system integrators, IT services, software resellers, manufacturing, distribution, logistics, certification bodies, CA and consulting firms, staffing, training, agencies, solar, medical equipment, real estate developers or real estate brokers.",
             href: "/settings/industry-templates",
             icon: LayoutTemplate,
             permission: "settings.manage",
@@ -231,6 +233,15 @@ export const SETTINGS: SettingsSection[] = [
             description: "Which parts of the app exist. Switching one off hides it everywhere.",
             href: "/settings/modules",
             icon: LayoutGrid,
+            permission: "settings.manage",
+          },
+          {
+            // Owner, 4 Dec 2026: every outside service in one marketplace, each switched on or off here (src/lib/integrations).
+            key: "integrations",
+            label: "Integrations",
+            description: "Every app Deskzo connects to — calling, SMS and WhatsApp, lead portals, payments, accounting — with a switch for each.",
+            href: "/settings/integrations",
+            icon: Blocks,
             permission: "settings.manage",
           },
           {
@@ -582,6 +593,16 @@ export const SETTINGS: SettingsSection[] = [
             permission: "settings.manage",
           },
           {
+            // Owner, 4 Dec 2026: the company's MSG91 account, and reminders by SMS, each switched on here (src/lib/msg91).
+            key: "sms-messages",
+            label: "SMS messages",
+            description: "Connect MSG91: renewal, payment and appointment reminders go by SMS too, on your DLT-approved templates — each off until you switch it on.",
+            href: "/settings/sms-messages",
+            icon: Smartphone,
+            permission: "settings.manage",
+            countryFeature: "msg91",
+          },
+          {
             // Owner, 26 Oct 2026: what happens to a subscription nobody renewed (src/lib/renewal-lapse.ts).
             key: "renewals",
             label: "Renewals",
@@ -592,10 +613,10 @@ export const SETTINGS: SettingsSection[] = [
             module: "renewals",
           },
           {
-            // Owner, 26 Oct 2026: the business's cloud telephony — CallerDesk first (src/lib/telephony).
+            // Owner, 26 Oct 2026: the business's cloud telephony — CallerDesk first, Knowlarity since 4 Dec 2026 (src/lib/telephony).
             key: "telephony",
             label: "Cloud calling",
-            description: "Connect CallerDesk: Call buttons ring through your business number, and every call on it — answered or missed — is logged on Calls.",
+            description: "Connect CallerDesk or Knowlarity: Call buttons ring through your business number, and every call on it — answered or missed — is logged on Calls.",
             href: "/settings/telephony",
             icon: PhoneCall,
             permission: "settings.manage",
@@ -664,6 +685,17 @@ export const SETTINGS: SettingsSection[] = [
             icon: KeyRound,
             permission: "settings.manage",
             module: "leads",
+          },
+          {
+            // Owner, 4 Dec 2026: buyer enquiries from the company's IndiaMART Lead Manager, into Leads (src/lib/indiamart).
+            key: "indiamart",
+            label: "IndiaMART",
+            description: "Connect your IndiaMART Lead Manager: every buyer enquiry comes into Leads on its own, assigned and scored as a website enquiry is.",
+            href: "/settings/indiamart",
+            icon: Store,
+            permission: "settings.manage",
+            module: "leads",
+            countryFeature: "indiamart",
           },
           {
             key: "developers",

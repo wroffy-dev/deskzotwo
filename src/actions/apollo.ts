@@ -41,7 +41,7 @@ const NO_RIGHT = "Looking up needs the \"Enrich from Apollo or Lusha\" permissio
 export async function apolloSettings(): Promise<ActionResult<ApolloSetup>> {
   const user = await requireUser();
   if (!(await can(user.id, "settings.manage"))) return { ok: false, error: "Only somebody who can change the workspace's settings can connect Apollo." };
-  return { ok: true, data: toPlain(await apolloSetup()) };
+  return { ok: true, data: toPlain(await apolloSetup({ asStored: true })) };
 }
 
 export async function connectApollo(key: string): Promise<ActionResult<null>> {

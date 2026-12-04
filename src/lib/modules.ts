@@ -139,6 +139,10 @@ export const COUNTRY_FEATURES = {
   hsn: ["IN"],
   // India Post's PIN directory (Settings › PIN directory).
   pin: ["IN"],
+  // IndiaMART's Lead Manager (src/lib/indiamart): an Indian marketplace's enquiries.
+  indiamart: ["IN"],
+  // SMS through MSG91 (src/lib/msg91): India's DLT-registered templates.
+  msg91: ["IN"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type CountryFeature = keyof typeof COUNTRY_FEATURES;

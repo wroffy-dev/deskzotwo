@@ -121,7 +121,7 @@ const { MODULE_REGISTRY } = require("../src/lib/modules") as typeof import("../s
 
 function pure() {
   section("Every template is one the settings screens would accept");
-  ok("fourteen of them, each with its own key", INDUSTRY_TEMPLATES.length === 14 && new Set(INDUSTRY_TEMPLATES.map((t) => t.key)).size === 14);
+  ok("fifteen of them, each with its own key", INDUSTRY_TEMPLATES.length === 15 && new Set(INDUSTRY_TEMPLATES.map((t) => t.key)).size === 15);
   for (const t of INDUSTRY_TEMPLATES) {
     const stageProblems = t.stages.map((s, i) => checkStage({ label: s.label, status: s.status, color: "default" }, t.stages.slice(0, i).map((o, j) => ({ id: String(j), pipelineId: "lpip_sales", key: `k${j}`, label: o.label, status: o.status, color: "default", archived: false, requiredFields: [] }))));
     const stepProblems = t.steps.map((s, i) => checkStep({ label: s.label, status: s.status, color: "default" }, t.steps.slice(0, i).map((o, j) => ({ id: String(j), key: `k${j}`, label: o.label, status: o.status, color: "default", archived: false }))));
@@ -141,7 +141,17 @@ function pure() {
     ok(`  keeps a new, a won and a lost stage, each meaning once`, REQUIRED_MEANINGS.every((m) => t.stages.some((s) => s.status === m)) && new Set(t.stages.map((s) => s.status)).size === t.stages.length);
     ok(`  switches on only modules that exist`, t.modules.every((m) => MODULE_REGISTRY.some((r) => r.key === m)));
   }
-  ok("found by key, and nothing else is one", templateOf("real_estate")?.name === "Real estate" && templateOf("crm") === null && templateOf(undefined) === null);
+  ok("found by key, and nothing else is one", templateOf("real_estate")?.name === "Real estate developers" && templateOf("crm") === null && templateOf(undefined) === null);
+  const brokers = templateOf("real_estate_brokers");
+  ok(
+    "brokers: a requirement to a closed deal, deals through to the brokerage, and the brokerage from both sides",
+    brokers?.name === "Real estate brokers" &&
+      brokers.stages[0]?.label === "Requirement" &&
+      brokers.stages.find((s) => s.status === "WON")?.label === "Deal closed" &&
+      brokers.steps.at(-1)?.label === "Brokerage received" &&
+      brokers.terms.order?.one === "Deal" &&
+      ["Brokerage from buyer / tenant", "Brokerage from seller / landlord"].every((l) => brokers.fields.some((f) => f.entity === "ORDER" && f.label === l)),
+  );
 
   section("The pipeline, matched by meaning");
   const si = templateOf("system_integrators")!;

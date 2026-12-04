@@ -600,14 +600,14 @@ enum NotificationType {
 /// A statutory filing marked done (owner, 29 Oct 2026 — src/lib/compliance/deadlines.ts): GSTR-1 for October, TDS for
 /// September. Deskzo doesn't file them; whoever did says so here, and the reminder for it stops.
 model ComplianceFiling {
-  id         String   @id @default(cuid())
+  id        String   @id @default(cuid())
   /// The filing and its period, as the deadlines name it: "GSTR1:2026-10", "TDS26Q:2026-Q2".
-  key        String   @unique
-  filedOn    DateTime @db.Date
-  filedById  String
+  key       String   @unique
+  filedOn   DateTime @db.Date
+  filedById String
   /// What the person noted — an ARN, a challan number.
-  reference  String?
-  createdAt  DateTime @default(now())
+  reference String?
+  createdAt DateTime @default(now())
 
   @@map("compliance_filings")
 }
@@ -1225,29 +1225,29 @@ model VerifiableDocument {
 
 /// Whether a workspace has a public search for its verifiable documents, and whether it finds by company name. One row, "global"; none is both off.
 model VerifiableSettings {
-  id          String   @id @default("global")
-  searchOn    Boolean  @default(false)
-  nameSearch  Boolean  @default(false)
+  id             String   @id @default("global")
+  searchOn       Boolean  @default(false)
+  nameSearch     Boolean  @default(false)
   /// How the public pages look (src/lib/verifiable/design.ts). Logo and colour otherwise come from Branding.
-  template    String   @default("TRUST")
-  heading     String?
-  intro       String?
-  accent      String?
-  contactEmail String?
-  contactPhone String?
+  template       String   @default("TRUST")
+  heading        String?
+  intro          String?
+  accent         String?
+  contactEmail   String?
+  contactPhone   String?
   /// [{ name, logo }]; a logo is a small data address.
-  accreditations Json  @default("[]")
-  updatedById String?
-  updatedAt   DateTime @updatedAt
+  accreditations Json     @default("[]")
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
 
   @@map("verifiable_settings")
 }
 
 model Company {
   id                  String                  @id @default(cuid())
-  serviceCycles ServiceCycle[]
+  serviceCycles       ServiceCycle[]
   /// The Excel proposals from before Zoho (src/lib/old-proposals).
-  oldProposals OldProposal[]
+  oldProposals        OldProposal[]
   /**
    * The short number people quote at each other — COM-000123.
    * `id` is a cuid: correct, unique, and unsayable over the phone. Ten other records already carry
@@ -1468,26 +1468,28 @@ model Company {
   paymentFollowUps    PaymentFollowUp[]
   calendarEvents      CalendarEvent[]
   bookings            Booking[]
-  conversations Conversation[] @relation("ConversationCompany")
+  conversations       Conversation[]       @relation("ConversationCompany")
   /// TDS (src/lib/tds): the section a vendor's bills start from, and its lower deduction certificates.
-  vendorTds       VendorTds?       @relation("VendorTds")
+  vendorTds           VendorTds?           @relation("VendorTds")
   /// Its MSME (Udyam) registration, when it is a vendor (src/lib/payables/msme.ts).
-  vendorMsme      VendorMsme?      @relation("VendorMsme")
+  vendorMsme          VendorMsme?          @relation("VendorMsme")
   /// Its company-level registrations — CIN in India, trade licence in the UAE (src/lib/companies/registration.ts).
-  registration    CompanyRegistration? @relation("CompanyRegistration")
+  registration        CompanyRegistration? @relation("CompanyRegistration")
   /// The customer group it belongs to — legal entities that are one customer (src/lib/companies/groups.ts).
-  groupMembership CompanyGroupMember? @relation("CompanyGroupMember")
-  tdsCertificates TdsCertificate[] @relation("TdsCertificates")
+  groupMembership     CompanyGroupMember?  @relation("CompanyGroupMember")
+  tdsCertificates     TdsCertificate[]     @relation("TdsCertificates")
   /// Its history with us and its loyalty tier, worked out daily (src/lib/customers/stats.ts; owner, 31 Oct 2026).
-  customerStats   CustomerStats?
+  customerStats       CustomerStats?
   /// What it uses that it didn't buy from us — another reseller's firewall, a maker's own subscription (owner, 2 Nov 2026).
-  installedElsewhere InstalledElsewhere[]
+  installedElsewhere  InstalledElsewhere[]
   /// The Insights tab (owner, 30 Nov 2026 — src/lib/customers/insights): remarks, the news watch, news found.
-  remarks          CompanyRemark[]
-  newsWatch        CompanyNewsWatch?
-  newsItems        CompanyNewsItem[]
+  remarks             CompanyRemark[]
+  newsWatch           CompanyNewsWatch?
+  newsItems           CompanyNewsItem[]
 
   emailSuggestions EmailContactSuggestion[]
+  mailMessages     MailMessage[]
+
   @@index([stage])
   @@index([legalNameKey])
   @@index([assignedToUserId])
@@ -1501,7 +1503,6 @@ model Company {
   @@index([creditRating])
   @@index([customerCategoryId])
   @@map("companies")
-  mailMessages MailMessage[]
 }
 
 /**
@@ -1815,16 +1816,17 @@ model Contact {
   portalLogins     PortalLogin[]         @relation("PortalLoginContact")
   calendarEvents   CalendarEvent[]
   bookings         Booking[]
-  conversations Conversation[] @relation("ConversationContact")
-  webVisitors   WebVisitor[]
+  conversations    Conversation[]        @relation("ConversationContact")
+  webVisitors      WebVisitor[]
 
   privacyNotices PrivacyNoticeSend[] @relation("PrivacyNoticeSends")
+  mailMessages   MailMessage[]
+  leftHint       ContactLeftHint?
+
   @@index([companyId])
   @@index([emailStatus])
   @@index([designationId])
   @@map("contacts")
-  mailMessages MailMessage[]
-  leftHint     ContactLeftHint?
 }
 
 /**
@@ -1957,15 +1959,16 @@ model Lead {
   expenses     Expense[]
 
   calls           CallLog[]
-  formSubmissions FormSubmission[] @relation("FormSubmissionLead")
-  cardContacts    CardContact[]    @relation("CardContactLead")
-  stickyNotes     StickyNote[]     @relation("StickyNoteLead")
+  formSubmissions FormSubmission[]  @relation("FormSubmissionLead")
+  cardContacts    CardContact[]     @relation("CardContactLead")
+  stickyNotes     StickyNote[]      @relation("StickyNoteLead")
   calendarEvents  CalendarEvent[]
   bookings        Booking[]
-  conversations Conversation[] @relation("ConversationLead")
-  researchPlans ResearchPlan[]
-  autoPlanRun   AutoPlanRun?
-  nurture       NurtureEnrolment?
+  conversations   Conversation[]    @relation("ConversationLead")
+  researchPlans   ResearchPlan[]
+  autoPlanRun     AutoPlanRun?
+  nurture         NurtureEnrolment?
+  mailMessages    MailMessage[]
 
   @@unique([captureKeyId, externalId])
   @@index([companyId])
@@ -1980,14 +1983,12 @@ model Lead {
   @@index([score])
   @@index([source])
   @@map("leads")
-  mailMessages MailMessage[]
 }
 
 /**
  * Who a lead was with, and when (owner, 26 Oct 2026 — src/lib/leads/response.ts): one row each time its owner
  * changes, written by a database trigger on `leads` — so every way an owner is set (a form, the rules, a bulk
  * reassign, a workflow, an import) is in it without each having to remember.
- *
  * What it's for: how fast each person answers a lead they're given (the PERFORMANCE share), whether a lead
  * the rules gave somebody went unanswered past its rule's hours (and so moves on), and who had it before.
  */
@@ -2054,6 +2055,85 @@ model SystemModule {
   updatedAt DateTime @updatedAt
 
   @@map("system_modules")
+}
+
+/**
+ * An integration the company switched on or off in Settings › Integrations (owner, 4 Dec 2026 — src/lib/integrations).
+ * Keyed by the catalogue's key ("callerdesk", "apollo"). Absent means on, as a module's switch is: nothing a workspace
+ * already used stopped when the marketplace arrived.
+ */
+model IntegrationSwitch {
+  key         String   @id
+  enabled     Boolean  @default(true)
+  /**
+   * Who last switched it, for the page's "switched off by" line; the audit log has the full story.
+   */
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("integration_switches")
+}
+
+/// The company's IndiaMART Lead Manager (owner, 4 Dec 2026 — src/lib/indiamart): its Pull API key, kept encrypted with the
+/// workspace's key, read every few minutes for new buyer enquiries; and the secret address IndiaMART's Push API posts each
+/// one to as it arrives. One a workspace.
+model IndiamartConnection {
+  id            String    @id @default("default")
+  apiKeyEnc     String
+  active        Boolean   @default(true)
+  /**
+   * The end of the last window read — the next read starts a little before it. Null: none read yet.
+   */
+  pulledThrough DateTime?
+  /**
+   * When IndiaMART was last asked — it allows once every five minutes.
+   */
+  lastPulledAt  DateTime?
+  /**
+   * What went wrong the last time, in words, until a read goes right.
+   */
+  lastError     String?
+  lastPushAt    DateTime?
+  /**
+   * Who new enquiries go to. Null: the lead assignment rules, as a website's do.
+   */
+  ownerUserId   String?
+  /**
+   * The push address's secret: its digest, to find the connection; encrypted, to show the address again.
+   */
+  pushTokenHash String    @unique
+  pushTokenEnc  String
+  connectedById String?
+  connectedAt   DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("indiamart_connections")
+}
+
+/// Each IndiaMART enquiry brought in, once — by its UNIQUE_QUERY_ID — so a read and a push of the same one make one lead,
+/// and a window read twice makes nothing twice. Written with the lead it made, in one transaction.
+model IndiamartEnquiry {
+  queryId    String    @id
+  /**
+   * W direct enquiry, B buy-lead, P call, BIZ catalogue view, WA WhatsApp — as IndiaMART sends it.
+   */
+  queryType  String
+  queryTime  DateTime?
+  /**
+   * created, duplicate, reseller, contact (no leads in the plan) or skipped (nothing to reach them by).
+   */
+  outcome    String
+  leadId     String?
+  contactId  String?
+  /**
+   * pull or push.
+   */
+  via        String
+  note       String?
+  receivedAt DateTime  @default(now())
+
+  @@index([receivedAt])
+  @@map("indiamart_enquiries")
 }
 
 /**
@@ -2499,28 +2579,28 @@ model TdsStatement {
 /// (LegacyImportRecord), so importing the same files again never duplicates and Undo takes back exactly what it
 /// made. A full backup is taken before anything is written.
 model LegacyImport {
-  id           String             @id @default(cuid())
+  id          String             @id @default(cuid())
   /// Which old system the files came from: "wroffycrm".
-  source       String             @default("wroffycrm")
-  status       LegacyImportStatus @default(DRAFT)
+  source      String             @default("wroffycrm")
+  status      LegacyImportStatus @default(DRAFT)
   /// NEW, UPDATE or REPLACE (src/lib/legacy-import/formats.ts STRATEGIES).
-  strategy     String?
+  strategy    String?
   /// What to do where the files meet Deskzo's own records: by kind, "link" or "skip"; and old users' matches.
-  decisions    Json               @default("{}")
+  decisions   Json               @default("{}")
   /// The preview: counts, problems and warnings by kind, as last analysed.
-  analysis     Json?
+  analysis    Json?
   /// Where the import has got to: the kind and row it is on, and counts by kind.
-  progress     Json               @default("{}")
+  progress    Json               @default("{}")
   /// What every batch reads: old users, tags by record, products, categories — built once when the import starts.
-  lookups      Json?
+  lookups     Json?
   /// The safety copy taken before writing (Backup.id).
-  backupId     String?
-  createdById  String
-  createdAt    DateTime           @default(now())
-  startedAt    DateTime?
-  finishedAt   DateTime?
-  undoneAt     DateTime?
-  undoneById   String?
+  backupId    String?
+  createdById String
+  createdAt   DateTime           @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  undoneAt    DateTime?
+  undoneById  String?
 
   files   LegacyImportFile[]
   records LegacyImportRecord[]
@@ -2957,9 +3037,9 @@ model Migration {
  * company's page; its years are already summed up in the opening balances. Undo of its migration takes it back.
  */
 model ArchivedDocument {
-  id          String    @id @default(cuid())
+  id          String                @id @default(cuid())
   migrationId String
-  migration   Migration @relation(fields: [migrationId], references: [id], onDelete: Cascade)
+  migration   Migration             @relation(fields: [migrationId], references: [id], onDelete: Cascade)
   /**
    * INVOICE, CREDIT_NOTE, CUSTOMER_PAYMENT, BILL, VENDOR_CREDIT, VENDOR_PAYMENT, QUOTE, SALES_ORDER or PURCHASE_ORDER.
    */
@@ -2969,7 +3049,7 @@ model ArchivedDocument {
    */
   key         String
   number      String
-  date        DateTime  @db.Date
+  date        DateTime              @db.Date
   /**
    * The Indian financial year it falls in, "2024-25".
    */
@@ -2983,20 +3063,20 @@ model ArchivedDocument {
   partyOldId  String?
   status      String?
   currency    String?
-  total       Decimal   @db.Decimal(14, 2)
+  total       Decimal               @db.Decimal(14, 2)
   /**
    * What the old system still showed owing (or, on a credit, still to use) when it was exported.
    */
-  balance     Decimal?  @db.Decimal(14, 2)
-  dueDate     DateTime? @db.Date
+  balance     Decimal?              @db.Decimal(14, 2)
+  dueDate     DateTime?             @db.Date
   reference   String?
   /**
    * A document's lines — [{"item": …, "description": …, "quantity": 2, "rate": 1000, "discount": 0, "tax": 18,
    * "amount": 2000}] — or a payment's documents and what went to each — [{"number": "INV-1", "amount": 500}].
    */
-  lines       Json      @default("[]")
+  lines       Json                  @default("[]")
   oldId       String?
-  createdAt   DateTime  @default(now())
+  createdAt   DateTime              @default(now())
   file        ArchivedDocumentFile?
 
   @@unique([migrationId, key])
@@ -3082,7 +3162,9 @@ model ZohoPull {
   @@map("zoho_pulls")
 }
 
-/** Rows a pull fetched, as Zoho's backup file of that name would have them. */
+/**
+ * Rows a pull fetched, as Zoho's backup file of that name would have them.
+ */
 model ZohoPullPage {
   id     String   @id @default(cuid())
   pullId String
@@ -3386,7 +3468,7 @@ model TradeDocument {
    * recorded" instead of claiming to be manual. `createTradeDocument` fills it in for everything
    * that goes through it.
    */
-  origin DocumentOrigin?
+  origin      DocumentOrigin?
   /// The vendor's own file this bill was read from by Arjun (src/lib/bill-reader), when it was.
   billReading BillReading?
 
@@ -3893,14 +3975,14 @@ model ProductFamily {
 }
 
 model Item {
-  id              String         @id @default(cuid())
-  servicePlan ItemServicePlan?
+  id              String           @id @default(cuid())
+  servicePlan     ItemServicePlan?
   /**
    * Human-readable catalog number (ITM-000001) — the id staff quote, distinct from the cuid and from the supplier's SKU.
    */
-  itemSeq         Int            @unique @default(autoincrement())
+  itemSeq         Int              @unique @default(autoincrement())
   name            String
-  sku             String         @unique
+  sku             String           @unique
   type            ItemType
   /// One of the workspace's item categories (`ItemCategory`), by name.
   category        String?
@@ -3913,48 +3995,48 @@ model Item {
    */
   vendor          String?
   brandId         String?
-  brand           Brand?         @relation(fields: [brandId], references: [id])
+  brand           Brand?           @relation(fields: [brandId], references: [id])
   productFamilyId String?
-  productFamily   ProductFamily? @relation(fields: [productFamilyId], references: [id])
+  productFamily   ProductFamily?   @relation(fields: [productFamilyId], references: [id])
   unit            String?
   billingCycle    BillingCycle?
-  costPrice       Decimal?       @db.Decimal(12, 2)
-  sellingPrice    Decimal        @db.Decimal(12, 2)
-  taxRatePercent  Decimal?       @db.Decimal(5, 2)
+  costPrice       Decimal?         @db.Decimal(12, 2)
+  sellingPrice    Decimal          @db.Decimal(12, 2)
+  taxRatePercent  Decimal?         @db.Decimal(5, 2)
   /**
    * Outside India: what a new line of it starts as (src/lib/vat). Null: standard-rated.
    */
   taxCategory     TaxCategory?
   description     String?
-  trackInventory  Boolean        @default(false)
+  trackInventory  Boolean          @default(false)
   reorderLevel    Int?
   /**
    * On hand across every warehouse — kept by the stock engine (src/lib/inventory/engine.ts) as the sum of
    * the item's `StockBalance` rows, in its base unit. Decimal since 22 Oct 2026, for goods sold by weight.
    */
-  stockQuantity   Decimal        @default(0) @db.Decimal(14, 3)
+  stockQuantity   Decimal          @default(0) @db.Decimal(14, 3)
   /**
    * Finance → Accounts (owner, 22 Oct 2026): what the item's stock records, each only where it's switched
    * on — a batch (and its expiry), a serial or IMEI per unit. Read by name (NOT_YET_EVERYWHERE).
    */
-  trackBatches    Boolean        @default(false)
-  trackExpiry     Boolean        @default(false)
-  trackSerials    Boolean        @default(false)
+  trackBatches    Boolean          @default(false)
+  trackExpiry     Boolean          @default(false)
+  trackSerials    Boolean          @default(false)
   barcode         String?
   /**
    * How much to order when it falls to its reorder level.
    */
-  reorderQuantity Decimal?       @db.Decimal(14, 3)
-  active          Boolean        @default(true)
+  reorderQuantity Decimal?         @db.Decimal(14, 3)
+  active          Boolean          @default(true)
   createdById     String
-  createdBy       User           @relation(fields: [createdById], references: [id])
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  createdBy       User             @relation(fields: [createdById], references: [id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
   /**
    * The workspace's own fields (src/lib/custom-fields), keyed by CustomFieldDefinition.key. Left out of
    * select-less reads until every workspace has the column (NOT_YET_EVERYWHERE, src/lib/tenancy/clients.ts).
    */
-  customFields    Json           @default("{}")
+  customFields    Json             @default("{}")
 
   /**
    * How revenue from this item is earned (Ind AS 115). Null means derived rather than chosen: a
@@ -4006,22 +4088,22 @@ model LeadRequirement {
 }
 
 model CompanyProduct {
-  id         String          @id @default(cuid())
+  id            String          @id @default(cuid())
   serviceCycles ServiceCycle[]
-  orderSeq   Int             @unique @default(autoincrement())
-  companyId  String
-  company    Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  locationId String
-  location   CompanyLocation @relation(fields: [locationId], references: [id])
-  itemId     String
-  item       Item            @relation(fields: [itemId], references: [id])
+  orderSeq      Int             @unique @default(autoincrement())
+  companyId     String
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  locationId    String
+  location      CompanyLocation @relation(fields: [locationId], references: [id])
+  itemId        String
+  item          Item            @relation(fields: [itemId], references: [id])
   /**
    * Which vendor company this order was purchased from — the supply side of the sale. Set by the
    * purchase team once the order is approved, not required at punch time (see `orderStatus`).
    */
-  vendorId   String?
-  vendor     Company?        @relation("CompanyProductVendor", fields: [vendorId], references: [id])
-  quantity   Int             @default(1)
+  vendorId      String?
+  vendor        Company?        @relation("CompanyProductVendor", fields: [vendorId], references: [id])
+  quantity      Int             @default(1)
 
   /**
    * The subscription this adds seats to.
@@ -4116,41 +4198,41 @@ model CompanyProduct {
   /**
    * The order-punching workflow stage. See the `OrderStatus` doc-comment for the full lifecycle.
    */
-  orderStatus   OrderStatus       @default(PENDING_APPROVAL)
+  orderStatus         OrderStatus       @default(PENDING_APPROVAL)
   /**
    * New business vs. a renewal (with us or from elsewhere) — see the `OrderBusinessType` doc-comment.
    */
-  businessType  OrderBusinessType @default(NEW)
+  businessType        OrderBusinessType @default(NEW)
   /**
    * Only set when `companyId` is a RESELLER: who the reseller is buying this for. The order still
    * belongs to the reseller (they're who we invoice and chase payment from); this is who it's
    * delivered/provisioned for, and who support sees it against.
    */
-  endCustomerId String?
-  endCustomer   Company?          @relation("OrderEndCustomer", fields: [endCustomerId], references: [id])
+  endCustomerId       String?
+  endCustomer         Company?          @relation("OrderEndCustomer", fields: [endCustomerId], references: [id])
   /**
    * Actual negotiated per-unit sale price for this order — null means "use the item's catalog `sellingPrice`" (keeps every pre-existing order's financials unchanged).
    */
-  unitPrice     Decimal?          @db.Decimal(12, 2)
+  unitPrice           Decimal?          @db.Decimal(12, 2)
   /**
    * Per-unit cost price the purchase team actually paid the vendor — the other half of the margin calculation, alongside `unitPrice`.
    */
-  purchasePrice Decimal?          @db.Decimal(12, 2)
+  purchasePrice       Decimal?          @db.Decimal(12, 2)
   /**
    * The company's own PO number issued to the vendor — distinct from `poNumber` above, which is the customer's PO/invoice reference to us.
    */
-  ourPoNumber   String?
+  ourPoNumber         String?
   /// The vendor's own invoice number for what they supplied (owner, 16 Nov 2026 — src/lib/orders/vendor-invoice.ts),
   /// added at any stage, fulfilled included. Read by name — in NOT_YET_EVERYWHERE.
   vendorInvoiceNumber String?
   /// What that invoice billed us, before GST (owner, 16 Nov 2026), checked against quantity × purchase price. Read by name.
-  vendorBilledAmount  Decimal? @db.Decimal(14, 2)
+  vendorBilledAmount  Decimal?          @db.Decimal(14, 2)
   /**
    * Per-order payment terms override — null falls back to the company's own default `paymentTerms`.
    */
-  paymentTerms  PaymentTerms?
-  proposalId    String?
-  proposal      Proposal?         @relation(fields: [proposalId], references: [id])
+  paymentTerms        PaymentTerms?
+  proposalId          String?
+  proposal            Proposal?         @relation(fields: [proposalId], references: [id])
 
   accountsApprovedByUserId String?
   accountsApprovedBy       User?     @relation("OrderAccountsApprovedBy", fields: [accountsApprovedByUserId], references: [id])
@@ -4163,6 +4245,8 @@ model CompanyProduct {
 
   // ── Hand-off to purchase, the salesperson's distributor price, price reviews, cancellation ──────
   /**
+   * /**
+   * /**
    * /**
    * Whether purchase may process this order yet: RELEASED unless the salesperson punched it as an
    * in-hand order (HELD) or scheduled the go-ahead (SCHEDULED, released on `releaseOn`).
@@ -4815,51 +4899,61 @@ enum MsmeCategory {
  * renewed. One row, made on first save; none reads as the defaults.
  */
 model RenewalSettings {
-  id              String   @id @default("default")
+  id                        String   @id @default("default")
   /**
    * Days after its end a subscription nobody renewed and nobody marked is marked Lost, "Lapsed — not renewed";
    * null never does. Its account's owner and their manager are told.
    */
-  lapseLostAfterDays Int?  @default(15)
+  lapseLostAfterDays        Int?     @default(15)
   /**
    * Days before its end a subscription's renewal manager is reminded — the customer's own, else its account manager,
    * else the admins (src/lib/renewal-watch-rules.ts). Empty reminds nobody.
    */
-  reminderDays    Int[]    @default([60, 30, 15, 7, 1])
-  /** Days before its end that the renewal manager's manager is told nobody has called, quoted or renewed it; null never. */
-  escalateManagerDays Int? @default(15)
-  /** The same, told to the admins; null never. */
-  escalateAdminDays   Int? @default(7)
-  /** Days before its end a renewal task is raised for the renewal manager, where none is open; null never. */
-  taskLeadDays    Int?     @default(45)
-  /** Monday's list for each renewal manager, and each manager's team: due in 30 days, not started, lapsed. */
-  weeklyList      Boolean  @default(true)
+  reminderDays              Int[]    @default([60, 30, 15, 7, 1])
+  /**
+   * Days before its end that the renewal manager's manager is told nobody has called, quoted or renewed it; null never.
+   */
+  escalateManagerDays       Int?     @default(15)
+  /**
+   * The same, told to the admins; null never.
+   */
+  escalateAdminDays         Int?     @default(7)
+  /**
+   * Days before its end a renewal task is raised for the renewal manager, where none is open; null never.
+   */
+  taskLeadDays              Int?     @default(45)
+  /**
+   * Monday's list for each renewal manager, and each manager's team: due in 30 days, not started, lapsed.
+   */
+  weeklyList                Boolean  @default(true)
   /**
    * Who is reminded about a renewal nobody looks after — no renewal manager or account manager still here (owner,
    * 30 Oct 2026). Empty: every admin. No @default here: Prisma would write it into every insert, and a workspace
    * still waiting for 20261130170000_renewal_nobody_recipients has no column for it; the database's own default fills it.
    */
-  nobodyRecipientIds String[]
+  nobodyRecipientIds        String[]
   /**
    * Days before its end the customer is sent the renewal reminder by itself (owner, 30 Oct 2026 —
    * src/lib/renewal-customer-reminders.ts). Empty: never, as before. No @default, for the same reason as above.
    */
-  customerReminderDays Int[]
+  customerReminderDays      Int[]
   /**
    * Copied on that reminder (owner, 13 Nov 2026): these addresses, on the first contact's email. No @default, for the
    * same reason as above.
    */
-  customerReminderCc String[]
-  /** And the renewal's manager: the customer's renewal manager, else its account manager. Null or false, not. */
+  customerReminderCc        String[]
+  /**
+   * And the renewal's manager: the customer's renewal manager, else its account manager. Null or false, not.
+   */
   customerReminderCcManager Boolean?
   /**
    * Copied on the team's renewal reminder emails (owner, 23 Nov 2026 — "need cc email id option here also when mail goes
    * to team member for renewal due"): these addresses, on each step of the ladder, once however many people it goes to
    * (src/lib/renewal-team-copies.ts). No @default, for the same reason as above.
    */
-  teamReminderCc String[]
-  updatedById     String?
-  updatedAt       DateTime @updatedAt
+  teamReminderCc            String[]
+  updatedById               String?
+  updatedAt                 DateTime @updatedAt
 
   @@map("renewal_settings")
 }
@@ -4872,35 +4966,59 @@ model RenewalSettings {
  * archived invoices has no row.
  */
 model CustomerStats {
-  companyId         String    @id
-  company           Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  /** Its first order, invoice or archived invoice or sales order — "Customer since". */
-  firstOrderAt      DateTime?
-  /** Invoices and debit notes issued, less credit notes, at each one's own rate; and the archived years in base currency. */
-  lifetimeValue     Decimal   @default(0) @db.Decimal(16, 2)
-  /** The same over the last 365 days, and the 365 before them. */
-  last12Value       Decimal   @default(0) @db.Decimal(16, 2)
-  prev12Value       Decimal   @default(0) @db.Decimal(16, 2)
-  /** Orders not cancelled or refused, add-ons included. */
-  orders            Int       @default(0)
-  /** Subscriptions running today: not ended, not renewed, not marked Lost. */
-  liveSubscriptions Int       @default(0)
-  /** Its latest order, invoice or archived invoice. */
-  lastPurchaseAt    DateTime?
-  /** Subscriptions whose term has ended, and how many of those were renewed. */
-  renewalsDue       Int       @default(0)
-  renewalsRenewed   Int       @default(0)
-  /** Subscriptions marked Lost that ended in the last 90 days — one way to be At risk. */
-  renewalsLostRecently Int    @default(0)
-  /** Average days from an invoice's date to the payment that settled it, over invoices of the last 24 months. */
-  avgDaysToPay      Int?
-  /** Open on invoices past their due date, today. */
-  overdue           Decimal   @default(0) @db.Decimal(16, 2)
-  /** Different items ever ordered. */
-  productCount      Int       @default(0)
-  /** NEW, CHAMPION, LOYAL, GROWING, AT_RISK or LAPSED (src/lib/customers/loyalty-rules.ts); null is just a customer. */
-  tier              String?
-  computedAt        DateTime  @default(now())
+  companyId            String    @id
+  company              Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /**
+   * Its first order, invoice or archived invoice or sales order — "Customer since".
+   */
+  firstOrderAt         DateTime?
+  /**
+   * Invoices and debit notes issued, less credit notes, at each one's own rate; and the archived years in base currency.
+   */
+  lifetimeValue        Decimal   @default(0) @db.Decimal(16, 2)
+  /**
+   * The same over the last 365 days, and the 365 before them.
+   */
+  last12Value          Decimal   @default(0) @db.Decimal(16, 2)
+  prev12Value          Decimal   @default(0) @db.Decimal(16, 2)
+  /**
+   * Orders not cancelled or refused, add-ons included.
+   */
+  orders               Int       @default(0)
+  /**
+   * Subscriptions running today: not ended, not renewed, not marked Lost.
+   */
+  liveSubscriptions    Int       @default(0)
+  /**
+   * Its latest order, invoice or archived invoice.
+   */
+  lastPurchaseAt       DateTime?
+  /**
+   * Subscriptions whose term has ended, and how many of those were renewed.
+   */
+  renewalsDue          Int       @default(0)
+  renewalsRenewed      Int       @default(0)
+  /**
+   * Subscriptions marked Lost that ended in the last 90 days — one way to be At risk.
+   */
+  renewalsLostRecently Int       @default(0)
+  /**
+   * Average days from an invoice's date to the payment that settled it, over invoices of the last 24 months.
+   */
+  avgDaysToPay         Int?
+  /**
+   * Open on invoices past their due date, today.
+   */
+  overdue              Decimal   @default(0) @db.Decimal(16, 2)
+  /**
+   * Different items ever ordered.
+   */
+  productCount         Int       @default(0)
+  /**
+   * NEW, CHAMPION, LOYAL, GROWING, AT_RISK or LAPSED (src/lib/customers/loyalty-rules.ts); null is just a customer.
+   */
+  tier                 String?
+  computedAt           DateTime  @default(now())
 
   @@index([tier])
   @@index([lifetimeValue])
@@ -4934,66 +5052,66 @@ model LoyaltySettings {
 }
 
 model CollectionSettings {
-  id               String        @id @default("default")
+  id                   String        @id @default("default")
   /**
    * Off until an admin switches them on.
    */
-  remindersOn      Boolean       @default(false)
+  remindersOn          Boolean       @default(false)
   /**
    * When they were switched on: a step whose day came before it is never sent, so switching on sends no backlog.
    */
-  remindersFrom    DateTime?
+  remindersFrom        DateTime?
   /**
    * Who they go as — whose mailbox, or the company's, as Settings › Document emails says, and whose signature.
    */
-  senderUserId     String?
+  senderUserId         String?
   /**
    * The steps, as edited; null is the standard schedule (src/lib/collect/reminders.ts).
    */
-  steps            Json?
+  steps                Json?
   /**
    * A statement of account on the 1st of the month to each customer who owes something.
    */
-  statementOn      Boolean       @default(true)
+  statementOn          Boolean       @default(true)
   /**
    * An approved WhatsApp template sent with each reminder, once the workspace has WhatsApp.
    */
-  whatsappTemplate String?
+  whatsappTemplate     String?
   /**
    * New orders for a customer this many days overdue need a credit override.
    */
-  creditHoldOn     Boolean       @default(true)
-  creditHoldDays   Int           @default(60)
+  creditHoldOn         Boolean       @default(true)
+  creditHoldDays       Int           @default(60)
   /**
    * The business's Udyam registration: MSMED Act interest is a micro or small supplier's to claim.
    */
-  udyamNumber      String?
-  msmeCategory     MsmeCategory?
+  udyamNumber          String?
+  msmeCategory         MsmeCategory?
   /**
    * The RBI's bank rate, %, which the Act's interest is three times.
    */
-  bankRate         Decimal?      @db.Decimal(5, 2)
+  bankRate             Decimal?      @db.Decimal(5, 2)
   /**
    * Reminders sent as replies in the invoice's own email thread, rather than each as a new email (owner, 3 Nov 2026 —
    * the admin's choice; src/lib/documents/mail-thread.ts).
    */
-  reminderThread   Boolean       @default(false)
+  reminderThread       Boolean       @default(false)
   /**
    * Who reminders come from (owner, 3 Nov 2026 — src/lib/collect/sender.ts): PERSON, the one named above;
    * ACCOUNT_MANAGER, each customer's own, falling back to that person; COLLECTIONS, the company's mail server as a
    * shared address — `collectionsEmail` replies come back to, under `collectionsFromName`.
    */
-  senderMode          String  @default("PERSON")
-  collectionsFromName String?
-  collectionsEmail    String?
+  senderMode           String        @default("PERSON")
+  collectionsFromName  String?
+  collectionsEmail     String?
   /**
    * The payment gateway's charge passed on to the customer on a pay-now link, as a % of what is paid (owner, 30 Nov
    * 2026); null or 0 for none. GST at 18% goes on top, and the charge is raised as a debit note against the tax invoice
    * (src/lib/collect/charges.ts). Read and written by name: listed in NOT_YET_EVERYWHERE.
    */
-  gatewayChargePercent Decimal? @db.Decimal(5, 2)
-  updatedByUserId  String?
-  updatedAt        DateTime      @updatedAt
+  gatewayChargePercent Decimal?      @db.Decimal(5, 2)
+  updatedByUserId      String?
+  updatedAt            DateTime      @updatedAt
 
   @@map("collection_settings")
 }
@@ -5038,20 +5156,20 @@ enum PaymentReminderStatus {
  * so each goes once however often the day's run is knocked.
  */
 model PaymentReminder {
-  id         String                @id @default(cuid())
+  id              String                @id @default(cuid())
   /**
    * "<invoice id>:<step>", or "statement:<company id>:<yyyy-mm>".
    */
-  key        String                @unique
-  companyId  String
-  documentId String?
-  step       String
-  status     PaymentReminderStatus @default(PENDING)
-  attempts   Int                   @default(0)
-  error      String?
-  sentTo     String?
-  createdAt  DateTime              @default(now())
-  sentAt     DateTime?
+  key             String                @unique
+  companyId       String
+  documentId      String?
+  step            String
+  status          PaymentReminderStatus @default(PENDING)
+  attempts        Int                   @default(0)
+  error           String?
+  sentTo          String?
+  createdAt       DateTime              @default(now())
+  sentAt          DateTime?
   /// Waiting for review: not shown to send before this (Snooze), and the words a person edited it to.
   snoozedUntil    DateTime?
   subject         String?
@@ -5660,7 +5778,7 @@ model Ticket {
   stickyNotes      StickyNote[]      @relation("StickyNoteTicket")
   calendarEvents   CalendarEvent[]
   emails           SupportEmail[]
-  conversations Conversation[] @relation("ConversationTicket")
+  conversations    Conversation[]    @relation("ConversationTicket")
 
   @@index([companyId])
   @@index([status])
@@ -5833,29 +5951,29 @@ model SupportEmailAttachment {
 }
 
 model Task {
-  id               String    @id @default(cuid())
-  serviceJob ServiceJob?
+  id               String      @id @default(cuid())
+  serviceJob       ServiceJob?
   title            String
   description      String?
   dueDate          DateTime?
-  done             Boolean   @default(false)
+  done             Boolean     @default(false)
   doneAt           DateTime?
   assignedToUserId String?
-  assignedTo       User?     @relation("TaskAssignee", fields: [assignedToUserId], references: [id])
+  assignedTo       User?       @relation("TaskAssignee", fields: [assignedToUserId], references: [id])
   createdByUserId  String
-  createdBy        User      @relation("TaskCreator", fields: [createdByUserId], references: [id])
+  createdBy        User        @relation("TaskCreator", fields: [createdByUserId], references: [id])
   companyId        String?
-  company          Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company          Company?    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   leadId           String?
-  lead             Lead?     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead             Lead?       @relation(fields: [leadId], references: [id], onDelete: Cascade)
   ticketId         String?
-  ticket           Ticket?   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket           Ticket?     @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   /**
    * Set when this task was raised by a promised callback.
    */
-  callFollowUp     CallLog?  @relation("CallFollowUpTask")
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  callFollowUp     CallLog?    @relation("CallFollowUpTask")
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   workbookAssignment WorkbookAssignee? @relation("WorkbookAssignmentTask")
 
@@ -6208,7 +6326,9 @@ model NotificationEmailHeld {
   @@map("notification_email_held")
 }
 
-/** The frame every notification email goes in — its greeting, sign-off and footer, as templates. One row, "global"; null keeps Deskzo's. */
+/**
+ * The frame every notification email goes in — its greeting, sign-off and footer, as templates. One row, "global"; null keeps Deskzo's.
+ */
 model NotificationEmailLayout {
   id          String   @id @default("global")
   /// Every email's subject, unless a kind has its own (owner, 16 Nov 2026) — "[{company}] {title}". Null keeps "{title}".
@@ -6256,11 +6376,11 @@ model AutoNoticeTemplate {
 }
 
 model CustomerEmailSettings {
-  id            String   @id @default("global")
+  id                    String   @id @default("global")
   /**
    * A booking page emails the guest a calendar invitation. Off: the time goes in the host's calendar, and the guest isn't emailed.
    */
-  bookingInvite Boolean  @default(true)
+  bookingInvite         Boolean  @default(true)
   /**
    * The most emails one customer's address gets in any 24 hours, from every route there is (owner, 13 Nov 2026 —
    * src/lib/customer-mail-cap.ts); null, no limit. Nothing sends past it.
@@ -6269,8 +6389,8 @@ model CustomerEmailSettings {
   /// A project's customer emailed when a stage they can see is done, an approval is asked for, or a to do is theirs
   /// (owner, 16 Nov 2026 — src/lib/projects/portal-mail.ts). Read by name — in NOT_YET_EVERYWHERE.
   projectStageEmails    Boolean  @default(true)
-  updatedById   String?
-  updatedAt     DateTime @updatedAt
+  updatedById           String?
+  updatedAt             DateTime @updatedAt
 
   @@map("customer_email_settings")
 }
@@ -6820,7 +6940,6 @@ enum JournalSource {
  * src/lib/receivables/refunds.ts): by hand (a bank transfer, UPI, cash), or through the gateway the payment came in by
  * (a Razorpay pay-now link). Counted against the payment wherever what's left of it is worked out — readers ask
  * `refundedFrom` in a separate query, never as a relation, so a workspace not migrated yet reads none.
- *
  * status: DONE (paid back by hand), PENDING (asked of the gateway, not yet processed), PROCESSED, FAILED (the gateway
  * refused or failed it — no longer counted, its entry reversed on failedAt).
  */
@@ -6828,7 +6947,9 @@ model CustomerRefund {
   id                String        @id @default(cuid())
   paymentId         String
   companyId         String
-  /** In the payment's currency, at the payment's own rate (exchangeRate) — so it carries no exchange difference. */
+  /**
+   * In the payment's currency, at the payment's own rate (exchangeRate) — so it carries no exchange difference.
+   */
   amount            Decimal       @db.Decimal(14, 2)
   currency          String
   exchangeRate      Decimal       @default(1) @db.Decimal(14, 6)
@@ -7174,15 +7295,15 @@ enum CallOutcome {
  * renewal shows up on that renewal and not just somewhere in the company's history.
  */
 model CallLog {
-  id        String   @id @default(cuid())
+  id        String         @id @default(cuid())
   recording CallRecording?
   companyId String
-  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   /**
    * Null when someone rang a number that isn't on file as a contact.
    */
   contactId String?
-  contact   Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contact   Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
 
   /**
    * What the call was about. At most one of these is set, by wherever the call was placed from.
@@ -7255,6 +7376,7 @@ model CallLog {
 /// A cloud telephony service a business can connect (owner, 26 Oct 2026 — src/lib/telephony). CallerDesk first.
 enum TelephonyProvider {
   CALLERDESK
+  KNOWLARITY
 }
 
 /// How far a cloud call has got.
@@ -7466,11 +7588,21 @@ model TelephonyConnection {
   id                String            @id @default(cuid())
   provider          TelephonyProvider @unique
   /**
-   * The account's API key (CallerDesk's authcode), encrypted with the workspace's own key (src/lib/crypto.ts).
+   * The account's API key (CallerDesk's authcode, Knowlarity's SR API key), encrypted with the workspace's own key
+   * (src/lib/crypto.ts).
    */
   authCodeEnc       String
   /**
-   * The virtual number calls are placed from — CallerDesk's "deskphone".
+   * Knowlarity (owner, 4 Dec 2026): its application access key, sent as `x-api-key` beside the SR API key — encrypted
+   * as that is. Null for CallerDesk, which has the one key.
+   */
+  appKeyEnc         String?
+  /**
+   * Knowlarity: the plan's channel its API addresses are under — Basic, Advance, Premium or Enterprise. Null for CallerDesk.
+   */
+  channel           String?
+  /**
+   * The virtual number calls are placed from — CallerDesk's "deskphone", Knowlarity's "k_number".
    */
   deskphone         String
   /**
@@ -7735,7 +7867,9 @@ model AutoPlanSettings {
   @@map("auto_plan_settings")
 }
 
-/** A lead the heartbeat planned by itself, or tried to: each lead once, whatever happened. */
+/**
+ * A lead the heartbeat planned by itself, or tried to: each lead once, whatever happened.
+ */
 model AutoPlanRun {
   leadId      String   @id
   lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
@@ -7755,54 +7889,58 @@ model AutoPlanRun {
  * drafts in a day at most. Every email is approved by the lead's owner before it goes.
  */
 model NurtureSettings {
-  id          String   @id @default("global")
-  enabled     Boolean  @default(false)
+  id             String    @id @default("global")
+  enabled        Boolean   @default(false)
   /// Emails drafted in a day, at most — each a Deskzo AI turn.
-  perDay      Int      @default(50)
+  perDay         Int       @default(50)
   /// Phase 4 (owner, 20 Nov 2026): hot and warm leads Research & plan read by itself are nurtured without a click —
   /// off until an admin switches it on, and only leads planned after `autoStartSince`. Each email still waits for its owner.
   autoStart      Boolean   @default(false)
   autoStartSince DateTime?
   /// The owner's booking page at the foot of each email, tied to the lead: a booking lands on it and ends the nurture.
   bookingLinks   Boolean   @default(true)
-  updatedById String?
-  updatedAt   DateTime @updatedAt
+  updatedById    String?
+  updatedAt      DateTime  @updatedAt
 
   @@map("nurture_settings")
 }
 
-/** A lead being nurtured: four emails over two weeks to one contact, from its owner's mailbox, until a reply or a stop. */
+/**
+ * A lead being nurtured: four emails over two weeks to one contact, from its owner's mailbox, until a reply or a stop.
+ */
 model NurtureEnrolment {
-  id             String         @id @default(cuid())
-  leadId         String         @unique
-  lead           Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  contactId      String
-  contact        Contact        @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  id           String         @id @default(cuid())
+  leadId       String         @unique
+  lead         Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contactId    String
+  contact      Contact        @relation(fields: [contactId], references: [id], onDelete: Cascade)
   /// ACTIVE, STOPPED or DONE.
-  status         String         @default("ACTIVE")
+  status       String         @default("ACTIVE")
   /// Why it ended, in words: "They replied", "A call was logged", "No reply after 4 emails"…
-  stopReason     String?
+  stopReason   String?
   /// Whose mailbox it goes from and who approves each email: the lead's owner when it began.
-  ownerId        String
-  enrolledById   String
+  ownerId      String
+  enrolledById String
   /// The secret in its reply-to address: whoever has it can only stop this one nurture, or reach its owner.
-  replyToken String         @unique
-  touchesSent    Int            @default(0)
-  nextTouchAt    DateTime?
-  lastSentAt     DateTime?
-  repliedAt      DateTime?
-  endedAt        DateTime?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  touches        NurtureTouch[]
-  replies        NurtureReply[]
+  replyToken   String         @unique
+  touchesSent  Int            @default(0)
+  nextTouchAt  DateTime?
+  lastSentAt   DateTime?
+  repliedAt    DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  touches      NurtureTouch[]
+  replies      NurtureReply[]
 
   @@index([status, nextTouchAt])
   @@index([ownerId, status])
   @@map("nurture_enrolments")
 }
 
-/** One email of a nurture: drafted, waiting for its owner, then sent or skipped. */
+/**
+ * One email of a nurture: drafted, waiting for its owner, then sent or skipped.
+ */
 model NurtureTouch {
   id           String           @id @default(cuid())
   enrolmentId  String
@@ -7995,35 +8133,35 @@ model Workbook {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  assignees WorkbookAssignee[]
-  records   WorkbookRecord[]
+  assignees     WorkbookAssignee[]
+  records       WorkbookRecord[]
   /// Marketing audiences that follow this list.
-  audiences Audience[] @relation("AudienceSmartList")
+  audiences     Audience[]             @relation("AudienceSmartList")
   /// Its own columns, their values, saved views, row pages and hand-added rows (src/lib/smart-lists).
-  properties WorkbookProperty[]
-  values     WorkbookValue[]
-  views      WorkbookView[]
-  rowPages   WorkbookRowPage[]
-  pinnedRows WorkbookPinnedRow[]
+  properties    WorkbookProperty[]
+  values        WorkbookValue[]
+  views         WorkbookView[]
+  rowPages      WorkbookRowPage[]
+  pinnedRows    WorkbookPinnedRow[]
   /// Guests it is open to (Deskzo Connect — src/lib/connect).
-  guestShares ListShare[]
+  guestShares   ListShare[]
   /// Companies guests suggested for it, and comments on its rows (Deskzo Connect phase 3).
-  suggestions ListSuggestion[]
-  rowComments ListRowComment[]
+  suggestions   ListSuggestion[]
+  rowComments   ListRowComment[]
   /// Whether its guests are emailed when something changes (Deskzo Connect).
   guestSettings WorkbookGuestSettings?
   /// A ROWS list's own rows and what its title column is called (owner, 20 Nov 2026 — src/lib/smart-lists/own-rows.ts).
-  ownRows     WorkbookRow[]
+  ownRows       WorkbookRow[]
   /// Its forms that add rows (Smart Lists phase 3).
-  forms       WorkbookForm[]
+  forms         WorkbookForm[]
   /// Who may see and fill it in, beyond everyone (Smart Lists phase 4 — src/lib/smart-lists/access.ts), and rows it
   /// adds on a schedule.
-  access      WorkbookAccess?
-  members     WorkbookMember[]
-  repeats     WorkbookRepeat[]
-  rowSettings WorkbookRowSettings?
+  access        WorkbookAccess?
+  members       WorkbookMember[]
+  repeats       WorkbookRepeat[]
+  rowSettings   WorkbookRowSettings?
   /// Which columns its tables show, and in what order (owner, 30 Nov 2026 — src/lib/smart-lists/columns.ts).
-  columnSetups WorkbookColumnSetup[]
+  columnSetups  WorkbookColumnSetup[]
 
   @@index([ownerUserId])
   @@index([shared])
@@ -8211,19 +8349,19 @@ enum ListViewKind {
 
 /// A column a Smart List has of its own — "Products pitched", "Visit date" — beside what the company already says.
 model WorkbookProperty {
-  id         String           @id @default(cuid())
-  workbookId String
-  workbook   Workbook         @relation(fields: [workbookId], references: [id], onDelete: Cascade)
-  name       String
-  kind       ListPropertyKind
+  id            String           @id @default(cuid())
+  workbookId    String
+  workbook      Workbook         @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  name          String
+  kind          ListPropertyKind
   /// A select's choices, `[{ id, name, color }]` (src/lib/smart-lists/values.ts); null for every other kind.
-  options    Json?
-  sortOrder  Int              @default(0)
+  options       Json?
+  sortOrder     Int              @default(0)
   /// For Deskzo Connect (later): shown to guests the list is shared with, and editable by them. Off until then.
-  guestVisible  Boolean @default(false)
-  guestEditable Boolean @default(false)
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
+  guestVisible  Boolean          @default(false)
+  guestEditable Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
 
   values    WorkbookValue[]
   rowValues WorkbookRowValue[]
@@ -8268,9 +8406,9 @@ model WorkbookView {
   updatedAt  DateTime     @updatedAt
 
   /// Its filters and sort (Smart Lists phase 2 — src/lib/smart-lists/view-query.ts).
-  query WorkbookViewQuery?
+  query       WorkbookViewQuery?
   /// A view's own settings — a timeline's end column (Smart Lists phase 4).
-  options WorkbookViewOptions?
+  options     WorkbookViewOptions?
   /// Which columns this table view shows, and in what order (owner, 30 Nov 2026).
   columnSetup WorkbookColumnSetup[]
 
@@ -8368,10 +8506,9 @@ model WorkbookRowPage {
 /**
  * How a company Smart List keeps up with its filters (owner, 30 Nov 2026: "can smart list be auto updating? … let the admin
  * decide while creating the smart list" — src/lib/smart-lists/follow.ts). No row is a live list that tells nobody.
- *
- *   · `fixed`: only the companies pinned when it was saved (and any added by hand) — filters no longer bring new ones.
- *   · `keepCalling`: a calling activity takes companies that newly match into its callers' queues.
- *   · `notifyNew`: the list's builder is told each morning which companies newly joined it.
+ * · `fixed`: only the companies pinned when it was saved (and any added by hand) — filters no longer bring new ones.
+ * · `keepCalling`: a calling activity takes companies that newly match into its callers' queues.
+ * · `notifyNew`: the list's builder is told each morning which companies newly joined it.
  */
 model WorkbookFollow {
   workbookId  String    @id
@@ -8379,9 +8516,13 @@ model WorkbookFollow {
   fixedAt     DateTime?
   keepCalling Boolean   @default(false)
   notifyNew   Boolean   @default(false)
-  /** When the calling queue was last topped up. */
+  /**
+   * When the calling queue was last topped up.
+   */
   calledAt    DateTime?
-  /** The workspace day the builder was last told. */
+  /**
+   * The workspace day the builder was last told.
+   */
   notifiedOn  String?
   updatedAt   DateTime  @updatedAt
 
@@ -8461,17 +8602,17 @@ model WorkbookRowChange {
 /// A comment on a row of a list of its own (owner, 20 Nov 2026 — Smart Lists phase 3): `@Full Name` tells that person.
 /// Internal unless shared with the list's guests (Deskzo Connect).
 model WorkbookRowComment {
-  id            String      @id @default(cuid())
-  workbookId    String
-  rowId         String
-  row           WorkbookRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
-  body          String
-  authorUserId  String?
-  authorGuestId String?
-  shared        Boolean     @default(false)
+  id                   String      @id @default(cuid())
+  workbookId           String
+  rowId                String
+  row                  WorkbookRow @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  body                 String
+  authorUserId         String?
+  authorGuestId        String?
+  shared               Boolean     @default(false)
   /// A shared staff comment meant for one team of guests only (a Connection); null — every guest of the list.
   audienceConnectionId String?
-  createdAt     DateTime    @default(now())
+  createdAt            DateTime    @default(now())
 
   @@index([rowId, createdAt])
   @@index([workbookId])
@@ -8593,17 +8734,17 @@ model WorkbookRepeat {
 }
 
 model WorkbookForm {
-  id              String   @id @default(cuid())
+  id              String              @id @default(cuid())
   workbookId      String
-  workbook        Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  workbook        Workbook            @relation(fields: [workbookId], references: [id], onDelete: Cascade)
   name            String
   intro           String?
   /// `[{ propertyId, required }]` in order — the title is always asked.
   fields          Json
-  active          Boolean  @default(true)
+  active          Boolean             @default(true)
   createdByUserId String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
   /// Its public link, if it has one (Smart Lists phase 4).
   publicLink      WorkbookPublicForm?
 
@@ -8684,7 +8825,7 @@ model Connection {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  guests Guest[]
+  guests           Guest[]
   commentAudiences ListRowCommentAudience[]
 
   @@map("connections")
@@ -8709,9 +8850,9 @@ model Guest {
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
-  codes    GuestCode[]
-  sessions GuestSession[]
-  shares   ListShare[]
+  codes       GuestCode[]
+  sessions    GuestSession[]
+  shares      ListShare[]
   suggestions ListSuggestion[]
   comments    ListRowComment[]
   activity    GuestActivity[]
@@ -8805,16 +8946,16 @@ model ListRowCommentAudience {
 }
 
 model ListShare {
-  id         String    @id @default(cuid())
+  id         String            @id @default(cuid())
   workbookId String
-  workbook   Workbook  @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  workbook   Workbook          @relation(fields: [workbookId], references: [id], onDelete: Cascade)
   guestId    String
-  guest      Guest     @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guest      Guest             @relation(fields: [guestId], references: [id], onDelete: Cascade)
   until      DateTime?
   sharedById String?
   revokedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
   scope      ListShareScope?
   columns    ListShareColumns?
 
@@ -8873,18 +9014,18 @@ model ListSuggestion {
 
 /// A comment on a company inside a Smart List. Shared ones the list's guests see and write; internal ones never reach them.
 model ListRowComment {
-  id            String   @id @default(cuid())
+  id            String                  @id @default(cuid())
   workbookId    String
-  workbook      Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  workbook      Workbook                @relation(fields: [workbookId], references: [id], onDelete: Cascade)
   companyId     String
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company       Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
   body          String
   authorUserId  String?
   authorGuestId String?
-  authorGuest   Guest?   @relation(fields: [authorGuestId], references: [id], onDelete: SetNull)
+  authorGuest   Guest?                  @relation(fields: [authorGuestId], references: [id], onDelete: SetNull)
   audience      ListRowCommentAudience?
-  shared        Boolean  @default(false)
-  createdAt     DateTime @default(now())
+  shared        Boolean                 @default(false)
+  createdAt     DateTime                @default(now())
 
   @@index([workbookId, companyId, createdAt])
   @@index([companyId])
@@ -9298,26 +9439,26 @@ model LeaveBalance {
 /// HR accepts it — with the last working day it is accepted for, which records the exit as recordExit does — or turns it
 /// down; the employee may withdraw it while it waits. One waiting at a time (src/actions/resignation.ts).
 model Resignation {
-  id     String            @id @default(cuid())
-  userId String
-  user   User              @relation("UserResignations", fields: [userId], references: [id], onDelete: Cascade)
-  status ResignationStatus @default(PENDING)
-  reason String
+  id               String            @id @default(cuid())
+  userId           String
+  user             User              @relation("UserResignations", fields: [userId], references: [id], onDelete: Cascade)
+  status           ResignationStatus @default(PENDING)
+  reason           String
   /// The day it was handed in, on the workspace's calendar — notice runs from here.
-  submittedOn    DateTime @db.Date
+  submittedOn      DateTime          @db.Date
   /// Their notice period when they resigned, kept: a later change to it doesn't restate this one.
-  noticeDays     Int
+  noticeDays       Int
   /// The last working day they asked for — by default the day their notice ends.
-  requestedLastDay DateTime @db.Date
+  requestedLastDay DateTime          @db.Date
   /// The last working day it was accepted for; the exit is recorded on it.
-  acceptedLastDay  DateTime? @db.Date
-  decidedById  String?
-  decidedBy    User?     @relation("ResignationDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
-  decidedAt    DateTime?
-  decisionNote String?
-  withdrawnAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  acceptedLastDay  DateTime?         @db.Date
+  decidedById      String?
+  decidedBy        User?             @relation("ResignationDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt        DateTime?
+  decisionNote     String?
+  withdrawnAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   @@index([userId, status])
   @@index([status])
@@ -9326,21 +9467,21 @@ model Resignation {
 
 /// A review period HR runs — a year, a half, a quarter — with the people in it (owner, 31 Oct 2026).
 model ReviewCycle {
-  id          String            @id @default(cuid())
-  name        String
-  periodStart DateTime          @db.Date
-  periodEnd   DateTime          @db.Date
+  id           String              @id @default(cuid())
+  name         String
+  periodStart  DateTime            @db.Date
+  periodEnd    DateTime            @db.Date
   /// When self-assessments and then reviewers' ratings are due — shown, not enforced.
-  selfDueOn    DateTime?         @db.Date
-  managerDueOn DateTime?         @db.Date
-  status      ReviewCycleStatus @default(OPEN)
-  closedAt    DateTime?
-  createdById String?
-  createdBy   User?             @relation("ReviewCycleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  reviews     PerformanceReview[]
-  goals       Goal[]
+  selfDueOn    DateTime?           @db.Date
+  managerDueOn DateTime?           @db.Date
+  status       ReviewCycleStatus   @default(OPEN)
+  closedAt     DateTime?
+  createdById  String?
+  createdBy    User?               @relation("ReviewCycleCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  reviews      PerformanceReview[]
+  goals        Goal[]
 
   @@index([status])
   @@map("review_cycles")
@@ -9348,27 +9489,27 @@ model ReviewCycle {
 
 /// One person's review in a cycle: their self-assessment, then their reviewer's rating (1–5 each).
 model PerformanceReview {
-  id      String                  @id @default(cuid())
-  cycleId String
-  cycle   ReviewCycle             @relation(fields: [cycleId], references: [id], onDelete: Cascade)
-  userId  String
-  user    User                    @relation("UserPerformanceReviews", fields: [userId], references: [id], onDelete: Cascade)
+  id                 String                  @id @default(cuid())
+  cycleId            String
+  cycle              ReviewCycle             @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User                    @relation("UserPerformanceReviews", fields: [userId], references: [id], onDelete: Cascade)
   /// Who they reported to when the cycle took them in — anybody above them, or HR, may also review.
-  reviewerId String?
-  reviewer   User?                @relation("PerformanceReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
-  status  PerformanceReviewStatus @default(AWAITING_SELF)
-  selfRating      Int?
-  selfComments    String?
-  selfSubmittedAt DateTime?
+  reviewerId         String?
+  reviewer           User?                   @relation("PerformanceReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  status             PerformanceReviewStatus @default(AWAITING_SELF)
+  selfRating         Int?
+  selfComments       String?
+  selfSubmittedAt    DateTime?
   managerRating      Int?
   managerComments    String?
   managerSubmittedAt DateTime?
   /// Who actually rated them — their reviewer, somebody above, or HR.
-  reviewedById String?
-  reviewedBy   User?   @relation("PerformanceReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
-  acknowledgedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  reviewedById       String?
+  reviewedBy         User?                   @relation("PerformanceReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  acknowledgedAt     DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
 
   @@unique([cycleId, userId])
   @@index([userId])
@@ -9378,23 +9519,23 @@ model PerformanceReview {
 
 /// A goal somebody works to in a cycle — set by them or their manager, weighted, rated by both at review.
 model Goal {
-  id      String      @id @default(cuid())
-  cycleId String
-  cycle   ReviewCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
-  userId  String
-  user    User        @relation("UserGoals", fields: [userId], references: [id], onDelete: Cascade)
-  title   String
-  details String?
+  id            String      @id @default(cuid())
+  cycleId       String
+  cycle         ReviewCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation("UserGoals", fields: [userId], references: [id], onDelete: Cascade)
+  title         String
+  details       String?
   /// Its share of the review, in percent; the weighted score falls back to a plain average when none are set.
-  weight   Int        @default(0)
-  progress Int        @default(0)
-  status   GoalStatus @default(ACTIVE)
+  weight        Int         @default(0)
+  progress      Int         @default(0)
+  status        GoalStatus  @default(ACTIVE)
   selfRating    Int?
   managerRating Int?
-  setById String?
-  setBy   User?    @relation("GoalSetBy", fields: [setById], references: [id], onDelete: SetNull)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  setById       String?
+  setBy         User?       @relation("GoalSetBy", fields: [setById], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 
   @@index([userId, cycleId])
   @@index([cycleId])
@@ -9419,21 +9560,21 @@ enum InsuranceKind {
 
 /// A policy the company holds for its people — group health, accident, term life.
 model InsurancePolicy {
-  id           String        @id @default(cuid())
+  id           String            @id @default(cuid())
   name         String
-  kind         InsuranceKind @default(HEALTH)
+  kind         InsuranceKind     @default(HEALTH)
   insurer      String
   policyNumber String
   /// Each member's cover unless their own says otherwise.
-  sumInsured   Decimal?      @db.Decimal(14, 2)
-  validFrom    DateTime      @db.Date
-  validTo      DateTime      @db.Date
+  sumInsured   Decimal?          @db.Decimal(14, 2)
+  validFrom    DateTime          @db.Date
+  validTo      DateTime          @db.Date
   /// The insurer's or TPA's claims line, shown to members.
   helpline     String?
   notes        String?
-  archived     Boolean       @default(false)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  archived     Boolean           @default(false)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
   members      InsuranceMember[]
 
   @@map("insurance_policies")
@@ -9460,16 +9601,16 @@ model InsuranceMember {
 
 /// A course people are asked to take — a link to the material, how long it takes (owner, 31 Oct 2026 — src/actions/learning.ts).
 model Course {
-  id              String   @id @default(cuid())
+  id              String             @id @default(cuid())
   title           String
   description     String?
   link            String?
   durationMinutes Int?
-  archived        Boolean  @default(false)
+  archived        Boolean            @default(false)
   createdById     String?
-  createdBy       User?    @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdBy       User?              @relation("CourseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
   assignments     CourseAssignment[]
 
   @@map("courses")
@@ -9900,29 +10041,29 @@ enum PayrollRunStatus {
 /// in instalments from a month on — or asked for by the employee and decided by payroll (src/actions/loan.ts).
 /// What is left is the amount less every recovery: payroll's, recorded by hand, and the full and final's.
 model EmployeeLoan {
-  id               String     @id @default(cuid())
-  userId           String
-  user             User       @relation("UserLoans", fields: [userId], references: [id], onDelete: Cascade)
-  kind             LoanKind
-  status           LoanStatus @default(REQUESTED)
-  amount           Decimal    @db.Decimal(12, 2)
+  id                String          @id @default(cuid())
+  userId            String
+  user              User            @relation("UserLoans", fields: [userId], references: [id], onDelete: Cascade)
+  kind              LoanKind
+  status            LoanStatus      @default(REQUESTED)
+  amount            Decimal         @db.Decimal(12, 2)
   /// Months to recover it over, and how much each — the last takes what's left.
-  instalments      Int
-  instalmentAmount Decimal    @db.Decimal(12, 2)
+  instalments       Int
+  instalmentAmount  Decimal         @db.Decimal(12, 2)
   /// The first month recovered from pay: the 1st of that month.
-  firstMonth       DateTime   @db.Date
-  reason           String
-  decidedById      String?
-  decidedBy        User?      @relation("LoanDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
-  decidedAt        DateTime?
-  decisionNote     String?
+  firstMonth        DateTime        @db.Date
+  reason            String
+  decidedById       String?
+  decidedBy         User?           @relation("LoanDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt         DateTime?
+  decisionNote      String?
   /// When it was paid out to them, and from where; nothing is recovered from pay before it is.
-  disbursedOn      DateTime?  @db.Date
-  disbursedFromCash Boolean   @default(false)
-  journalEntryId   String?
-  repayments       LoanRepayment[]
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
+  disbursedOn       DateTime?       @db.Date
+  disbursedFromCash Boolean         @default(false)
+  journalEntryId    String?
+  repayments        LoanRepayment[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   @@index([userId, status])
   @@index([status])
@@ -10208,7 +10349,7 @@ model BiometricDevice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  punches BiometricPunch[]
+  punches      BiometricPunch[]
   /// Whether HR was told it went quiet (owner, 30 Nov 2026 — src/lib/hr/terminal-watch.ts).
   offlineAlert BiometricDeviceAlert?
 
@@ -10657,29 +10798,29 @@ model ReengageSettings {
 /// WAITING, SCHEDULED (approved for the working morning), SENT, SKIPPED, or PASSED (Tara couldn't — `error` says why) —
 /// and its reply, which becomes a lead when they're interested.
 model ReengageEmail {
-  id         String    @id @default(cuid())
-  companyId  String
-  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contactId  String
-  contact    Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  id           String    @id @default(cuid())
+  companyId    String
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId    String
+  contact      Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
   /// The account manager it goes from and waits for.
-  ownerId    String
-  status     String    @default("WAITING")
-  subject    String
-  body       String
+  ownerId      String
+  status       String    @default("WAITING")
+  subject      String
+  body         String
   /// The secret in its reply-to address (`<slug>+e-<token>@…`).
-  replyToken String    @unique
-  sendAt     DateTime?
-  sentAt     DateTime?
-  repliedAt  DateTime?
+  replyToken   String    @unique
+  sendAt       DateTime?
+  sentAt       DateTime?
+  repliedAt    DateTime?
   /// What Tara read the reply as (src/lib/nurture/replies.ts REPLY_KINDS, or UNREAD), and a sentence of it.
   replyKind    String?
   replySummary String?
   /// The lead a reply opened for the account manager.
-  leadId     String?
-  error      String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  leadId       String?
+  error        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@index([companyId, createdAt])
   @@index([ownerId, status])
@@ -10690,18 +10831,18 @@ model ReengageEmail {
 /// A shift people work (owner, 31 Oct 2026: Deskzo People as a complete HRMS — src/actions/shifts.ts). Times are
 /// minutes from midnight on the workspace's clock; an end before the start is a night shift, ending the next morning.
 model Shift {
-  id           String   @id @default(cuid())
+  id           String            @id @default(cuid())
   name         String
   /// A few letters for the roster's cells — "G", "N", "M".
-  code         String   @unique
+  code         String            @unique
   startMinute  Int
   endMinute    Int
-  graceMinutes Int      @default(15)
+  graceMinutes Int               @default(15)
   /// Its week's days off, 0 = Sunday … 6 = Saturday.
-  weekOffs     Int[]    @default([0, 6])
-  archived     Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  weekOffs     Int[]             @default([0, 6])
+  archived     Boolean           @default(false)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
   assignments  ShiftAssignment[]
   rosterDays   RosterDay[]
 
@@ -10710,14 +10851,14 @@ model Shift {
 
 /// Somebody's standing shift from a day on — the latest one from on or before a day is theirs that day.
 model ShiftAssignment {
-  id         String   @id @default(cuid())
-  userId     String
-  user       User     @relation("UserShiftAssignments", fields: [userId], references: [id], onDelete: Cascade)
-  shiftId    String
-  shift      Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
-  fromDate   DateTime @db.Date
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation("UserShiftAssignments", fields: [userId], references: [id], onDelete: Cascade)
+  shiftId      String
+  shift        Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  fromDate     DateTime @db.Date
   assignedById String?
-  createdAt  DateTime @default(now())
+  createdAt    DateTime @default(now())
 
   @@unique([userId, fromDate])
   @@index([userId])
@@ -11003,6 +11144,8 @@ model EmployeeLetter {
 enum LetterType {
   // Joining
   /**
+   * /**
+   * /**
    * /**
    * A letter of intent: the company means to employ them, the formal offer to follow (owner, 21 Oct 2026).
    */
@@ -11561,11 +11704,11 @@ model BankStatementLine {
    */
   amount    Decimal  @db.Decimal(14, 2)
 
-  matchedLineId String?      @unique
-  matchedLine   JournalLine? @relation("StatementMatch", fields: [matchedLineId], references: [id], onDelete: SetNull)
+  matchedLineId String?        @unique
+  matchedLine   JournalLine?   @relation("StatementMatch", fields: [matchedLineId], references: [id], onDelete: SetNull)
   matchedAt     DateTime?
   matchedById   String?
-  matchedBy     User?        @relation("StatementMatchedBy", fields: [matchedById], references: [id])
+  matchedBy     User?          @relation("StatementMatchedBy", fields: [matchedById], references: [id])
   /// What Arjun read in its narration, when the rules couldn't (src/lib/bank-match).
   guess         BankLineGuess?
 
@@ -11914,13 +12057,13 @@ model Asset {
    * Our employee holding it.
    */
   custodianUserId String?
-  custodian       User?    @relation("ITAssetCustodian", fields: [custodianUserId], references: [id], onDelete: SetNull)
+  custodian       User?         @relation("ITAssetCustodian", fields: [custodianUserId], references: [id], onDelete: SetNull)
   deskRequests    DeskRequest[]
   /**
    * The client's person holding it, for an asset out at a customer.
    */
   holderContactId String?
-  holder          Contact? @relation("AssetHolder", fields: [holderContactId], references: [id], onDelete: SetNull)
+  holder          Contact?      @relation("AssetHolder", fields: [holderContactId], references: [id], onDelete: SetNull)
 
   // ── Commercial ─────────────────────────────────────────────────────────────
 
@@ -11965,8 +12108,9 @@ model Asset {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  movements AssetMovement[]
-  tickets   Ticket[]
+  movements      AssetMovement[]
+  tickets        Ticket[]
+  portalRequests PortalRequest[] @relation("PortalRequestAsset")
 
   @@index([ownership, status])
   @@index([ownerCompanyId])
@@ -11975,8 +12119,6 @@ model Asset {
   @@index([warrantyEndsOn])
   @@index([amcEndsOn])
   @@index([typeId])
-  portalRequests PortalRequest[] @relation("PortalRequestAsset")
-
   @@map("assets")
 }
 
@@ -12604,6 +12746,11 @@ enum MessageChannel {
   EMAIL
   WHATSAPP
   /**
+   * A text message through the company's MSG91 account (owner, 4 Dec 2026 — src/lib/msg91), on a DLT-registered
+   * template. Sent at once and logged as sent or failed; never queued.
+   */
+  SMS
+  /**
    * Not a message to a customer at all — a job for one of ours. An SI's most valuable automation is
    * often a pre-drafted quote and a call list, not a mailshot, and it works with no provider set up.
    */
@@ -13053,7 +13200,7 @@ model MarketingMessage {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  events MessageEvent[]
+  events    MessageEvent[]
   abVariant AbVariant?
 
   /**
@@ -13134,7 +13281,9 @@ model PrivacySettings {
   id             String   @id @default("default")
   grievanceName  String?
   grievanceEmail String?
-  /** The current notice's version (PrivacyNotice.version); 0 before one is written. */
+  /**
+   * The current notice's version (PrivacyNotice.version); 0 before one is written.
+   */
   noticeVersion  Int      @default(0)
   updatedById    String?
   updatedAt      DateTime @updatedAt
@@ -13142,7 +13291,9 @@ model PrivacySettings {
   @@map("privacy_settings")
 }
 
-/** Each version of the workspace's privacy notice, kept as it was — what somebody was told is what they were sent. */
+/**
+ * Each version of the workspace's privacy notice, kept as it was — what somebody was told is what they were sent.
+ */
 model PrivacyNotice {
   version     Int      @id
   subject     String
@@ -13155,7 +13306,9 @@ model PrivacyNotice {
   @@map("privacy_notices")
 }
 
-/** A privacy notice owed to one contact, and its sending: WAITING, SENT, FAILED or SKIPPED (with why). */
+/**
+ * A privacy notice owed to one contact, and its sending: WAITING, SENT, FAILED or SKIPPED (with why).
+ */
 model PrivacyNoticeSend {
   id         String        @id @default(cuid())
   contactId  String
@@ -13165,7 +13318,9 @@ model PrivacyNoticeSend {
   email      String
   status     String        @default("WAITING")
   reason     String?
-  /** "existing contacts", or the list it was owed for. */
+  /**
+   * "existing contacts", or the list it was owed for.
+   */
   origin     String
   queuedById String?
   queuedAt   DateTime      @default(now())
@@ -13231,19 +13386,19 @@ enum SuppressionReason {
 }
 
 model Suppression {
-  id     String            @id @default(cuid())
-  scope  SuppressionScope
+  id      String            @id @default(cuid())
+  scope   SuppressionScope
   /**
    * The address, contact id, company id or domain. Lowercased.
    */
-  value  String
-  reason SuppressionReason
-  note   String?
+  value   String
+  reason  SuppressionReason
+  note    String?
   /**
    * A block by hand that stops every email, invoices and documents too (owner, 31 Oct 2026 — src/lib/mail-blocks.ts),
    * not only marketing and reminders, which is all a block by hand stops without it.
    */
-  allMail Boolean @default(false)
+  allMail Boolean           @default(false)
 
   createdById String?
   createdBy   User?     @relation("SuppressionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -13333,10 +13488,9 @@ model InboundForm {
   submissions FormSubmission[]
   grants      FormAccessGrant[]
   invites     FormInvite[]
+  website     FormWebsite?
 
   @@index([ownerUserId])
-  website FormWebsite?
-
   @@map("marketing_forms")
 }
 
@@ -13640,6 +13794,8 @@ enum ActivityKind {
    * /**
    * /**
    * /**
+   * /**
+   * /**
    * A browser this account has not used before. Waiting for approval when the role requires it.
    */
   NEW_DEVICE
@@ -13779,6 +13935,8 @@ model SecurityPolicy {
    * locked out of copying cannot administer the thing that locked them out.
    */
   /**
+   * /**
+   * /**
    * /**
    * /**
    * /**
@@ -14426,7 +14584,6 @@ model LeadLimitWarning {
  * opening it again that day counts nothing. Written under a lock with the count it is checked against
  * (src/lib/authz/unmask.ts), so requests at the same moment can't pass the limit between them.
  * The record is a bare id: a lead deleted later still counted that day.
- *
  * Owner, 5 Nov 2026 — Phase 3 masking fixes, audit H.4.5: keyed by `entity` and `recordId` (a lead, a contact, and
  * in wave B a company), `leadId` still written as it was (`contact:<id>` for a contact) for anything reading the old
  * shape. `fields` grows when more fields are revealed the same day (audit C.3.6); a row `includedWith` another
@@ -14460,7 +14617,6 @@ model UnmaskUsage {
  * Append-only: a trigger refuses UPDATE and DELETE, and another TRUNCATE, so nobody edits or removes their own
  * history from inside the application, and a workspace reset keeps it. People and records are bare ids with the
  * name frozen at the time, as in `PermissionChange`, so the log outlives both. It holds field names, never field values.
- *
  * Owner, 5 Nov 2026 — Phase 3 masking fixes, audit H.4.5 and H.4.8: `entity`/`recordId` say what was revealed
  * (`leadId` still written as before), `statedReason` what the person said it was for, and `seq`/`prevHash`/`hash`
  * chain every row to the one before it, so a row changed or removed behind the application's back shows
@@ -14560,6 +14716,8 @@ model PermissionChange {
    * Set for a role-level change.
    */
   /**
+   * /**
+   * /**
    * /**
    * /**
    * /**
@@ -15174,8 +15332,8 @@ model ProjectDocument {
   sizeBytes   Int
 
   uploadedById String?
-  uploadedBy   User?    @relation("ProjectDocumentUploadedBy", fields: [uploadedById], references: [id])
-  createdAt    DateTime @default(now())
+  uploadedBy   User?               @relation("ProjectDocumentUploadedBy", fields: [uploadedById], references: [id])
+  createdAt    DateTime            @default(now())
   portalShare  ProjectPortalShare?
 
   @@index([projectId])
@@ -15322,9 +15480,13 @@ model AppOnceKey {
  */
 model PaymentLinkCharge {
   linkId         String   @id
-  /** The % it was worked out at, kept as it was when the link was made. */
+  /**
+   * The % it was worked out at, kept as it was when the link was made.
+   */
   percent        Decimal  @db.Decimal(5, 2)
-  /** The charge, before GST. */
+  /**
+   * The charge, before GST.
+   */
   charge         Decimal  @db.Decimal(12, 2)
   taxRatePercent Decimal  @db.Decimal(5, 2)
   tax            Decimal  @db.Decimal(12, 2)
@@ -15557,9 +15719,9 @@ model ProjectUpdate {
   body   String
   health ProjectHealth @default(ON_TRACK)
 
-  authorId String?
-  author   User?    @relation("ProjectUpdateAuthor", fields: [authorId], references: [id])
-  at       DateTime @default(now())
+  authorId    String?
+  author      User?               @relation("ProjectUpdateAuthor", fields: [authorId], references: [id])
+  at          DateTime            @default(now())
   portalShare ProjectPortalShare?
 
   @@index([projectId])
@@ -16156,11 +16318,11 @@ enum VisitorStatus {
  * rotating it is one click.
  */
 model VisitorKiosk {
-  id    String @id @default(cuid())
+  id          String  @id @default(cuid())
   /**
    * "Main reception", "Factory gate" — appears on the tablet and on every entry it takes.
    */
-  name  String
+  name        String
   /// Security audit round two, 13 Nov 2026 (O6): the link in clear — only on desks set up or rotated before
   /// 20261213210000_token_hashes (kept until a later release contracts it). New links leave it empty.
   token       String? @unique
@@ -17236,6 +17398,8 @@ enum LeadSource {
   WHATSAPP
   /// The chat on a website, through the Customer inbox's bubble and its bot.
   LIVE_CHAT
+  /// A buyer's enquiry from the company's IndiaMART Lead Manager (src/lib/indiamart).
+  INDIAMART
   OTHER
   /// Raised by the support team while helping a customer (owner, 1 Nov 2026).
   SUPPORT
@@ -17247,33 +17411,33 @@ enum LeadSource {
 /// secret is shown once, at creation, and only its digest is kept — like a password, it cannot be
 /// read back, only replaced.
 model LeadCaptureKey {
-  id           String    @id @default(cuid())
+  id              String    @id @default(cuid())
   /// What the person who made it called it — "example.com contact form".
-  name         String
+  name            String
   /// The public half, sent as the username. `lck_` and random; unique.
-  keyId        String    @unique
+  keyId           String    @unique
   /// `digestSecret` of the secret half. The secret itself is never stored.
-  secretDigest String
+  secretDigest    String
   /// Written into every lead this key creates, after the page URL the site sends.
-  sourceLabel  String?
-  active       Boolean   @default(true)
-  lastUsedAt   DateTime?
-  useCount     Int       @default(0)
+  sourceLabel     String?
+  active          Boolean   @default(true)
+  lastUsedAt      DateTime?
+  useCount        Int       @default(0)
   /// The minute's limit, counted atomically on every request (owner, 12 Nov 2026 — Phase 4, audit M-17): the window
   /// opens with its first request and lasts a minute (src/lib/lead-capture/receive.ts `countSubmission`).
   rateWindowStart DateTime?
-  rateWindowCount Int      @default(0)
-  createdById  String?
-  createdAt    DateTime  @default(now())
-  revokedAt    DateTime?
+  rateWindowCount Int       @default(0)
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  revokedAt       DateTime?
   /// Who its leads are raised and sourced by (owner, 9 Nov 2026), src/lib/lead-capture/credit.ts: null or NOBODY — no
   /// person, `creditLabel` shown instead; MAKER — whoever made the key; PERSON — `creditUserId`.
-  creditMode   String?
-  creditUserId String?
+  creditMode      String?
+  creditUserId    String?
   /// What the lead shows as Raised by when no person is credited — "Website" when empty.
-  creditLabel  String?
+  creditLabel     String?
 
-  leads Lead[]
+  leads         Lead[]
   heldEnquiries WebsiteEnquiry[]
 
   @@map("lead_capture_keys")
@@ -17437,33 +17601,33 @@ model WebPushSubscription {
 }
 
 model AppDevice {
-  id           String     @id @default(cuid())
+  id             String     @id @default(cuid())
   /// The device row: its approval, its revoking, where it was last seen. Its tokenHash is the digest of the
   /// app's secret.
-  deviceId     String     @unique
-  device       UserDevice @relation("AppDeviceSignIn", fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId       String     @unique
+  device         UserDevice @relation("AppDeviceSignIn", fields: [deviceId], references: [id], onDelete: Cascade)
   /// The digest of the phone's own secret, for /api/app (owner, 18 Oct 2026) — kept apart from the device row's
   /// tokenHash, which is now the in-app pages' device cookie (src/lib/app/web-session.ts). Null on a phone paired
   /// before: its secret is the device row's.
-  secretDigest String?
-  userId       String
-  user         User       @relation("AppDevices", fields: [userId], references: [id], onDelete: Cascade)
+  secretDigest   String?
+  userId         String
+  user           User       @relation("AppDevices", fields: [userId], references: [id], onDelete: Cascade)
   /// "android" or "ios".
-  platform     String
+  platform       String
   /// The phone as it describes itself — "Samsung SM-S918B".
-  model        String?
-  appVersion   String?
+  model          String?
+  appVersion     String?
   /// Where a push reaches it (Firebase Cloud Messaging); null until the app sends one.
-  pushToken    String?
+  pushToken      String?
   /// Call sync, switched on on the phone: it reads its own call log and sends the calls with customers.
-  callSync     Boolean    @default(false)
+  callSync       Boolean    @default(false)
   /// When the phone last sent its calls (POST /api/app/calls/sync), whatever came of them. The app sends only when its
   /// call log has something new, so a quiet spell is no calls as often as sync stopped (Settings › Security › Access › Phones).
   lastCallSyncAt DateTime?
   /// The rate limit's minute, as on an API key — counted in one statement.
-  windowStart  DateTime?
-  windowCount  Int        @default(0)
-  createdAt    DateTime   @default(now())
+  windowStart    DateTime?
+  windowCount    Int        @default(0)
+  createdAt      DateTime   @default(now())
 
   calls          CallLog[]
   callRequests   AppCallRequest[]
@@ -17564,43 +17728,43 @@ enum LeadOverflowMode {
 /// condition list is "any of these"; an empty list matches everything, so a rule with none is a
 /// catch-all, and belongs last.
 model LeadAssignmentRule {
-  id           String                 @id @default(cuid())
-  name         String
-  priority     Int                    @default(100)
-  active       Boolean                @default(true)
+  id                  String                 @id @default(cuid())
+  name                String
+  priority            Int                    @default(100)
+  active              Boolean                @default(true)
   /// Product brands on the lead — Microsoft, Adobe, Autodesk, Dell.
-  brandIds     String[]
-  itemTypes    ItemType[]
+  brandIds            String[]
+  itemTypes           ItemType[]
   /// The contact's designation.
-  designations ContactDesignation[]
-  sources      LeadSource[]
+  designations        ContactDesignation[]
+  sources             LeadSource[]
   /// The company's state, as the address picker spells it — for territories.
-  states       String[]
+  states              String[]
   /// The rest of where the customer is (owner, 26 Oct 2026): the company's main address's country, city, and
   /// PIN code — a PIN may be its first digits, "4000" for a run of Mumbai's. Matched with `states`, all of them.
-  countries           String[] @default([])
-  cities              String[] @default([])
-  pincodes            String[] @default([])
+  countries           String[]               @default([])
+  cities              String[]               @default([])
+  pincodes            String[]               @default([])
   /// The customer's category (or a sub-category under it) and the products on the lead.
-  customerCategoryIds String[] @default([])
-  itemIds             String[] @default([])
+  customerCategoryIds String[]               @default([])
+  itemIds             String[]               @default([])
   /// A lead this rule gave somebody who does nothing with it in this many office hours goes to the next
   /// person by the same rule; null leaves it with them (src/lib/leads/response.ts).
   responseHours       Int?
-  strategy     LeadAssignmentStrategy @default(ROUND_ROBIN)
+  strategy            LeadAssignmentStrategy @default(ROUND_ROBIN)
   /// The people it chooses between. Inactive users are skipped when a lead is assigned, never removed.
-  userIds      String[]
+  userIds             String[]
   /// Leave the person out on a day they are on approved leave.
-  skipOnLeave  Boolean                @default(true)
+  skipOnLeave         Boolean                @default(true)
   /// Round-robin position. Advanced atomically, so two leads at once go to two different people.
-  rrCursor     Int                    @default(0)
+  rrCursor            Int                    @default(0)
   /// What happens when everybody this rule would choose is at their lead limit (owner, 12 Nov 2026 — Phase 4 lead
   /// limits, audit H.6): SKIP tries the next rule and then leaves the lead with nobody, flagged so managers can be told;
   /// REFUSE refuses the lead, saying why. Nobody is ever full with no limit set, so this changes nothing until one is.
-  overflow     LeadOverflowMode       @default(SKIP)
-  createdById  String?
-  createdAt    DateTime               @default(now())
-  updatedAt    DateTime               @updatedAt
+  overflow            LeadOverflowMode       @default(SKIP)
+  createdById         String?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
 
   @@index([active, priority])
   @@map("lead_assignment_rules")
@@ -18042,51 +18206,51 @@ enum CustomFieldType {
  * JSON keyed by `key`; this row says what the key means, how it is entered and who sees it.
  */
 model CustomFieldDefinition {
-  id          String            @id @default(cuid())
-  entity      CustomFieldEntity
+  id           String            @id @default(cuid())
+  entity       CustomFieldEntity
   /**
    * Made from the first label and never changed, so renaming a field touches no record.
    */
-  key         String
-  label       String
-  type        CustomFieldType
+  key          String
+  label        String
+  type         CustomFieldType
   /**
    * For SELECT and MULTI_SELECT: [{ value, label, archived? }]. Records hold the values, so an option
    * can be renamed; a retired one stays on the records that have it.
    */
-  options     Json              @default("[]")
-  required    Boolean           @default(false)
-  helpText    String?
+  options      Json              @default("[]")
+  required     Boolean           @default(false)
+  helpText     String?
   /**
    * The heading the field sits under in forms and on the record — "Compliance", "Delivery".
    */
-  group       String?
+  group        String?
   /**
    * Seen and changed only by holders of `fields.seeRestricted`.
    */
-  restricted  Boolean           @default(false)
+  restricted   Boolean           @default(false)
   /**
    * A column in the record type's list unless somebody hides it.
    */
-  showInList  Boolean           @default(false)
+  showInList   Boolean           @default(false)
   /**
    * Shown to the customer on their portal, with the subscription it's on (owner, 29 Oct 2026 — orders only; never a
    * restricted field). Empty is no: nullable so it stays out of an insert where the migration hasn't run.
    */
   showInPortal Boolean?
-  sortOrder   Int               @default(0)
+  sortOrder    Int               @default(0)
   /**
    * Retired: off every form, page and list; the records keep their values until it is restored.
    */
-  archivedAt  DateTime?
-  createdById String?
-  createdBy   User?             @relation("CustomFieldDefinitionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
-  updatedById String?
-  updatedBy   User?             @relation("CustomFieldDefinitionUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  archivedAt   DateTime?
+  createdById  String?
+  createdBy    User?             @relation("CustomFieldDefinitionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById  String?
+  updatedBy    User?             @relation("CustomFieldDefinitionUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
-  brandScope  CustomFieldBrandScope?
+  brandScope CustomFieldBrandScope?
 
   @@unique([entity, key])
   @@index([entity, archivedAt, sortOrder])
@@ -18102,7 +18266,7 @@ model CustomFieldBrandScope {
   definitionId String                @id
   definition   CustomFieldDefinition @relation(fields: [definitionId], references: [id], onDelete: Cascade)
   brandIds     String[]
-  updatedAt    DateTime @updatedAt
+  updatedAt    DateTime              @updatedAt
 
   @@map("custom_field_brands")
 }
@@ -18336,16 +18500,16 @@ model MarketingAsset {
  * lowers the health score.
  */
 model CompanyRemark {
-  id         String    @id @default(cuid())
-  companyId  String
-  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  kind       String    @default("RELATIONSHIP")
-  body       String
-  pinned     Boolean   @default(false)
-  authorId   String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  deletedAt  DateTime?
+  id        String    @id @default(cuid())
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind      String    @default("RELATIONSHIP")
+  body      String
+  pinned    Boolean   @default(false)
+  authorId  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
   @@index([companyId, createdAt])
   @@map("company_remarks")
@@ -18356,11 +18520,11 @@ model CompanyRemark {
  * news" works on any customer without it.
  */
 model CompanyNewsWatch {
-  companyId String   @id
-  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  companyId String    @id
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   byUserId  String?
   checkedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@map("company_news_watch")
 }
@@ -18743,26 +18907,26 @@ model CopilotProposal {
  * whoever may change the workspace's settings. A file is kept whole here; what is searched is its chunks.
  */
 model AiKnowledgeFile {
-  id          String             @id @default(cuid())
+  id           String             @id @default(cuid())
   /// The file's name as uploaded ("crm-leads.md", "policies/refunds.md" from inside a .zip) — one file to a name.
-  name        String             @unique
+  name         String             @unique
   /// Its first heading, for the list; empty when it has none.
-  title       String             @default("")
+  title        String             @default("")
   /// The file's text, line endings made "\n"; at most 500,000 characters (AI_KNOWLEDGE_LIMITS.fileChars).
-  content     String
-  chars       Int                @default(0)
+  content      String
+  chars        Int                @default(0)
   /**
    * Whether the website chat's bot may answer visitors from this file (owner, 12 Nov 2026 — security audit SEC-46).
    * Off by default: a file is the team's own until somebody says it is for customers. Read by name — in
    * NOT_YET_EVERYWHERE.
    */
-  forCustomers Boolean           @default(false)
-  updatedById String?
-  updatedBy   User?              @relation("AiKnowledgeFileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  chunks      AiKnowledgeChunk[]
-  hrDesk      HrDeskFile?
+  forCustomers Boolean            @default(false)
+  updatedById  String?
+  updatedBy    User?              @relation("AiKnowledgeFileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  chunks       AiKnowledgeChunk[]
+  hrDesk       HrDeskFile?
 
   @@map("ai_knowledge_files")
 }
@@ -19039,11 +19203,11 @@ enum BookingStatus {
 
 /// A meeting booked from a booking page.
 model Booking {
-  id              String        @id @default(cuid())
+  id              String         @id @default(cuid())
   pageId          String
-  page            BookingPage   @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  page            BookingPage    @relation(fields: [pageId], references: [id], onDelete: Cascade)
   hostUserId      String
-  host            User          @relation("BookingHost", fields: [hostUserId], references: [id], onDelete: Cascade)
+  host            User           @relation("BookingHost", fields: [hostUserId], references: [id], onDelete: Cascade)
   startsAt        DateTime
   endsAt          DateTime
   name            String
@@ -19052,17 +19216,17 @@ model Booking {
   companyName     String?
   notes           String?
   companyId       String?
-  company         Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  company         Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
   contactId       String?
-  contact         Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contact         Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
   leadId          String?
-  lead            Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  lead            Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
   /// The host's calendar event it became.
   calendarEventId String?
-  status          BookingStatus @default(CONFIRMED)
+  status          BookingStatus  @default(CONFIRMED)
   /// A one-way hash of the address it came from — how many one place may make is counted by it.
   sourceHash      String?
-  createdAt       DateTime      @default(now())
+  createdAt       DateTime       @default(now())
   detail          BookingDetail?
 
   @@index([hostUserId, startsAt])
@@ -19304,7 +19468,9 @@ model CustomerMailSend {
   id      String   @id @default(cuid())
   address String
   sentAt  DateTime @default(now())
-  /** Which sender carried it: a provider's key, "own-mailbox", or "deskzo:<type>". */
+  /**
+   * Which sender carried it: a provider's key, "own-mailbox", or "deskzo:<type>".
+   */
   via     String
 
   @@index([address, sentAt])
@@ -19339,6 +19505,7 @@ model CompanyMergeJob {
   @@index([status])
   @@map("company_merge_jobs")
 }
+
 model DeskzoDocumentMail {
   id         String   @id @default(cuid())
   userId     String
@@ -21379,37 +21546,37 @@ enum ConversationDelivery {
  * conversation makes a lead, are `settings` (src/lib/inbox/settings.ts).
  */
 model InboxChannel {
-  id            String           @id @default(cuid())
-  kind          InboxChannelKind
-  name          String
-  active        Boolean          @default(true)
+  id                 String           @id @default(cuid())
+  kind               InboxChannelKind
+  name               String
+  active             Boolean          @default(true)
   /**
    * WEB: the key the website's snippet names. Public — it is in the page's source — not a secret.
    */
-  publicKey     String?          @unique
+  publicKey          String?          @unique
   /**
    * WHATSAPP: Meta's phone number ID, which every inbound message names.
    */
-  phoneNumberId String?          @unique
+  phoneNumberId      String?          @unique
   /**
    * WHATSAPP: the number as people dial it, for showing.
    */
-  displayPhone  String?
+  displayPhone       String?
   /**
    * WHATSAPP: the person whose own number it is; null for a number the team shares.
    */
-  ownerUserId   String?
-  owner         User?            @relation("InboxChannelOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
-  settings      Json             @default("{}")
+  ownerUserId        String?
+  owner              User?            @relation("InboxChannelOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  settings           Json             @default("{}")
   /**
    * Round-robin (settings.assign.mode "rotate"): who was given the last conversation, so the next goes to whoever follows.
    */
   lastAssignedUserId String?
-  createdById   String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  createdById        String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
-  conversations Conversation[]
+  conversations  Conversation[]
   knowledgePages InboxKnowledgePage[]
   webVisitors    WebVisitor[]
   appLink        InboxWhatsAppLink?
@@ -21519,10 +21686,10 @@ model Conversation {
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
-  messages ConversationMessage[]
-  reads    ConversationRead[]
+  messages    ConversationMessage[]
+  reads       ConversationRead[]
   webVisitors WebVisitor[]
-  snooze   ConversationSnooze?
+  snooze      ConversationSnooze?
 
   @@index([status, lastMessageAt])
   @@index([assignedToUserId, status])
@@ -21593,9 +21760,13 @@ model InboxWhatsAppLink {
   id            String       @id @default(cuid())
   channelId     String       @unique
   channel       InboxChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  /** The WhatsApp Business account the number is in. */
+  /**
+   * The WhatsApp Business account the number is in.
+   */
   wabaId        String
-  /** The business's token from the sign-up, encrypted with the workspace's key. */
+  /**
+   * The business's token from the sign-up, encrypted with the workspace's key.
+   */
   tokenCipher   String
   connectedById String?
   connectedAt   DateTime     @default(now())
@@ -21761,18 +21932,18 @@ model ItemPrice {
  * period is open. The entry ids are plain columns, not relations: undoing deletes the entries before this row.
  */
 model FxRevaluation {
-  id                String   @id @default(cuid())
-  asOf              DateTime @unique @db.Date
+  id              String   @id @default(cuid())
+  asOf            DateTime @unique @db.Date
   /// { "USD": 84.1, ... } — base per unit, the rates it was posted at.
-  rates             Json
+  rates           Json
   /// Per currency and in total: booked, revalued, difference — base, positive a gain.
-  totals            Json
+  totals          Json
   /// The net unrealised gain (negative a loss), base.
-  net               Decimal  @db.Decimal(14, 2)
-  entryId           String
-  reversalEntryId   String
-  postedById        String
-  postedAt          DateTime @default(now())
+  net             Decimal  @db.Decimal(14, 2)
+  entryId         String
+  reversalEntryId String
+  postedById      String
+  postedAt        DateTime @default(now())
 
   @@map("fx_revaluations")
 }
@@ -21784,7 +21955,9 @@ model FxRevaluation {
  */
 model IdCardSettings {
   id                   String   @id @default("global")
-  /** Hex; null takes the workspace's brand colour. */
+  /**
+   * Hex; null takes the workspace's brand colour.
+   */
   accentColor          String?
   showDepartment       Boolean  @default(true)
   showBloodGroup       Boolean  @default(true)
@@ -21792,9 +21965,13 @@ model IdCardSettings {
   showJoinedOn         Boolean  @default(false)
   showWorkPhone        Boolean  @default(false)
   showEmail            Boolean  @default(false)
-  /** The authorised signatory's signature from Settings › Organisation, on the back. */
+  /**
+   * The authorised signatory's signature from Settings › Organisation, on the back.
+   */
   showSignature        Boolean  @default(true)
-  /** The line on the back above the address; null is the default "property of" wording. */
+  /**
+   * The line on the back above the address; null is the default "property of" wording.
+   */
   backNote             String?
   updatedAt            DateTime @updatedAt
   updatedById          String?
@@ -21813,9 +21990,13 @@ model InboxKnowledgePage {
   channel   InboxChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   url       String
   title     String       @default("")
-  /** The page's words, without its menus, scripts and styles; at most 20,000 characters. */
+  /**
+   * The page's words, without its menus, scripts and styles; at most 20,000 characters.
+   */
   text      String       @default("")
-  /** Why it couldn't be read, when it couldn't; the text is then empty. */
+  /**
+   * Why it couldn't be read, when it couldn't; the text is then empty.
+   */
   error     String?
   fetchedAt DateTime     @default(now())
 
@@ -21829,18 +22010,24 @@ model InboxKnowledgePage {
  * kept so the list's page can hand them back as a CSV to fix.
  */
 model MarketingListReject {
-  id     String        @id @default(cuid())
-  listId String
-  list   MarketingList @relation(fields: [listId], references: [id], onDelete: Cascade)
-  /** The row's line in the file, the header being line 1. */
-  line   Int
-  /** What the email cell held, as typed. */
-  email  String
-  name   String?
+  id      String        @id @default(cuid())
+  listId  String
+  list    MarketingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  /**
+   * The row's line in the file, the header being line 1.
+   */
+  line    Int
+  /**
+   * What the email cell held, as typed.
+   */
+  email   String
+  name    String?
   company String?
-  /** FORMAT, DUPLICATE, INVALID, BOUNCED, CUSTOMER. */
-  reason String
-  detail String
+  /**
+   * FORMAT, DUPLICATE, INVALID, BOUNCED, CUSTOMER.
+   */
+  reason  String
+  detail  String
 
   @@index([listId])
   @@map("marketing_list_rejects")
@@ -21855,17 +22042,29 @@ model MarketingListReject {
 model CampaignOption {
   campaignId   String   @id
   campaign     Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  /** { test: "subject" | "template", subjectB, templateBId, percent, metric: "opens" | "clicks", hours, decidedAt?, winner?, stats? } */
+  /**
+   * { test: "subject" | "template", subjectB, templateBId, percent, metric: "opens" | "clicks", hours, decidedAt?, winner?, stats? }
+   */
   abTest       Json?
-  /** { afterHours, subject, doneAt?, childId?, count? } — a resend to those who didn't open. */
+  /**
+   * { afterHours, subject, doneAt?, childId?, count? } — a resend to those who didn't open.
+   */
   resend       Json?
-  /** The subject this campaign goes out with in place of its template's — a resend's new subject. */
+  /**
+   * The subject this campaign goes out with in place of its template's — a resend's new subject.
+   */
   subject      String?
-  /** Particular people this goes to in place of an audience or list — a resend's non-openers. */
+  /**
+   * Particular people this goes to in place of an audience or list — a resend's non-openers.
+   */
   recipientIds Json?
-  /** The campaign a resend follows. */
+  /**
+   * The campaign a resend follows.
+   */
   parentId     String?
-  /** "best": each person at the hour they usually open; null sends everybody at the scheduled time. */
+  /**
+   * "best": each person at the hour they usually open; null sends everybody at the scheduled time.
+   */
   sendTime     String?
   updatedAt    DateTime @updatedAt
 
@@ -21873,7 +22072,9 @@ model CampaignOption {
   @@map("marketing_campaign_options")
 }
 
-/** Which version of an A/B test a message carried — "A" or "B" — for the winner to be worked out. */
+/**
+ * Which version of an A/B test a message carried — "A" or "B" — for the winner to be worked out.
+ */
 model AbVariant {
   messageId  String           @id
   message    MarketingMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
@@ -21903,13 +22104,17 @@ model ConsentConfirmation {
  * and the landing page its public address becomes. A table of its own, so forms read the same where it isn't yet.
  */
 model FormWebsite {
-  formId    String       @id
-  form      InboundForm  @relation(fields: [formId], references: [id], onDelete: Cascade)
-  /** { on, trigger: "delay" | "scroll" | "exit", delay, scroll, everyDays, position: "center" | "corner" } */
+  formId    String      @id
+  form      InboundForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  /**
+   * { on, trigger: "delay" | "scroll" | "exit", delay, scroll, everyDays, position: "center" | "corner" }
+   */
   popup     Json?
-  /** { on, image, highlights[], quote, quoteBy } */
+  /**
+   * { on, image, highlights[], quote, quoteBy }
+   */
   landing   Json?
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime    @updatedAt
 
   @@map("form_websites")
 }
@@ -21924,7 +22129,7 @@ model MarketingPolicy {
   /// Marketing only to people who opted in to the topic (owner, 2 Nov 2026: "lets remove optin conditions" — off
   /// unless a workspace turns it on). An opt-out always holds them back, whatever this says.
   requireOptIn Boolean  @default(false)
-  updatedAt  DateTime @updatedAt
+  updatedAt    DateTime @updatedAt
 
   @@map("marketing_policies")
 }
@@ -21951,46 +22156,46 @@ model EmailPollAnswer {
 /// email: who they are is `contactId`, or the contact of `conversationId`. What's described below is what the request
 /// and their browser say, kept only with that agreement; the IP address is cleared after 90 days.
 model WebVisitor {
-  id             String        @id @default(cuid())
-  channelId      String
-  channel        InboxChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  id                   String        @id @default(cuid())
+  channelId            String
+  channel              InboxChannel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
   /// The digest of the id their browser keeps; the id itself isn't stored.
-  tokenHash      String        @unique
-  contactId      String?
-  contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  tokenHash            String        @unique
+  contactId            String?
+  contact              Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
   /// How they became known: "form" or "email". A chat is the conversation's own link.
-  identifiedBy   String?
-  identifiedAt   DateTime?
-  conversationId String?
-  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  firstSeenAt    DateTime      @default(now())
-  lastSeenAt     DateTime      @default(now())
+  identifiedBy         String?
+  identifiedAt         DateTime?
+  conversationId       String?
+  conversation         Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  firstSeenAt          DateTime      @default(now())
+  lastSeenAt           DateTime      @default(now())
   /// Visits: a page more than half an hour after the last one starts a new one.
-  visits         Int           @default(1)
-  pageCount      Int           @default(0)
+  visits               Int           @default(1)
+  pageCount            Int           @default(0)
   /// Where they first came from: a campaign's utm_source, or the site that sent them.
-  firstSource    String?
-  firstCampaign  String?
+  firstSource          String?
+  firstCampaign        String?
   /// When somebody was last told they are on a key page — at most twice a day.
-  lastAlertAt    DateTime?
+  lastAlertAt          DateTime?
   /// A chat somebody on the team started for them, waiting for their browser to ask (src/lib/inbox/server.ts).
   inviteConversationId String?
-  inviteAt       DateTime?
+  inviteAt             DateTime?
   /// Where and how they were last seen — each page keeps its own where, as an office and a phone differ.
-  ipAddress      String?
-  country        String?
-  region         String?
-  city           String?
-  isp            String?
+  ipAddress            String?
+  country              String?
+  region               String?
+  city                 String?
+  isp                  String?
   /// mobile, carrier, broadband, company or hosting (src/lib/inbox/activity-rules.ts). A best guess.
-  networkKind    String?
+  networkKind          String?
   /// phone, tablet or computer.
-  deviceKind     String?
-  browser        String?
-  screen         String?
-  language       String?
-  timezone       String?
-  pageViews      WebPageView[]
+  deviceKind           String?
+  browser              String?
+  screen               String?
+  language             String?
+  timezone             String?
+  pageViews            WebPageView[]
 
   @@index([contactId])
   @@index([conversationId])
@@ -22594,18 +22799,18 @@ model PastOrderEntry {
 /// books are kept ("DESKZO" or "TALLY" — "Tally keeps the books" hides Deskzo's ledger pages), the Tally company the files
 /// are for, and whether invoices go with item lines. One row, "global".
 model TallySettings {
-  id           String    @id @default("global")
-  booksIn      String    @default("DESKZO")
+  id          String    @id @default("global")
+  booksIn     String    @default("DESKZO")
   /// The company's name exactly as Tally shows it — the files are addressed to it.
-  companyName  String?
-  itemLines    Boolean   @default(true)
+  companyName String?
+  itemLines   Boolean   @default(true)
   /// The first day sent to Tally — the switch date: anything earlier is already in Tally, typed there or from Zoho.
-  startDate    DateTime? @db.Date
+  startDate   DateTime? @db.Date
   /// The masters file last uploaded from Tally: its name and when.
-  mastersFile  String?
-  mastersAt    DateTime?
-  updatedById  String?
-  updatedAt    DateTime  @updatedAt
+  mastersFile String?
+  mastersAt   DateTime?
+  updatedById String?
+  updatedAt   DateTime  @updatedAt
 
   @@map("tally_settings")
 }
@@ -22706,33 +22911,33 @@ model OldProposalImport {
 /// One of them, on its company's Earlier years tab: read, never worked on — not a document, a lead or the books'. Its own
 /// table rather than the Zoho archive's, which a whole pull of the quotes replaces and undoing the switch empties.
 model OldProposal {
-  id        String            @id @default(cuid())
-  importId  String
-  import    OldProposalImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  id          String            @id @default(cuid())
+  importId    String
+  import      OldProposalImport @relation(fields: [importId], references: [id], onDelete: Cascade)
   /// Its row in the status sheet, or its file: the same one never comes in twice.
-  key       String            @unique
-  companyId String
-  company   Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  ref       String
+  key         String            @unique
+  companyId   String
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ref         String
   /// The financial year, "2019-20".
-  year      String
-  date      DateTime?         @db.Date
+  year        String
+  date        DateTime?         @db.Date
   /// WON, LOST, PENDING, OTHER, UNKNOWN.
-  status    String
-  product   String
-  madeBy    String
+  status      String
+  product     String
+  madeBy      String
   /// The company's name as it was written then, and who it was for.
-  madeFor   String
-  contact   String
-  remarks   String
-  total     Decimal?          @db.Decimal(14, 2)
+  madeFor     String
+  contact     String
+  remarks     String
+  total       Decimal?          @db.Decimal(14, 2)
   /// [{"item", "quantity", "rate", "amount"}]
-  lines     Json              @default("[]")
+  lines       Json              @default("[]")
   /// The files' paths in the old folder, the latest version first; the ones kept are `files`.
-  paths     String[]
+  paths       String[]
   /// What else was in its folder — order forms, purchase orders — all kept. In NOT_YET_EVERYWHERE until every workspace has it.
-  attachments String[] @default([])
-  createdAt DateTime          @default(now())
+  attachments String[]          @default([])
+  createdAt   DateTime          @default(now())
 
   files OldProposalFile[]
 
@@ -22801,17 +23006,17 @@ model Desk {
 
 /// What a desk may be asked for: "Laptop or device", "Access card". One no longer offered stays for the requests that used it.
 model DeskRequestType {
-  id        String   @id @default(cuid())
+  id        String  @id @default(cuid())
   deskId    String
-  desk      Desk @relation(fields: [deskId], references: [id], onDelete: Cascade)
+  desk      Desk    @relation(fields: [deskId], references: [id], onDelete: Cascade)
   name      String
   /// Asks which of their own company assets it's about.
-  asksAsset Boolean  @default(false)
+  asksAsset Boolean @default(false)
   /// NONE, or MANAGER: their manager approves it before the desk sees it. Read by name — in NOT_YET_EVERYWHERE until every
   /// workspace has it.
-  approval  String   @default("NONE")
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0)
+  approval  String  @default("NONE")
+  active    Boolean @default(true)
+  sortOrder Int     @default(0)
 
   requests DeskRequest[]
 
@@ -22825,7 +23030,7 @@ model DeskRequest {
   id              String           @id @default(cuid())
   seq             Int              @unique @default(autoincrement())
   deskId          String
-  desk            Desk         @relation(fields: [deskId], references: [id], onDelete: Restrict)
+  desk            Desk             @relation(fields: [deskId], references: [id], onDelete: Restrict)
   typeId          String?
   type            DeskRequestType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
   requesterId     String
@@ -23056,21 +23261,31 @@ model InboxWhatsappStart {
 model WhatsAppTemplate {
   id             String    @id @default(cuid())
   wabaId         String
-  /** Meta's id for it, once sent. */
+  /**
+   * Meta's id for it, once sent.
+   */
   metaId         String?
   name           String
   language       String
-  /** MARKETING, UTILITY or AUTHENTICATION. */
+  /**
+   * MARKETING, UTILITY or AUTHENTICATION.
+   */
   category       String
   status         String    @default("DRAFT")
-  /** TEXT, IMAGE, VIDEO, DOCUMENT or LOCATION; null, no header. */
+  /**
+   * TEXT, IMAGE, VIDEO, DOCUMENT or LOCATION; null, no header.
+   */
   headerFormat   String?
   headerText     String?
   body           String
   footer         String?
-  /** [{ type: QUICK_REPLY | URL | PHONE_NUMBER, text, url?, phone? }] */
+  /**
+   * [{ type: QUICK_REPLY | URL | PHONE_NUMBER, text, url?, phone? }]
+   */
   buttons        Json      @default("[]")
-  /** Sample words for each blank, {{1}} first — Meta asks for them. */
+  /**
+   * Sample words for each blank, {{1}} first — Meta asks for them.
+   */
   examples       Json      @default("[]")
   rejectedReason String?
   createdById    String?
@@ -23114,6 +23329,63 @@ model WhatsAppUse {
   updatedAt    DateTime @updatedAt
 
   @@map("whatsapp_uses")
+}
+
+/// The company's MSG91 account (owner, 4 Dec 2026 — src/lib/msg91): its auth key, kept encrypted with the workspace's
+/// key, for SMS on DLT-registered templates. One a workspace.
+model Msg91Connection {
+  id            String    @id @default("default")
+  authKeyEnc    String
+  active        Boolean   @default(true)
+  /// What went wrong the last time MSG91 was asked, in words, until a call goes right.
+  lastError     String?
+  checkedAt     DateTime?
+  connectedById String?
+  connectedAt   DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("msg91_connections")
+}
+
+/**
+ * What the workspace sends by SMS through MSG91 (owner, 4 Dec 2026 — src/lib/msg91/uses.ts): renewal, payment and
+ * appointment reminders. One row a use, each off until an admin switches it on in Settings › SMS messages, with the
+ * DLT-approved MSG91 template it goes as.
+ */
+model SmsUse {
+  /// The use's key in src/lib/msg91/uses.ts.
+  key           String   @id
+  enabled       Boolean  @default(false)
+  /// MSG91's id for the template.
+  templateId    String?
+  templateName  String?
+  /// The template's ##variables##, in the order they first appear in it — filled with the use's values in that order.
+  variables     String[] @default([])
+  /// The template's words as MSG91 has them, to show and to log what was sent.
+  text          String?
+  senderId      String?
+  dltTemplateId String?
+  /// The use's own choices — an appointment's hours before, say.
+  options       Json     @default("{}")
+  updatedById   String?
+  updatedAt     DateTime @updatedAt
+
+  @@map("sms_uses")
+}
+
+/**
+ * One SMS a use sent by itself, by a key naming what it was about (`appt:<booking>:<hours>`, `renewal:<order>:<day>`)
+ * — so a reminder goes once, however many heartbeats see it due.
+ */
+model SmsSend {
+  key       String   @id
+  useKey    String
+  ok        Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([useKey, createdAt])
+  @@map("sms_sends")
 }
 
 /**

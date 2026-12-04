@@ -71,7 +71,7 @@ export function contactWhere(
   const and: Prisma.ContactWhereInput[] = [];
 
   if (channel === "EMAIL") and.push({ email: { not: null } });
-  if (channel === "WHATSAPP") and.push({ phone: { not: null } });
+  if (channel === "WHATSAPP" || channel === "SMS") and.push({ phone: { not: null } });
 
   if (filters.designation && filters.designation.length > 0) {
     and.push({ designation: { in: filters.designation as never } });

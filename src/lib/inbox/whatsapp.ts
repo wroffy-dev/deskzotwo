@@ -4,6 +4,7 @@ import { decryptSecret } from "@/lib/crypto";
 import { whatsappNumber } from "@/lib/marketing/providers/whatsapp";
 import { linkedToken } from "@/lib/inbox/meta-app";
 import { templateLanguage } from "@/lib/inbox/templates";
+import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * WhatsApp for the Customer inbox (owner, 24 Oct 2026): Meta's Cloud API both ways. The access token is
@@ -58,6 +59,7 @@ export async function whatsappCredentials(phoneNumberId?: string | null): Promis
 
 /** Whether WhatsApp can send from this workspace at all — for the settings page and the inbox's composer. */
 export async function whatsappReady(): Promise<boolean> {
+  if (!(await integrationSwitchedOn("whatsapp"))) return false;
   if (testSender) return true;
   if ((await whatsappCredentials()) !== null) return true;
   // A number connected from the WhatsApp Business app brings its own token.
@@ -65,6 +67,8 @@ export async function whatsappReady(): Promise<boolean> {
 }
 
 export async function sendWhatsApp(message: WhatsAppOutbound): Promise<WhatsAppSent> {
+  // Switched off in Settings › Integrations: nothing goes out. What customers send still arrives (receiveWhatsApp).
+  if (!(await integrationSwitchedOn("whatsapp"))) return { ok: false, error: integrationOffMessage("whatsapp") };
   if (testSender) return testSender(message);
   const credentials = await whatsappCredentials(message.phoneNumberId);
   if (!credentials) return { ok: false, error: "WhatsApp isn't set up — add the WhatsApp provider in Settings › Mail & messaging." };

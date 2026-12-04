@@ -34,7 +34,8 @@ const KINDS: { key?: MessageClass; label: string }[] = [
 const CHANNELS: { key: MessageChannel | "ALL"; label: string }[] = [
   { key: "EMAIL", label: "Email" },
   { key: "WHATSAPP", label: "WhatsApp" },
-  { key: "ALL", label: "Both" },
+  { key: "SMS", label: "SMS" },
+  { key: "ALL", label: "All" },
 ];
 
 /**

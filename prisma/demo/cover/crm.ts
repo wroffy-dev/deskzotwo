@@ -1003,6 +1003,7 @@ function sourceDetail(source: LeadSource, book: BookCompany[], company: BookComp
     case "DIGITAL_CARD": return pick(["Shared back from a digital card at the partner day", "Scanned a card's QR at the CIO roundtable"]);
     case "WHATSAPP": return pick(["Messaged the sales number on WhatsApp", "Replied on WhatsApp to the renewal reminder"]);
     case "LIVE_CHAT": return pick(["Live chat on the pricing page", "Asked the website chat bot for a quote"]);
+    case "INDIAMART": return pick(["IndiaMART direct enquiry — laptops", "IndiaMART buy-lead — firewall appliances", "Called our IndiaMART number"]);
     case "OTHER": return pick(["Trade directory listing", "Old enquiry found in the shared inbox"]);
     case "SUPPORT": return pick(["Asked for more licences on a support call", "Mentioned a new office while a ticket was open"]);
   }

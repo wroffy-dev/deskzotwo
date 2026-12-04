@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { plainError } from "@/lib/plain-error";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { CallOutcome, TelephonyCallState } from "@prisma/client";
+import type { CallOutcome, TelephonyCallState, TelephonyProvider } from "@prisma/client";
 import { db } from "@/lib/db";
 import { moduleAccessFor, requireModuleAccess, requireModuleUser } from "@/lib/modules-access";
 import { isModuleEnabled } from "@/actions/module";
@@ -22,15 +22,18 @@ import { callOutcomeLabels, callOutcomeValues, hasDialableNumber } from "@/lib/c
 import { REVIEW_DAYS } from "@/lib/telephony/access";
 import { workspaceClock } from "@/lib/time/workspace";
 import { callerdesk, callerdeskDay } from "@/lib/telephony/callerdesk";
-import { activeConnection, connectionKey } from "@/lib/telephony/connection";
+import { KNOWLARITY_CHANNELS, knowlarity, knowlarityNumber, type KnowlarityChannel } from "@/lib/telephony/knowlarity";
+import { activeConnection, connectionKey, connectionLine, knowlarityKeys, providerSwitchedOn } from "@/lib/telephony/connection";
+import { integrationOffMessage } from "@/lib/integrations/switches";
 import { syncConnection } from "@/lib/telephony/sync";
 import { buildLineReport, type LaterCall, type LineReport } from "@/lib/telephony/report";
-import { balanceWarning, PROVIDER_NAMES, TelephonyError, type TelephonyBalance, type TelephonyMember } from "@/lib/telephony/types";
+import { balanceWarning, PROVIDER_INTEGRATION, PROVIDER_NAMES, TelephonyError, type TelephonyBalance, type TelephonyMember } from "@/lib/telephony/types";
 import { dialledNumber } from "@/lib/contacts/masking";
 import type { ActionResult } from "@/actions/company";
 
 /**
- * Cloud calling (owner, 26 Oct 2026 — src/lib/telephony): the business's CallerDesk account.
+ * Cloud calling (owner, 26 Oct 2026 — src/lib/telephony): the business's CallerDesk account — or, since 4 Dec 2026, its
+ * Knowlarity one (src/lib/telephony/knowlarity.ts). One at a time: the other is connected once this one is disconnected.
  *
  *   · Settings › Cloud calling — connecting it, who on the team is which CallerDesk member, who missed calls
  *     go to, the webhook's address — is `settings.manage`, as the catalogue gates the page, where Calls is on.
@@ -54,7 +57,15 @@ async function settingsUser() {
   return { user, error: null };
 }
 
-const webhookAddress = async (token: string) => `${await tenantOrigin()}/api/telephony/callerdesk/${token}`;
+const WEBHOOK_PATHS: Record<TelephonyProvider, string> = { CALLERDESK: "callerdesk", KNOWLARITY: "knowlarity" };
+const webhookAddress = async (token: string, provider: TelephonyProvider = "CALLERDESK") => `${await tenantOrigin()}/api/telephony/${WEBHOOK_PATHS[provider]}/${token}`;
+const NOT_CONNECTED = "Connect CallerDesk or Knowlarity first.";
+
+/** The other provider's account, connected — one cloud calling account at a time. */
+async function otherConnected(provider: TelephonyProvider): Promise<string | null> {
+  const other = await db.telephonyConnection.findFirst({ where: { active: true, provider: { not: provider } }, select: { provider: true } });
+  return other ? `${PROVIDER_NAMES[other.provider]} is connected — disconnect it first: cloud calling goes through one account at a time.` : null;
+}
 const newToken = () => randomBytes(24).toString("base64url");
 const failure = (err: unknown) => (err instanceof TelephonyError ? err.message : plainError(err, "no reason given"));
 
@@ -65,10 +76,14 @@ export type TelephonyAgentView = { userId: string; name: string; memberId: strin
 export type TelephonyView = {
   migrated: boolean;
   connection: {
-    provider: "CALLERDESK";
+    provider: TelephonyProvider;
     name: string;
     deskphone: string;
     accountName: string | null;
+    /** Knowlarity's plan channel; null for CallerDesk. */
+    channel: string | null;
+    /** Its card on Settings › Integrations is on: off, nothing rings through it and no calls come in. */
+    switchedOn: boolean;
     webhookUrl: string;
     connectedAt: Date;
     lastSyncAt: Date | null;
@@ -86,6 +101,10 @@ export type TelephonyView = {
   /** Who sees which calls (owner, 4 Dec 2026 — src/lib/telephony/routes.ts). */
   routes: TelephonyRouteView[];
   departments: { id: string; name: string }[];
+  /** Each provider's card switched on in Settings › Integrations — the ones that may be connected. */
+  switchedOn: Record<TelephonyProvider, boolean>;
+  /** Knowlarity: the agents' numbers its calls came through lately — to pick from when saying whose phone is whose. */
+  seenAgents: { number: string; name: string | null }[];
 };
 
 export type TelephonyRouteView = {
@@ -105,6 +124,8 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
   if (error) return { ok: false, error };
   const people = await db.user.findMany({ where: { active: true, ...PEOPLE_ONLY }, orderBy: { name: "asc" }, select: { id: true, name: true, phone: true } });
   const departments = await db.department.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const switchedOn = { CALLERDESK: await providerSwitchedOn("CALLERDESK"), KNOWLARITY: await providerSwitchedOn("KNOWLARITY") };
+  const none = { agents: [], people, switchedOn, seenAgents: [], routes: [], departments };
   let row;
   try {
     row = await db.telephonyConnection.findFirst({
@@ -114,6 +135,7 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
         provider: true,
         deskphone: true,
         accountName: true,
+        channel: true,
         webhookTokenEnc: true,
         connectedAt: true,
         lastSyncAt: true,
@@ -126,10 +148,10 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
       },
     });
   } catch (err) {
-    if (notMigratedYet(err)) return { ok: true, data: { migrated: false, connection: null, agents: [], people, routes: [], departments } };
+    if (notMigratedYet(err)) return { ok: true, data: { migrated: false, connection: null, ...none } };
     throw err;
   }
-  if (!row) return { ok: true, data: { migrated: true, connection: null, agents: [], people, routes: [], departments } };
+  if (!row) return { ok: true, data: { migrated: true, connection: null, ...none } };
   const routes = await db.telephonyRoute
     .findMany({
       where: { connectionId: row.id },
@@ -140,14 +162,26 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
       if (notMigratedYet(err)) return [];
       throw err;
     });
-  // The balance as the page opens; CallerDesk not answering is no balance shown, never a page that fails.
-  const key = await connectionKey(row.id).catch(() => null);
-  const balance = key
-    ? await callerdesk
-        .balance(key)
-        .then((b) => ({ ...b, warning: balanceWarning(b) }))
+  // The balance as the page opens, where the provider tells it (CallerDesk); not answering is no balance shown, never a page that fails.
+  const line = await connectionLine(row.id).catch(() => null);
+  const balance = line?.balance
+    ? await line
+        .balance()
+        .then((b) => ({ ...b, warning: balanceWarning(b, new Date(), line.name) }))
         .catch(() => null)
     : null;
+  const seenAgents =
+    row.provider === "KNOWLARITY"
+      ? (
+          await db.telephonyCall.findMany({
+            where: { connectionId: row.id, agentNumber: { not: null }, startedAt: { gte: new Date(Date.now() - 90 * 86_400_000) } },
+            distinct: ["agentNumber"],
+            orderBy: { startedAt: "desc" },
+            take: 50,
+            select: { agentNumber: true, agentName: true },
+          })
+        ).map((c) => ({ number: c.agentNumber!, name: c.agentName }))
+      : [];
   return {
     ok: true,
     data: {
@@ -157,7 +191,9 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
         name: PROVIDER_NAMES[row.provider],
         deskphone: row.deskphone,
         accountName: row.accountName,
-        webhookUrl: await webhookAddress(await decryptSecret(row.webhookTokenEnc)),
+        channel: row.channel,
+        switchedOn: switchedOn[row.provider],
+        webhookUrl: await webhookAddress(await decryptSecret(row.webhookTokenEnc), row.provider),
         connectedAt: row.connectedAt,
         lastSyncAt: row.lastSyncAt,
         syncedThrough: row.syncedThrough,
@@ -171,6 +207,8 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
       people,
       routes,
       departments,
+      switchedOn,
+      seenAgents,
     },
   };
 }
@@ -209,6 +247,9 @@ export async function connectCallerdesk(input: unknown): Promise<ActionResult<{ 
   if (error) return { ok: false, error };
   const parsed = connectSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Check the details." };
+  if (!(await providerSwitchedOn("CALLERDESK"))) return { ok: false, error: integrationOffMessage(PROVIDER_INTEGRATION.CALLERDESK) };
+  const busy = await otherConnected("CALLERDESK");
+  if (busy) return { ok: false, error: busy };
   const existing = await db.telephonyConnection.findUnique({ where: { provider: "CALLERDESK" } });
   const authCode = parsed.data.authCode || (existing?.active && existing.authCodeEnc ? await decryptSecret(existing.authCodeEnc) : "");
   if (authCode.length < 8) return { ok: false, error: "Enter the API key from CallerDesk (API & Integration › API key)." };
@@ -279,19 +320,117 @@ export async function connectCallerdesk(input: unknown): Promise<ActionResult<{ 
   return { ok: true, data: { numbers } };
 }
 
+const knowlaritySchema = z.object({
+  /** Knowlarity's SR API key — sent as `Authorization`. Empty keeps the one kept. */
+  srKey: z.string().trim().max(200).default(""),
+  /** The application access key — sent as `x-api-key`. Empty keeps the one kept. */
+  appKey: z.string().trim().max(200).default(""),
+  channel: z.enum(KNOWLARITY_CHANNELS).default("Basic"),
+  /** The Knowlarity number Call buttons ring through ("k_number"); empty, the account's first. */
+  number: z.string().trim().max(30).default(""),
+  outgoing: z.boolean().default(true),
+  incomingCallbacks: z.boolean().default(true),
+});
+
+/** What Knowlarity's refusal means, in words that point at the right fix. */
+function knowlarityRefused(err: unknown, channel: KnowlarityChannel): string {
+  const why = failure(err);
+  if (/sr api key/i.test(why)) return `Knowlarity didn't accept the SR API key (${why}). Check you copied it whole.`;
+  if (/forbidden|x-api-key|access key/i.test(why)) return `Knowlarity didn't accept the application access key (${why}). Check you copied it whole.`;
+  if (err instanceof TelephonyError && (err.status === 403 || err.status === 404)) return `Knowlarity refused it on the ${channel} channel (${why}) — check which plan the account is on.`;
+  return `Knowlarity didn't accept those keys (${why}).`;
+}
+
+/**
+ * Connects Knowlarity, or changes its keys, channel or number: the keys are tried on the account's numbers, and the
+ * number Call buttons ring through has to be one of them, before anything is kept. That number is registered for
+ * Knowlarity's notifications, as its click-to-call needs; Knowlarity not registering it is said, not refused — calls
+ * still come in.
+ */
+export async function connectKnowlarity(input: unknown): Promise<ActionResult<{ numbers: string[]; warning: string | null }>> {
+  const { user, error } = await settingsUser();
+  if (error) return { ok: false, error };
+  if (!(await providerSwitchedOn("KNOWLARITY"))) return { ok: false, error: integrationOffMessage(PROVIDER_INTEGRATION.KNOWLARITY) };
+  const parsed = knowlaritySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Check the details." };
+  const busy = await otherConnected("KNOWLARITY");
+  if (busy) return { ok: false, error: busy };
+  const existing = await db.telephonyConnection.findUnique({ where: { provider: "KNOWLARITY" } });
+  const kept = !!existing?.active;
+  const srKey = parsed.data.srKey || (kept && existing?.authCodeEnc ? await decryptSecret(existing.authCodeEnc) : "");
+  const appKey = parsed.data.appKey || (kept && existing?.appKeyEnc ? await decryptSecret(existing.appKeyEnc) : "");
+  if (srKey.length < 8) return { ok: false, error: "Enter the SR API key from your Knowlarity SuperReceptionist account." };
+  if (appKey.length < 8) return { ok: false, error: "Enter the application access key from Knowlarity's developer portal — it goes as x-api-key." };
+  const { channel, outgoing, incomingCallbacks } = parsed.data;
+  const keys = { srKey, appKey, channel };
+
+  let numbers: string[];
+  try {
+    numbers = await knowlarity.numbers(keys);
+  } catch (err) {
+    return { ok: false, error: knowlarityRefused(err, channel) };
+  }
+  const typed = parsed.data.number.replace(/\s+/g, "");
+  const deskphone = !outgoing ? "" : typed ? (numbers.find((n) => n === typed || phoneKey(n) === phoneKey(typed)) ?? null) : (numbers[0] ?? null);
+  if (deskphone === null) {
+    return {
+      ok: false,
+      error: numbers.length ? `${typed} isn't one of this account's Knowlarity numbers — it has ${numbers.join(", ")}.` : "This Knowlarity account has no number yet. Add one in Knowlarity first.",
+    };
+  }
+  let warning: string | null = null;
+  if (deskphone) {
+    await knowlarity.registerNumber(keys, deskphone).catch((err) => {
+      warning = `Knowlarity didn't register ${deskphone} for calls placed from here (${failure(err)}) — Call buttons may not ring through it until it does. Calls still come in.`;
+    });
+  }
+
+  const token = kept && existing?.webhookTokenEnc ? null : newToken();
+  const data = {
+    authCodeEnc: await encryptSecret(srKey),
+    appKeyEnc: await encryptSecret(appKey),
+    channel,
+    deskphone,
+    accountName: null,
+    active: true,
+    incomingCallbacks,
+    checkedAt: new Date(),
+    lastError: null,
+    ...(token ? { webhookTokenHash: await digestSecret(token), webhookTokenEnc: await encryptSecret(token) } : {}),
+  };
+  if (existing) await db.telephonyConnection.update({ where: { id: existing.id }, data, select: { id: true } });
+  else {
+    await db.telephonyConnection.create({
+      data: { provider: "KNOWLARITY", connectedByUserId: user.id, ...data, webhookTokenHash: data.webhookTokenHash!, webhookTokenEnc: data.webhookTokenEnc! },
+      select: { id: true },
+    });
+  }
+  const does = [deskphone ? `outgoing from ${deskphone}` : null, incomingCallbacks ? "missed calls as callbacks" : null, "calls and recordings"].filter(Boolean).join(", ");
+  await recordAudit({
+    userId: user.id,
+    action: kept ? "UPDATE" : "CREATE",
+    entityType: "TelephonyConnection",
+    entityId: "KNOWLARITY",
+    entityLabel: `Knowlarity ${kept ? "updated" : "connected"} for cloud calling (${channel} channel) — ${does}`,
+  });
+  revalidatePath("/settings/telephony");
+  return { ok: true, data: { numbers, warning } };
+}
+
 /** Disconnects it: the key is wiped and calls stop coming in. The calls already kept stay, for the line's history. */
 export async function disconnectTelephony(): Promise<ActionResult<null>> {
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
-  const existing = await db.telephonyConnection.findUnique({ where: { provider: "CALLERDESK" }, select: { id: true, active: true } });
-  if (!existing?.active) return { ok: false, error: "It isn't connected." };
+  const existing = await db.telephonyConnection.findFirst({ where: { active: true }, select: { id: true, provider: true } });
+  if (!existing) return { ok: false, error: "It isn't connected." };
+  const name = PROVIDER_NAMES[existing.provider];
   const retired = await digestSecret(newToken());
   await db.$transaction(async (tx) => {
     await tx.telephonyAgent.deleteMany({ where: { connectionId: existing.id } });
-    // A new address on reconnecting, so an old one left in CallerDesk can't be used.
-    await tx.telephonyConnection.update({ where: { id: existing.id }, data: { active: false, authCodeEnc: "", webhookTokenHash: retired, webhookTokenEnc: "" } });
+    // A new address on reconnecting, so an old one left at the provider can't be used.
+    await tx.telephonyConnection.update({ where: { id: existing.id }, data: { active: false, authCodeEnc: "", appKeyEnc: null, webhookTokenHash: retired, webhookTokenEnc: "" } });
   });
-  await recordAudit({ userId: user.id, action: "DELETE", entityType: "TelephonyConnection", entityId: "CALLERDESK", entityLabel: "CallerDesk disconnected from cloud calling — its key wiped" });
+  await recordAudit({ userId: user.id, action: "DELETE", entityType: "TelephonyConnection", entityId: existing.provider, entityLabel: `${name} disconnected from cloud calling — its key wiped` });
   revalidatePath("/settings/telephony");
   return { ok: true, data: null };
 }
@@ -301,12 +440,12 @@ export async function newWebhookAddress(): Promise<ActionResult<{ url: string }>
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
   const connection = await activeConnection();
-  if (!connection) return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection) return { ok: false, error: NOT_CONNECTED };
   const token = newToken();
   await db.telephonyConnection.update({ where: { id: connection.id }, data: { webhookTokenHash: await digestSecret(token), webhookTokenEnc: await encryptSecret(token) } });
-  await recordAudit({ userId: user.id, action: "UPDATE", entityType: "TelephonyConnection", entityId: "CALLERDESK", entityLabel: "CallerDesk webhook address changed — the old one no longer works" });
+  await recordAudit({ userId: user.id, action: "UPDATE", entityType: "TelephonyConnection", entityId: connection.provider, entityLabel: `${PROVIDER_NAMES[connection.provider]} webhook address changed — the old one no longer works` });
   revalidatePath("/settings/telephony");
-  return { ok: true, data: { url: await webhookAddress(token) } };
+  return { ok: true, data: { url: await webhookAddress(token, connection.provider) } };
 }
 
 /** The account's members, read from CallerDesk now — for matching to the team. */
@@ -315,7 +454,8 @@ export async function telephonyMembers(): Promise<ActionResult<TelephonyMember[]
   if (error) return { ok: false, error };
   const connection = await activeConnection();
   const key = connection ? await connectionKey(connection.id) : null;
-  if (!connection || !key) return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection || !key) return { ok: false, error: NOT_CONNECTED };
+  if (connection.provider !== "CALLERDESK") return { ok: false, error: "Knowlarity doesn't give its agents' numbers — type each person's number instead." };
   try {
     return { ok: true, data: await callerdesk.members(key) };
   } catch (err) {
@@ -323,15 +463,19 @@ export async function telephonyMembers(): Promise<ActionResult<TelephonyMember[]
   }
 }
 
-/** Which CallerDesk member a person is — or nobody (`memberId` empty). Read back from CallerDesk, so the number is its own. */
-export async function saveTelephonyAgent(input: { userId: string; memberId: string }): Promise<ActionResult<null>> {
+/**
+ * Which CallerDesk member a person is — or nobody (`memberId` empty). Read back from CallerDesk, so the number is its own.
+ * Knowlarity gives no agent's number, so there it's the person's phone as an agent on the account (`number`; empty, none).
+ */
+export async function saveTelephonyAgent(input: { userId: string; memberId: string; number?: string }): Promise<ActionResult<null>> {
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
   const connection = await activeConnection();
   const key = connection ? await connectionKey(connection.id) : null;
-  if (!connection || !key) return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection || !key) return { ok: false, error: NOT_CONNECTED };
   const person = await db.user.findFirst({ where: { id: input.userId, active: true, ...PEOPLE_ONLY }, select: { id: true, name: true } });
   if (!person) return { ok: false, error: "That person isn't on the team any more." };
+  if (connection.provider === "KNOWLARITY") return saveKnowlarityAgent(user.id, connection.id, person, String(input.number ?? ""));
 
   if (!input.memberId) {
     await db.telephonyAgent.deleteMany({ where: { connectionId: connection.id, userId: person.id } });
@@ -361,16 +505,40 @@ export async function saveTelephonyAgent(input: { userId: string; memberId: stri
   return { ok: true, data: null };
 }
 
+/** A person's phone as a Knowlarity agent: their calls are theirs, and Call buttons ring it first. */
+async function saveKnowlarityAgent(actorId: string, connectionId: string, person: { id: string; name: string }, raw: string): Promise<ActionResult<null>> {
+  const typed = raw.trim();
+  if (!typed) {
+    await db.telephonyAgent.deleteMany({ where: { connectionId, userId: person.id } });
+    await recordAudit({ userId: actorId, action: "UPDATE", entityType: "TelephonyConnection", entityId: "KNOWLARITY", entityLabel: `${person.name} is no longer a Knowlarity agent here` });
+    revalidatePath("/settings/telephony");
+    return { ok: true, data: null };
+  }
+  const numberKey = phoneKey(typed);
+  if (!numberKey || typed.replace(/\D/g, "").length > 13) return { ok: false, error: `${typed} isn't a phone number.` };
+  const memberNumber = knowlarityNumber(typed);
+  const taken = await db.telephonyAgent.findFirst({ where: { connectionId, numberKey, userId: { not: person.id } }, select: { user: { select: { name: true } } } });
+  if (taken) return { ok: false, error: `${memberNumber} is already ${taken.user.name}'s here.` };
+  await db.telephonyAgent.upsert({
+    where: { connectionId_userId: { connectionId, userId: person.id } },
+    create: { connectionId, userId: person.id, memberId: memberNumber, memberName: person.name, memberNumber, numberKey },
+    update: { memberId: memberNumber, memberName: person.name, memberNumber, numberKey },
+  });
+  await recordAudit({ userId: actorId, action: "UPDATE", entityType: "TelephonyConnection", entityId: "KNOWLARITY", entityLabel: `${person.name} is Knowlarity agent ${memberNumber}` });
+  revalidatePath("/settings/telephony");
+  return { ok: true, data: null };
+}
+
 /** Who missed calls go to when nobody took them and the company has no owner — or nobody. */
 export async function saveMissedCallsPerson(userId: string | null): Promise<ActionResult<null>> {
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
   const connection = await activeConnection();
-  if (!connection) return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection) return { ok: false, error: NOT_CONNECTED };
   const person = userId ? await db.user.findFirst({ where: { id: userId, active: true, ...PEOPLE_ONLY }, select: { id: true, name: true } }) : null;
   if (userId && !person) return { ok: false, error: "That person isn't on the team any more." };
   await db.telephonyConnection.update({ where: { id: connection.id }, data: { missedCallsUserId: person?.id ?? null } });
-  await recordAudit({ userId: user.id, action: "UPDATE", entityType: "TelephonyConnection", entityId: "CALLERDESK", entityLabel: person ? `Missed calls nobody else owns go to ${person.name}` : "Missed calls nobody owns stay on the business line's list" });
+  await recordAudit({ userId: user.id, action: "UPDATE", entityType: "TelephonyConnection", entityId: connection.provider, entityLabel: person ? `Missed calls nobody else owns go to ${person.name}` : "Missed calls nobody owns stay on the business line's list" });
   revalidatePath("/settings/telephony");
   return { ok: true, data: null };
 }
@@ -397,7 +565,7 @@ export async function saveTelephonyRoute(input: unknown): Promise<ActionResult<{
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
   const connection = await activeConnection();
-  if (!connection) return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection) return { ok: false, error: "Connect a calling service first." };
   const parsed = routeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the details." };
   const r = parsed.data;
@@ -444,7 +612,7 @@ export async function saveTelephonyRoute(input: unknown): Promise<ActionResult<{
     userId: user.id,
     action: r.id ? "UPDATE" : "CREATE",
     entityType: "TelephonyConnection",
-    entityId: "CALLERDESK",
+    entityId: connection.provider,
     entityLabel: `Calls rule "${r.label}" (${what}): shown to ${to || "nobody"}${r.accountManager ? ", the account manager first" : ""}${missed ? `; missed calls to ${missed.name}` : ""}`,
   });
   revalidatePath("/settings/telephony");
@@ -456,25 +624,25 @@ export async function deleteTelephonyRoute(id: string): Promise<ActionResult<nul
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
   const connection = await activeConnection();
-  if (!connection || typeof id !== "string") return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection || typeof id !== "string") return { ok: false, error: "Connect a calling service first." };
   const existing = await db.telephonyRoute.findFirst({ where: { id, connectionId: connection.id }, select: { id: true, label: true } });
   if (!existing) return { ok: false, error: "That rule isn't there any more." };
   await db.telephonyRoute.delete({ where: { id: existing.id } });
-  await recordAudit({ userId: user.id, action: "DELETE", entityType: "TelephonyConnection", entityId: "CALLERDESK", entityLabel: `Calls rule "${existing.label}" removed` });
+  await recordAudit({ userId: user.id, action: "DELETE", entityType: "TelephonyConnection", entityId: connection.provider, entityLabel: `Calls rule "${existing.label}" removed` });
   revalidatePath("/settings/telephony");
   return { ok: true, data: null };
 }
 
-/** Reads CallerDesk's call list now, rather than on the next beat. */
+/** Reads the provider's call list now, rather than on the next beat. */
 export async function syncTelephonyNow(): Promise<ActionResult<{ calls: number; logged: number; done: boolean; note: string | null }>> {
   const { error } = await settingsUser();
   if (error) return { ok: false, error };
   const connection = await activeConnection();
-  if (!connection) return { ok: false, error: "Connect CallerDesk first." };
+  if (!connection) return { ok: false, error: NOT_CONNECTED };
   const result = await syncConnection(connection.id, { budgetMs: 25_000 });
   revalidatePath("/settings/telephony");
   revalidatePath("/calls");
-  if (result.error) return { ok: false, error: `CallerDesk: ${result.error}` };
+  if (result.error) return { ok: false, error: `${PROVIDER_NAMES[connection.provider]}: ${result.error}` };
   return { ok: true, data: { calls: result.calls, logged: result.logged, done: result.done, note: result.note } };
 }
 
@@ -501,7 +669,7 @@ export async function readCallsNow(): Promise<ActionResult<{ calls: number; logg
   const viewingAs = await refuseWhileViewingAs();
   if (viewingAs) return { ok: false, error: viewingAs };
   const connection = await activeConnection();
-  if (!connection) return { ok: false, error: "CallerDesk isn't connected — whoever manages settings can connect it in Settings › Cloud calling." };
+  if (!connection) return { ok: false, error: "Cloud calling isn't connected — whoever manages settings can connect CallerDesk or Knowlarity in Settings › Cloud calling." };
   const row = await db.telephonyConnection.findUnique({ where: { id: connection.id }, select: { lastSyncAt: true } });
   const since = row?.lastSyncAt ? Date.now() - row.lastSyncAt.getTime() : Infinity;
   const seconds = Math.max(1, Math.round(since / 1000));
@@ -509,7 +677,7 @@ export async function readCallsNow(): Promise<ActionResult<{ calls: number; logg
   const result = await syncConnection(connection.id, { budgetMs: 25_000 });
   revalidatePath("/calls");
   revalidatePath("/calls/line");
-  if (result.error) return { ok: false, error: `CallerDesk: ${result.error}` };
+  if (result.error) return { ok: false, error: `${PROVIDER_NAMES[connection.provider]}: ${result.error}` };
   return { ok: true, data: { calls: result.calls, logged: result.logged, done: result.done, note: result.note } };
 }
 
@@ -547,9 +715,18 @@ export async function callThroughLine(input: {
   const connection = await activeConnection();
   const key = connection ? await connectionKey(connection.id) : null;
   if (!connection || !key) return { ok: false, error: "Cloud calling isn't connected." };
-  if (!connection.deskphone) return { ok: false, error: "CallerDesk is connected for calls and recordings only — calls aren't placed through it." };
-  const agent = await db.telephonyAgent.findUnique({ where: { connectionId_userId: { connectionId: connection.id, userId: user.id } }, select: { memberId: true } });
-  if (!agent) return { ok: false, error: "You aren't a CallerDesk member here — ask whoever manages settings to match you in Settings › Cloud calling." };
+  const name = PROVIDER_NAMES[connection.provider];
+  if (!connection.deskphone) return { ok: false, error: `${name} is connected for calls and recordings only — calls aren't placed through it.` };
+  const agent = await db.telephonyAgent.findUnique({ where: { connectionId_userId: { connectionId: connection.id, userId: user.id } }, select: { memberId: true, memberNumber: true } });
+  if (!agent) {
+    return {
+      ok: false,
+      error:
+        connection.provider === "KNOWLARITY"
+          ? "Your phone isn't a Knowlarity agent here — ask whoever manages settings to add your number in Settings › Cloud calling."
+          : "You aren't a CallerDesk member here — ask whoever manages settings to match you in Settings › Cloud calling.",
+    };
+  }
 
   const company = await db.company.findUnique({ where: { id: input.companyId }, select: { id: true, name: true, ownerUserId: true, relationshipType: true, managedByResellerId: true } });
   if (!company || !(await canSeeCompany(user.id, company))) return { ok: false, error: "That company no longer exists." };
@@ -562,11 +739,20 @@ export async function callThroughLine(input: {
     return { ok: false, error: "That order isn't this company's." };
   }
 
-  let campaignId: string | null;
+  let campaignId: string | null = null;
   try {
-    campaignId = (await callerdesk.clickToCall(key, { memberId: agent.memberId, customerNumber: phoneNumber, deskphone: connection.deskphone })).campaignId;
+    if (connection.provider === "KNOWLARITY") {
+      // Knowlarity rings the agent's own phone, then the customer; its report is found by the customer's number.
+      const keys = await knowlarityKeys(connection.id);
+      if (!keys) return { ok: false, error: "Cloud calling isn't connected." };
+      await knowlarity.makeCall(keys, { kNumber: connection.deskphone, agentNumber: agent.memberNumber, customerNumber: phoneNumber });
+    } else {
+      campaignId = (await callerdesk.clickToCall(key, { memberId: agent.memberId, customerNumber: phoneNumber, deskphone: connection.deskphone })).campaignId;
+    }
   } catch (err) {
-    return { ok: false, error: `CallerDesk didn't place the call (${failure(err)}).` };
+    const why = failure(err);
+    const hint = connection.provider === "KNOWLARITY" && /agent/i.test(why) && /regist/i.test(why) ? ` — add ${agent.memberNumber} as an agent on the Knowlarity account` : "";
+    return { ok: false, error: `${name} didn't place the call (${why})${hint}.` };
   }
   const call = await db.telephonyCall.create({
     data: {
@@ -666,7 +852,17 @@ export async function reviewCloudCall(callLogId: string, input: unknown): Promis
 
 const shift = (key: string, days: number) => new Date(Date.parse(`${key}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
-export type LineReportView = LineReport & { from: string; to: string; today: string; connected: boolean; everyone: boolean; clamped: boolean; mayMakeLeads: boolean };
+export type LineReportView = LineReport & {
+  from: string;
+  to: string;
+  today: string;
+  connected: boolean;
+  /** The provider the line is with — the one connected, else the last that was. */
+  provider: string | null;
+  everyone: boolean;
+  clamped: boolean;
+  mayMakeLeads: boolean;
+};
 
 export async function businessLineReport(params: { from?: string; to?: string }): Promise<LineReportView | null> {
   const user = await requireModuleAccess("calls");
@@ -680,9 +876,13 @@ export async function businessLineReport(params: { from?: string; to?: string })
   if (clamped) from = shift(to, -(REPORT_MAX_DAYS - 1));
   const range = clock.dayRange(from, to)!;
 
-  let connectionId: string | null = null;
+  // Every account the line has been with — CallerDesk's calls stay in its figures after a move to Knowlarity.
+  let connectionIds: string[] = [];
+  let provider: string | null = null;
   try {
-    connectionId = (await db.telephonyConnection.findFirst({ orderBy: [{ active: "desc" }, { connectedAt: "asc" }], select: { id: true } }))?.id ?? null;
+    const all = await db.telephonyConnection.findMany({ orderBy: [{ active: "desc" }, { connectedAt: "desc" }], select: { id: true, provider: true } });
+    connectionIds = all.map((c) => c.id);
+    provider = all[0] ? PROVIDER_NAMES[all[0].provider] : null;
   } catch (err) {
     if (!notMigratedYet(err)) throw err;
   }
@@ -690,7 +890,8 @@ export async function businessLineReport(params: { from?: string; to?: string })
   // A number on nobody can become a lead, for whoever may open leads (src/app/(dashboard)/leads/new).
   const mayMakeLeads = (await moduleAccessFor(user.id, "leads")) === "available" && (await can(user.id, "leads.view")) && (await can(user.id, "leads.create"));
   const empty = buildLineReport({ clock, calls: [], later: [], names: new Map() });
-  if (!connectionId) return { ...empty, from, to, today, connected: false, everyone: reached === null, clamped, mayMakeLeads };
+  if (!connectionIds.length) return { ...empty, from, to, today, connected: false, provider, everyone: reached === null, clamped, mayMakeLeads };
+  const connectionId = { in: connectionIds };
 
   // Somebody who sees everybody's calls sees the whole line; anybody else, the calls of the people they reach.
   const whose = reached === null ? {} : { OR: [{ agentUserId: { in: reached } }, { requestedByUserId: { in: reached } }] };
@@ -725,5 +926,5 @@ export async function businessLineReport(params: { from?: string; to?: string })
     later,
     names,
   });
-  return { ...report, from, to, today, connected: true, everyone: reached === null, clamped, mayMakeLeads };
+  return { ...report, from, to, today, connected: true, provider, everyone: reached === null, clamped, mayMakeLeads };
 }

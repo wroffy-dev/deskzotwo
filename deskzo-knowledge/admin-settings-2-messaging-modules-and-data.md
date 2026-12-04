@@ -26,8 +26,31 @@ A: The Leads group has:
 - **Pipeline** — the stages a lead moves through: names, order and colours (needs **Manage the sales pipeline**).
 - **Lead assignment** — who a new lead goes to: round robin, fewest open leads, or by brand, designation, source or state.
 - **Lead capture API** — keys for your websites to send enquiries in as leads.
+- **IndiaMART** — connect your IndiaMART Lead Manager so every buyer enquiry comes into Leads on its own (India only).
 - **Developers & API** — keys for the public API, for Zapier, Make or your own systems.
 The Leads guide covers the pipeline and lead assignment in detail.
+
+## Q: How do I bring IndiaMART enquiries into Deskzo?
+A: 1. In IndiaMART's seller panel, open Lead Manager → Import/Export Leads → Pull API, and generate the CRM key. IndiaMART emails it to your primary address. The Pull API is part of IndiaMART's paid plans.
+2. In Deskzo, go to Settings → IndiaMART, paste the key, and click **Connect**. Deskzo checks it with IndiaMART and brings in the last day's enquiries straight away.
+3. Choose who enquiries go to: the lead assignment rules, as a website's enquiries do, or one person.
+After that, Deskzo reads IndiaMART every ten minutes. Each enquiry becomes a lead marked with the source **IndiaMART**: direct enquiries, buy-leads, calls and WhatsApp enquiries. Each lead gets the buyer's company, contact, product and message, and it is matched, assigned and scored as a website enquiry is. **Read now** reads at once; IndiaMART allows one read every five minutes. You need the **Change organisation settings** permission.
+
+## Q: How do I get IndiaMART enquiries the moment they arrive?
+A: Connect IndiaMART first. Then copy the push address from Settings → IndiaMART. In IndiaMART's Lead Manager, open Import/Export Leads → Push API, choose **Other**, and paste it as the Webhook Listener URL. IndiaMART confirms it with an OTP to your primary mobile. Each enquiry then arrives at once. An enquiry that comes both ways, pushed and read, still becomes only one lead.
+
+## Q: IndiaMART says "no longer accepts the key". What do I do?
+A: IndiaMART expires a key that goes unused for seven days, and the old key when a new one is made. Generate the current key in Lead Manager → Import/Export Leads → Pull API and paste it in Settings → IndiaMART. Deskzo then reads in the enquiries from the time the key wasn't working, so none are missed.
+
+## Q: How do I connect Knowlarity for cloud calling?
+A: Deskzo works with one cloud calling account at a time: CallerDesk or Knowlarity. To move from one to the other, disconnect the first. The calls it already logged stay.
+1. In Knowlarity, get the SR API key from your SuperReceptionist account's settings. Get the application access key from Knowlarity's developer portal (developer.knowlarity.com); Knowlarity calls it the x-api-key.
+2. In Deskzo, go to Settings → Cloud calling, choose **Knowlarity**, and enter both keys. Pick the plan channel your account is on (most are **Basic**) and the Knowlarity number to call from. Left empty, the account's first number is used. Click **Connect Knowlarity**. Deskzo checks the keys with Knowlarity and registers the number for click-to-call.
+3. Under **Whose phone is whose**, enter each person's phone number as it is added as an agent on your Knowlarity account.
+After that, Deskzo reads Knowlarity's call log every five minutes, starting with the last 30 days. Calls to people on file are logged on Calls as whoever took them, with the recording. A missed call becomes a callback. People with a number get **Call through Knowlarity** in a call dialog: Knowlarity rings their phone first, then the customer, who sees the business number. You need the **Change organisation settings** permission and the Calls module.
+
+## Q: Knowlarity says "Agent Number not register with SR account". What do I do?
+A: Knowlarity only rings phones that are added as agents on its account. Add the person's number as an agent in Knowlarity. Then check that the number in Settings → Cloud calling → **Whose phone is whose** is the same one.
 
 ## Q: What is in the Lists & taxonomy group of Settings?
 A: This group has:

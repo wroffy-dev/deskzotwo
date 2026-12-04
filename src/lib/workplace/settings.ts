@@ -5,6 +5,7 @@ import { getCachedSecuritySettings } from "@/lib/security-settings";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { readGoogleDomain, readZohoRegion, type WorkplaceProvider, type ZohoRegion } from "@/lib/workplace/providers";
 import { shared } from "@/lib/cluster/hub";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * What a workspace has set up of Microsoft 365, Google Workspace and Zoho (WorkplaceSettings, and
@@ -92,6 +93,9 @@ export async function signInProviders(): Promise<WorkplaceProvider[]> {
   return out;
 }
 
+/** Settings › Integrations' key for each suite's mailboxes and calendars. */
+export const WORKPLACE_INTEGRATION: Record<WorkplaceProvider, string> = { MICROSOFT: "microsoft-365", GOOGLE: "google-workspace", ZOHO: "zoho-workplace" };
+
 /**
  * The suites people may connect their mailbox with: set up, and switched on. Microsoft's switch is on
  * unless turned off, so a workspace that had Outlook before still has it.
@@ -102,5 +106,7 @@ export async function mailProviders(): Promise<WorkplaceProvider[]> {
   if ((workplace?.microsoftMail ?? true) && (await microsoftReady())) out.push("MICROSOFT");
   if ((workplace?.googleMail ?? true) && (await googleApp())) out.push("GOOGLE");
   if ((workplace?.zohoMail ?? true) && (await zohoApp())) out.push("ZOHO");
-  return out;
+  // A suite switched off in Settings › Integrations: no mailbox or calendar through it. Signing in is left alone.
+  const on = await Promise.all(out.map((p) => integrationSwitchedOn(WORKPLACE_INTEGRATION[p])));
+  return out.filter((_, n) => on[n]);
 }
