@@ -3,7 +3,7 @@
 import type { ConsoleResult } from "@/actions/platform/console";
 import { MANAGERS, consoleAudit, consoleRefusal } from "@/lib/platform/console-guard";
 import { appWorkUrl, listAppServers, setAppServer, type AppServerRow } from "@/lib/platform/app-servers";
-import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, setDbServerPlacement, type DbServerRow } from "@/lib/platform/db-servers";
+import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, saveManagedDbServer, setDbServerPlacement, type DbServerRow, type DbServerState } from "@/lib/platform/db-servers";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 
 /**
@@ -40,6 +40,33 @@ export async function consoleAddDbServer(input: { adminServerId?: unknown; name?
     const made = await addDbServer({ adminServerId: String(input?.adminServerId ?? ""), name: String(input?.name ?? "") }, staff.id);
     await consoleAudit(staff, "dbServer.enroll", { id: made.id, adminServerId: String(input?.adminServerId ?? ""), name: String(input?.name ?? "") });
     return made;
+  });
+}
+
+/**
+ * A managed database (Azure Database for PostgreSQL and the like) as a database server, or its name or login changed
+ * (`id`). Staff type its admin password here; it goes sealed into the CRM and is never shown or logged. Audited.
+ */
+export async function consoleSaveManagedDbServer(input: {
+  id?: unknown;
+  name?: unknown;
+  host?: unknown;
+  port?: unknown;
+  user?: unknown;
+  password?: unknown;
+}): Promise<ConsoleResult<{ id: string; status: DbServerState; error: string | null; network: "private" | "internet" }>> {
+  return run(async (staff) => {
+    const saved = await saveManagedDbServer(input ?? {}, staff.id);
+    await consoleAudit(staff, saved.created ? "dbServer.managed.add" : "dbServer.managed.change", {
+      id: saved.id,
+      name: saved.name,
+      host: String(input?.host ?? "").trim().toLowerCase(),
+      user: String(input?.user ?? "").trim(),
+      network: saved.network,
+      status: saved.status,
+      ...(typeof input?.password === "string" && input.password ? { passwordSet: true } : {}),
+    });
+    return { id: saved.id, status: saved.status, error: saved.error, network: saved.network };
   });
 }
 

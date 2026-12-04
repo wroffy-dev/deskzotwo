@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { directClient } from "@/lib/tenancy/direct-client";
+import { sslParams } from "@/lib/tenancy/db-ssl";
 import { dbServerAddress, dbServerOfAddress } from "@/lib/platform/db-servers";
 
 /**
@@ -121,13 +122,14 @@ async function withAdmin<T>(provisioner: string, work: (admin: PrismaClient) => 
   }
 }
 
-/** The address a workspace's app connections use: the server's, with the workspace's own role. */
-function workspaceUrl(provisioner: string, dbName: string, dbRole: string, password: string): string {
+/** The address a workspace's app connections use: the server's, with the workspace's own role — and its SSL settings (a managed database's). */
+export function workspaceUrl(provisioner: string, dbName: string, dbRole: string, password: string): string {
   const u = new URL(provisioner);
   u.username = dbRole;
   u.password = password;
   u.pathname = `/${dbName}`;
   u.search = "?schema=public";
+  for (const [k, v] of sslParams(provisioner)) u.searchParams.set(k, v);
   return u.toString();
 }
 

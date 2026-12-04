@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import type { DumpTool } from "@/lib/backup/run";
+import { pgEnv } from "@/lib/backup/policy";
 
 /**
  * Running pg_restore — for a workspace's restore (scripts/restore-worker.ts) and the off-site restore
@@ -33,7 +34,7 @@ export async function stageForTool(tool: DumpTool, file: string): Promise<{ path
 export function runRestore(
   tool: DumpTool,
   fileForTool: string,
-  connection: { host: string; port: string; user: string; password: string; database: string },
+  connection: { host: string; port: string; user: string; password: string; database: string; sslmode?: string },
   signal?: AbortSignal,
 ): Promise<void> {
   const connectionArgs = tool.inContainer ? [] : ["--host", connection.host, "--port", connection.port];
@@ -49,7 +50,7 @@ export function runRestore(
 
   return new Promise((resolve, reject) => {
     const child = spawn(tool.command, args, {
-      env: { ...process.env, PGPASSWORD: connection.password },
+      env: pgEnv(connection),
       shell: false,
       signal,
     });

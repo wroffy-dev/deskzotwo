@@ -5,6 +5,7 @@
  * wrong with backups are both decisions rather than mechanics: deleting the wrong old ones, and
  * restoring into an instance that cannot read what it just restored.
  */
+import { sslModeForTools } from "@/lib/tenancy/db-ssl";
 
 /** Where dumps go when nothing says otherwise. Relative to the working directory. */
 export const DEFAULT_BACKUP_DIR = "backups";
@@ -48,7 +49,14 @@ export type Connection = {
   user: string;
   password: string;
   database: string;
+  /** For libpq (PGSSLMODE): "require" for a managed database's address, which asks for SSL (src/lib/tenancy/db-ssl.ts). */
+  sslmode?: string;
 };
+
+/** The environment pg_dump, pg_restore and psql run with: the password (never on the command line) and SSL. */
+export function pgEnv(connection: { password: string; sslmode?: string }): NodeJS.ProcessEnv {
+  return { ...process.env, PGPASSWORD: connection.password, ...(connection.sslmode ? { PGSSLMODE: connection.sslmode } : {}) };
+}
 
 /**
  * Pulls the connection apart, because `pg_dump` takes its pieces as flags rather than a URL.
@@ -71,6 +79,7 @@ export function parseDatabaseUrl(url: string | undefined): Connection | null {
       // Passwords routinely contain characters that have to be escaped in a URL.
       password: decodeURIComponent(parsed.password),
       database,
+      ...(sslModeForTools(url) ? { sslmode: sslModeForTools(url)! } : {}),
     };
   } catch {
     return null;

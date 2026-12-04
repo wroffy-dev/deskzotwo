@@ -63,7 +63,8 @@ async function main() {
 
     const server = (name: string, host: string, password: string) =>
       control.dbServer.create({
-        data: { name, host, port: 5432, status: "READY", enrolledAt: new Date(), provisionerCipher: sealForPlatform("db-server", `postgresql://p:${encodeURIComponent(password)}@${host}:5432/postgres`) },
+        // Each on a server of ours, its agent enrolled: a managed database (no adminServerId) never runs code.
+        data: { name, adminServerId: `srv-${host}`, host, port: 5432, status: "READY", enrolledAt: new Date(), provisionerCipher: sealForPlatform("db-server", `postgresql://p:${encodeURIComponent(password)}@${host}:5432/postgres`) },
         select: { id: true },
       });
     const us = (await server("US DB", "10.2.0.4", PASSWORD)).id;

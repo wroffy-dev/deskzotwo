@@ -178,8 +178,10 @@ export async function readyAppServers(): Promise<Map<string, string>> {
  */
 export async function setAppServer(id: string, on: boolean): Promise<{ name: string; back: number }> {
   const db = controlDb();
-  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true } });
+  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true, adminServerId: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
+  // A managed database (db-servers.ts saveManagedDbServer) is no server of ours: nothing there could run the code.
+  if (on && !row.adminServerId) throw new DbServerRefused(`${row.name} is a managed database: it holds databases only, and its workspaces' code runs on the CRM's server.`);
   if (on && (row.status !== "READY" || !row.host || !privateIpv4(row.host))) throw new DbServerRefused(`${row.name} isn't ready as a database server yet: its workspaces' code runs beside their databases.`);
   if (!on) {
     // Its gate goes with it: nobody may be sent there first.
