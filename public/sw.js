@@ -257,3 +257,53 @@ async function offlinePage(kept = []) {
 </html>`;
   return new Response(html, { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
+
+/*
+ * Notifications with Deskzo closed (owner, 4 Dec 2026 — src/lib/notifications/web-push.ts): the server's push, shown
+ * as a desktop pop-up says it — a title, sometimes who wrote, and where it leads. Not while a Deskzo window is in
+ * front: its bell and chat already say it. The same tag as the page's own pop-up, so one never shows beside the other.
+ */
+self.addEventListener("push", (event) => {
+  let data = null;
+  try {
+    data = event.data ? event.data.json() : null;
+  } catch {
+    data = null;
+  }
+  if (!data || typeof data.title !== "string") return;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (data.always !== true && windows.some((w) => w.visibilityState === "visible" && w.focused)) return;
+      const tag = typeof data.tag === "string" ? data.tag : undefined;
+      await self.registration.showNotification(data.title, {
+        body: typeof data.body === "string" ? data.body : undefined,
+        tag,
+        renotify: !!(tag && data.renotify),
+        silent: data.silent === true,
+        icon: "/api/pwa/icon/192",
+        data: { link: typeof data.link === "string" ? data.link : "/" },
+      });
+    })(),
+  );
+});
+
+/** A tap brings Deskzo forward on the page it leads to — only ever a page of this workspace. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const raw = event.notification.data && event.notification.data.link;
+  const path = typeof raw === "string" && raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
+  const target = new URL(path, self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (open) {
+        await open.focus().catch(() => undefined);
+        if ("navigate" in open) await open.navigate(target).catch(() => undefined);
+        return;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
+});

@@ -323,6 +323,7 @@
     "check:app-waiting": "tsx scripts/check-app-waiting.ts",
     "check:geo-attendance": "tsx scripts/check-geo-attendance.ts",
     "check:app-chat": "tsx scripts/check-app-chat.ts",
+    "check:web-push": "tsx scripts/check-web-push.ts",
     "check:app-sales": "tsx scripts/check-app-sales.ts",
     "check:app-field": "tsx scripts/check-app-field.ts",
     "check:app-updates": "tsx scripts/check-app-updates.ts",
@@ -617,6 +618,7 @@
     "openai": "^7.23.0",
     "otplib": "^12.0.1",
     "papaparse": "^5.7.0",
+    "pdfjs-dist": "~6.5.438",
     "postal-mime": "^4.2.1",
     "qrcode": "^1.5.4",
     "react": "19.2.8",
@@ -625,6 +627,7 @@
     "sanitize-html": "^2.18.1",
     "tailwind-merge": "^3.6.0",
     "unpdf": "^1.8.1",
+    "web-push": "~3.6.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -636,6 +639,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/sanitize-html": "^2.16.1",
+    "@types/web-push": "^3.6.4",
     "dotenv": "^17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",

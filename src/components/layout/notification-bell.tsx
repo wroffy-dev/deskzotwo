@@ -94,6 +94,7 @@ export function NotificationBell() {
               title: pop.title,
               body: "Deskzo",
               tag: `deskzo-notice-${pop.id}`,
+              alsoPushed: true,
               // One sound for a burst, and none where the bell already chimed or the person wants them quiet.
               silent: !pulse.desktop.sound || !!pulse.chime || i > 0,
               onOpen: () => {

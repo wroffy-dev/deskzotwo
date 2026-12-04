@@ -9,7 +9,10 @@ import { syncSystemNotifications } from "@/lib/notify";
 import { NOTIFICATION_CATALOGUE, describeNotification, notificationLabel, wants } from "@/lib/notifications/catalogue";
 import { canBeEmailed, emailChoices, emailedTypes, notificationFrame, notificationWordings, saveNotificationFrame, saveNotificationWording, setEmailed, type EmailChoice } from "@/lib/notifications/email-settings";
 import { partProblem, type NotificationEmailFrame, type NotificationEmailWords } from "@/lib/notifications/email-template";
-import { refuseWhileViewingAs } from "@/lib/session";
+import { currentUser, refuseWhileViewingAs, requireUser } from "@/lib/session";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
+import { forgetSubscription, parseSubscription, pushTestToBrowser, saveSubscription, webPushPublicKey } from "@/lib/notifications/web-push";
 import { can } from "@/lib/authz/resolve";
 import { recordAudit } from "@/lib/audit";
 import { notMigratedYet } from "@/lib/not-migrated";
@@ -598,4 +601,49 @@ export async function saveNotificationEmailFrame(input: { subject?: string; body
   await recordAudit({ userId: admin.id, action: "UPDATE", entityType: "NotificationEmailLayout", entityId: "global", entityLabel: "Notification emails' subject, message, greeting, sign-off and footer changed" });
   revalidatePath("/settings/notification-emails");
   return { ok: true, data: { subject: frame.subject || null, body: frame.body || null, greeting: frame.greeting || null, signOff: frame.signOff || null, footer: frame.footer || null } };
+}
+
+/**
+ * Notifications with Deskzo closed, in this browser (owner, 4 Dec 2026 — src/lib/notifications/web-push.ts): the key
+ * the browser subscribes with, or null while browser pushes aren't set up here.
+ */
+export async function webPushKey(): Promise<string | null> {
+  const user = await currentUser();
+  return user ? webPushPublicKey() : null;
+}
+
+/** This browser's subscription, kept for the person against the sign-in it was made in. */
+export async function saveWebPush(input: unknown): Promise<ActionResult<null>> {
+  const session = await auth();
+  const user = await requireUser();
+  const refused = await refuseWhileViewingAs();
+  if (refused) return { ok: false, error: refused };
+  const sid = session?.user.sid;
+  if (!sid || session?.user.id !== user.id) return { ok: false, error: "Sign out and in again, then turn this on." };
+  if (!webPushPublicKey()) return { ok: false, error: "Notifications with Deskzo closed aren't set up on this server yet." };
+  const sub = parseSubscription(input);
+  if (!sub) return { ok: false, error: "This browser's subscription didn't come through. Try again." };
+  await saveSubscription(user.id, sid, sub, (await headers()).get("user-agent"));
+  return { ok: true, data: null };
+}
+
+/** This browser stops getting them: its person turned them off here, or is signing out. */
+export async function forgetWebPush(endpoint: unknown): Promise<ActionResult<null>> {
+  const user = await requireUser();
+  if (typeof endpoint !== "string" || !endpoint) return { ok: true, data: null };
+  await forgetSubscription(user.id, endpoint.slice(0, 2048));
+  return { ok: true, data: null };
+}
+
+/** A test through the push service, to this browser only. */
+export async function testWebPush(endpoint: unknown): Promise<ActionResult<null>> {
+  const user = await requireUser();
+  const refused = await refuseWhileViewingAs();
+  if (refused) return { ok: false, error: refused };
+  if (typeof endpoint !== "string") return { ok: false, error: "Turn notifications on in this browser first." };
+  const result = await pushTestToBrowser(user.id, endpoint);
+  if (result === "sent") return { ok: true, data: null };
+  if (result === "off") return { ok: false, error: "Notifications with Deskzo closed aren't set up on this server yet." };
+  if (result === "none") return { ok: false, error: "This browser isn't subscribed. Turn notifications off and on again here." };
+  return { ok: false, error: "The browser's push service didn't take it. Try again in a minute." };
 }

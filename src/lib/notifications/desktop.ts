@@ -27,6 +27,14 @@ export async function saveDesktopChoices(userId: string, choices: DesktopChoices
   });
 }
 
+/** Whether it's outside office hours for somebody who asked for notifications only then — true means stay quiet. */
+export async function outsideChosenHours(choices: DesktopChoices): Promise<boolean> {
+  if (!choices.officeHoursOnly) return false;
+  const [hours, clock] = await Promise.all([officeHours(), workspaceClock()]);
+  const now = clock.parts(new Date());
+  return !withinOfficeHours(now.hour * 60 + now.minute, hours);
+}
+
 export type DesktopPop = { id: string; title: string; link: string | null };
 
 /**
@@ -38,11 +46,7 @@ export async function desktopPopsFor(userId: string, after: Date): Promise<{ pop
   // A chat mention pops up from chat's own live line (src/components/chat/chat-live.tsx), so not twice.
   const types = desktopTypesFor(choices).filter((t) => t !== "CHAT_MENTION");
   if (types.length === 0) return { pops: [], sound: choices.sound };
-  if (choices.officeHoursOnly) {
-    const [hours, clock] = await Promise.all([officeHours(), workspaceClock()]);
-    const now = clock.parts(new Date());
-    if (!withinOfficeHours(now.hour * 60 + now.minute, hours)) return { pops: [], sound: choices.sound };
-  }
+  if (await outsideChosenHours(choices)) return { pops: [], sound: choices.sound };
   const rows = await db.notification.findMany({
     where: { userId, read: false, archivedAt: null, type: { in: types }, createdAt: { gt: after } },
     orderBy: { createdAt: "desc" },

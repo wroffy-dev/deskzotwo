@@ -12,6 +12,7 @@ import { PEOPLE_ONLY } from "@/lib/people";
 import { getDownlineUserIds } from "@/lib/org-chart";
 import { notifyUser } from "@/lib/notify";
 import { chatPreviewText, pushChatToPhones } from "@/lib/app/push";
+import { pushChatToBrowsers } from "@/lib/notifications/web-push";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { keepBytes } from "@/lib/storage/files";
 import { assertRoomFor } from "@/lib/storage/allowance";
@@ -368,6 +369,8 @@ export async function sendChatMessage(form: FormData): Promise<ActionResult<Chat
   // phones' push service; everybody with Deskzo open already has it from the live line above.
   const preview = chatPreviewText(body, typed.length);
   await tenantAfter(() => pushChatToPhones(phones, { id: chatId, title: pushTitle, preview }).catch((err) => console.error("[chat] push failed", err)));
+  // And their browsers with Deskzo closed (src/lib/notifications/web-push.ts), to the same people. Never throws.
+  await tenantAfter(() => pushChatToBrowsers(phones, { id: chatId, title: pushTitle, body, fileCount: typed.length }));
   return { ok: true, data: message };
 }
 

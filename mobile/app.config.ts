@@ -44,7 +44,7 @@ const appLinks = process.env.DESKZO_APP_LINKS === "1";
 const config: ExpoConfig = {
   name: "Deskzo",
   slug: "deskzo",
-  version: "0.5.0",
+  version: "0.5.3",
   orientation: "portrait",
   icon: "./assets/icon.png",
   scheme: "deskzo",
@@ -60,9 +60,20 @@ const config: ExpoConfig = {
     codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
   },
   userInterfaceStyle: "light",
+  // iPhone (owner, 23 Nov 2026): built on a Mac with `npx expo run:ios`. The calling module is Android only, so an
+  // iPhone signs in and shows its lists but logs no calls (src/lib/native.ts). store/ios-release-checklist.md.
+  ios: {
+    bundleIdentifier: "com.deskzo.app",
+    // A whole number, one more than the last upload to App Store Connect — like android.versionCode.
+    buildNumber: "1",
+    // Phones only: the screens are laid out for one.
+    supportsTablet: false,
+    // Only the phone's own HTTPS: nothing for App Store Connect's export compliance question at each upload.
+    config: { usesNonExemptEncryption: false },
+  },
   android: {
     package: "com.deskzo.app",
-    versionCode: 9,
+    versionCode: 11,
     // The official icon (owner, 23 Oct 2026): the blue D on white — scripts/brand-assets.js draws the images.
     adaptiveIcon: {
       backgroundColor: "#FFFFFF",
@@ -89,6 +100,10 @@ const config: ExpoConfig = {
       "android.permission.ACCESS_BACKGROUND_LOCATION",
       "android.permission.FOREGROUND_SERVICE_LOCATION",
       "android.permission.ACTIVITY_RECOGNITION",
+      // Asked for by expo-secure-store's biometric library (24 Nov 2026): the app keeps the iPhone's sign-in with it and
+      // never asks for a fingerprint or face (src/lib/native.ts).
+      "android.permission.USE_BIOMETRIC",
+      "android.permission.USE_FINGERPRINT",
       // Asked for by expo-notifications' launcher-badge library and by an install-referrer library: the app sets no
       // badge counts (src/lib/push.ts — shouldSetBadge: false) and tracks no installs (22 Oct 2026).
       "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE",

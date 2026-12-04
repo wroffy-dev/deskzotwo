@@ -40,6 +40,7 @@ import { renewalManagersHere, renewalManagersOf } from "@/lib/companies/renewal-
 import { teamReminderCopies } from "@/lib/renewal-team-copies";
 import { unwatchedServices } from "@/lib/renewals-unwatched-rules";
 import { pushNoticeToPhones } from "@/lib/app/push";
+import { pushNoticeToBrowsers } from "@/lib/notifications/web-push";
 
 const DAY_MS = 86_400_000;
 
@@ -92,6 +93,8 @@ export async function notifyUser(input: { userId: string; type: NotificationType
      */
     if (notification && !forSummary) {
       await pushNoticeToPhones(input.userId, { id: notification.id, type: input.type, title: input.title, link: input.link ?? null }).catch((err) => console.error("[app] notice push failed", err));
+      // And on their browsers with Deskzo closed (src/lib/notifications/web-push.ts), by their desktop choices. Never throws.
+      await pushNoticeToBrowsers(input.userId, { id: notification.id, type: input.type, title: input.title, link: input.link ?? null });
     }
     return notification;
   } catch (err) {

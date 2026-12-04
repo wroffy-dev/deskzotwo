@@ -46,6 +46,8 @@ import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { useClock } from "@/components/time/clock-provider";
 import { useChatLive } from "@/components/chat/chat-live";
 import { GroupInfoDialog } from "@/components/chat/chat-dialogs";
+import { FileViewer } from "@/components/chat/file-viewer";
+import { copyText, MessageSheet, SHEET_ICONS, type SheetAction } from "@/components/chat/message-sheet";
 import {
   DELETE_WINDOW_MS,
   EDIT_WINDOW_MS,
@@ -475,14 +477,61 @@ function MessageBubble({
   const mentionsMe = m.mentionIds.includes(meId);
   const priority = importantOn && !deleted && m.kind === "TEXT" && isPriority(m.body);
   const [picking, setPicking] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const touch = useTouchGestures({
+    enabled: !deleted,
+    canSwipe: canAct,
+    onSwipe: onReply,
+    onLongPress: () => setSheet(true),
+  });
+  const myEmoji = m.reactions.find((r) => r.userIds.includes(meId))?.emoji ?? null;
+  const sheetActions: SheetAction[] = deleted
+    ? []
+    : [
+        ...(canAct ? [{ key: "reply", label: "Reply", icon: SHEET_ICONS.reply, run: onReply }] : []),
+        ...(m.body
+          ? [
+              {
+                key: "copy",
+                label: "Copy",
+                icon: SHEET_ICONS.copy,
+                run: () => {
+                  if (copyText(priority ? withoutPriorityMark(m.body) : m.body)) toast.success("Copied");
+                },
+              },
+            ]
+          : []),
+        ...(canAct ? [{ key: "pin", label: pinned ? "Unpin" : "Pin to the top", icon: pinned ? SHEET_ICONS.unpin : SHEET_ICONS.pin, run: () => onPin(!pinned) }] : []),
+        ...(canAct && mine && age < EDIT_WINDOW_MS && m.body ? [{ key: "edit", label: "Edit", icon: SHEET_ICONS.edit, run: onEdit }] : []),
+        ...(canAct && mine && age < DELETE_WINDOW_MS ? [{ key: "delete", label: "Delete for everyone", icon: SHEET_ICONS.delete, danger: true, later: true, run: onDelete }] : []),
+      ];
 
   return (
     <div
       id={`chat-msg-${m.id}`}
       onMouseLeave={() => setPicking(false)}
-      className={cn("group flex", mine ? "justify-end" : "justify-start", showName ? "mt-2" : "mt-0.5")}
+      className={cn("group relative flex", mine ? "justify-end" : "justify-start", showName ? "mt-2" : "mt-0.5")}
     >
-      <div className={cn("relative max-w-[85%] md:max-w-[70%]", mine ? "items-end" : "items-start")}>
+      {/* Swiped right far enough, a reply begins: the arrow fills in as it gets there. */}
+      {touch.offset > 0 && (
+        <span
+          className="pointer-events-none absolute left-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full bg-surface text-muted shadow-sm"
+          style={{ opacity: Math.min(1, touch.offset / SWIPE_TO_REPLY), transform: `translateY(-50%) scale(${0.6 + 0.4 * Math.min(1, touch.offset / SWIPE_TO_REPLY)})` }}
+          aria-hidden
+        >
+          <CornerUpLeft className={cn("h-4 w-4", touch.offset >= SWIPE_TO_REPLY && "text-brand")} />
+        </span>
+      )}
+      <div
+        {...touch.handlers}
+        style={touch.offset ? { transform: `translateX(${touch.offset}px)` } : touch.settling ? { transition: "transform 160ms ease-out" } : undefined}
+        className={cn(
+          "relative max-w-[85%] md:max-w-[70%]",
+          mine ? "items-end" : "items-start",
+          // On a touch screen a long press is this message's menu, not the phone's own text selection or "save image".
+          "[@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:[-webkit-touch-callout:none] touch-pan-y",
+        )}
+      >
         <div
           className={cn(
             // WhatsApp's reading size (owner, 2 Dec 2026: "ours is small fonts! match it"): 15px on a computer, 16px on a
@@ -581,7 +630,13 @@ function MessageBubble({
           </div>
         )}
         {!deleted && canAct && (
-          <div className={cn("absolute top-0 hidden gap-0.5 rounded-base bg-surface p-0.5 shadow-sm group-focus-within:flex group-hover:flex", mine ? "right-full mr-1" : "left-full ml-1")}>
+          <div
+            className={cn(
+              // A computer's row of buttons, on hovering; on a touch screen a long press opens the same as a sheet.
+              "absolute top-0 hidden gap-0.5 rounded-base bg-surface p-0.5 shadow-sm group-focus-within:flex group-hover:flex [@media(hover:none)]:hidden!",
+              mine ? "right-full mr-1" : "left-full ml-1",
+            )}
+          >
             {reactionsOn && <IconButton icon={SmilePlus} label="React" onClick={() => setPicking((v) => !v)} />}
             <IconButton icon={CornerUpLeft} label="Reply" onClick={onReply} />
             <IconButton icon={pinned ? PinOff : Pin} label={pinned ? "Unpin" : "Pin to the top"} onClick={() => onPin(!pinned)} />
@@ -590,8 +645,101 @@ function MessageBubble({
           </div>
         )}
       </div>
+      {sheet && (
+        <MessageSheet
+          reactions={canAct && reactionsOn}
+          chosen={myEmoji}
+          onReact={onReact}
+          actions={sheetActions}
+          onClose={() => setSheet(false)}
+        />
+      )}
     </div>
   );
+}
+
+/** How far a message is swiped right to reply to it, as WhatsApp. */
+const SWIPE_TO_REPLY = 56;
+/** How long a press is held before it is a long press. */
+const LONG_PRESS_MS = 450;
+
+/**
+ * A message's touch gestures (owner, 4 Dec 2026): swiped right, a reply; held, its menu. A finger only — a mouse keeps
+ * the computer's row of buttons — and a vertical move is a scroll, left to the list. The tap that ends either gesture
+ * doesn't also open a picture or follow a link inside the message.
+ */
+function useTouchGestures({ enabled, canSwipe, onSwipe, onLongPress }: { enabled: boolean; canSwipe: boolean; onSwipe: () => void; onLongPress: () => void }) {
+  const [offset, setOffset] = useState(0);
+  const [settling, setSettling] = useState(false);
+  const g = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> | null; swiping: boolean; offset: number } | null>(null);
+  const swallowClick = useRef(false);
+
+  const end = () => {
+    const now = g.current;
+    if (!now) return;
+    if (now.timer) clearTimeout(now.timer);
+    if (now.swiping) {
+      if (now.offset >= SWIPE_TO_REPLY) onSwipe();
+      setSettling(true);
+      setOffset(0);
+    }
+    g.current = null;
+  };
+
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      swallowClick.current = false;
+      if (!enabled || e.pointerType === "mouse" || !e.isPrimary) return;
+      setSettling(false);
+      const timer = setTimeout(() => {
+        if (!g.current || g.current.swiping) return;
+        g.current.timer = null;
+        swallowClick.current = true;
+        navigator.vibrate?.(12);
+        onLongPress();
+      }, LONG_PRESS_MS);
+      g.current = { x: e.clientX, y: e.clientY, timer, swiping: false, offset: 0 };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const now = g.current;
+      if (!now) return;
+      const dx = e.clientX - now.x;
+      const dy = e.clientY - now.y;
+      if (now.timer && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        clearTimeout(now.timer);
+        now.timer = null;
+      }
+      if (!now.swiping) {
+        if (!canSwipe || dx < 14 || Math.abs(dx) < Math.abs(dy) * 1.5) {
+          // A scroll, or a move that isn't a swipe right: not ours.
+          if (Math.abs(dy) > 10) g.current = null;
+          return;
+        }
+        now.swiping = true;
+        swallowClick.current = true;
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      }
+      // Follows the finger, slower past the point where it replies.
+      const pulled = dx <= SWIPE_TO_REPLY ? Math.max(0, dx) : SWIPE_TO_REPLY + (dx - SWIPE_TO_REPLY) * 0.3;
+      const next = Math.min(pulled, SWIPE_TO_REPLY + 24);
+      if (now.offset < SWIPE_TO_REPLY && next >= SWIPE_TO_REPLY) navigator.vibrate?.(8);
+      now.offset = next;
+      setOffset(next);
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!swallowClick.current) return;
+      swallowClick.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    // The phone's own long-press menu (Chrome on Android) — ours opens instead.
+    onContextMenu: (e: React.MouseEvent) => {
+      if (enabled && window.matchMedia("(pointer: coarse)").matches) e.preventDefault();
+    },
+  };
+  return { offset, settling, handlers };
 }
 
 /** The reactions under a message: each emoji with how many, who in its tooltip; tapping mine takes it back. */
@@ -720,12 +868,25 @@ function withMentions(text: string, members: ChatMemberView[], nextKey: () => nu
 function Attachments({ attachments, viewOnly }: { attachments: ChatMessageView["attachments"]; viewOnly: boolean }) {
   const pictures = attachments.filter((a) => isPicture(a.mimeType));
   const others = attachments.filter((a) => !isPicture(a.mimeType));
+  // Opened over the chat, never in a new tab (owner, 4 Dec 2026 — ./file-viewer.tsx): the pictures one after another,
+  // or the one file.
+  const [open, setOpen] = useState<{ files: ChatMessageView["attachments"]; start: number } | null>(null);
   return (
     <div className="mb-1 space-y-1">
       {pictures.length > 0 && (
         <div className={cn("grid gap-1", pictures.length > 1 && "grid-cols-2")}>
-          {pictures.map((a) => (
-            <a key={a.id} href={`/api/chat/files/${a.id}`} target="_blank" rel="noopener" title={a.fileName}>
+          {pictures.map((a, i) => (
+            <a
+              key={a.id}
+              href={`/api/chat/files/${a.id}`}
+              title={a.fileName}
+              onClick={(e) => {
+                // A plain click opens it here; Ctrl- or middle-click still opens a tab for whoever wants one.
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                e.preventDefault();
+                setOpen({ files: pictures, start: i });
+              }}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element -- a private file behind a session check, not an optimisable asset */}
               <img src={`/api/chat/files/${a.id}`} alt={a.fileName} className="max-h-56 w-full rounded-base object-cover" loading="lazy" />
             </a>
@@ -734,17 +895,25 @@ function Attachments({ attachments, viewOnly }: { attachments: ChatMessageView["
       )}
       {others.map((a) => {
         const viewable = opensInBrowser(a.mimeType);
+        const name = (
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium text-text">{a.fileName}</span>
+            <span className="block text-[10px] text-subtle">{fileSizeLabel(a.size)}</span>
+          </span>
+        );
         return (
           <div key={a.id} className="flex items-center gap-2 rounded-base border border-line bg-surface px-2 py-1.5">
-            <FileText className="h-4 w-4 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-medium text-text">{a.fileName}</span>
-              <span className="block text-[10px] text-subtle">{fileSizeLabel(a.size)}</span>
-            </span>
-            {viewable && (
-              <a href={`/api/chat/files/${a.id}`} target="_blank" rel="noopener" className="text-xs text-brand hover:underline">
-                Open
-              </a>
+            {viewable ? (
+              <button type="button" onClick={() => setOpen({ files: [a], start: 0 })} className="flex min-w-0 flex-1 items-center gap-2 text-left" title={`Open ${a.fileName}`} aria-label={`Open ${a.fileName}`}>
+                <FileText className="h-4 w-4 shrink-0 text-muted" />
+                {name}
+                <span className="text-xs text-brand">Open</span>
+              </button>
+            ) : (
+              <>
+                <FileText className="h-4 w-4 shrink-0 text-muted" />
+                {name}
+              </>
             )}
             {!viewOnly ? (
               <a href={`/api/chat/files/${a.id}?download=1`} className="grid h-6 w-6 place-items-center rounded-base text-muted hover:bg-surface-sunken hover:text-text" aria-label={`Download ${a.fileName}`} title="Download">
@@ -756,6 +925,7 @@ function Attachments({ attachments, viewOnly }: { attachments: ChatMessageView["
           </div>
         );
       })}
+      {open && <FileViewer files={open.files} start={open.start} viewOnly={viewOnly} onClose={() => setOpen(null)} />}
     </div>
   );
 }

@@ -49,6 +49,7 @@ import { DlpGuard } from "@/components/security/dlp-guard";
 import { Watermark } from "@/components/security/watermark";
 import { MaintenanceBanner } from "@/components/layout/maintenance-banner";
 import { InstallApp } from "@/components/layout/install-app";
+import { WebPushSync } from "@/components/notifications/web-push-sync";
 import { OfflineKeeper } from "@/components/layout/offline-keeper";
 import { offlineUserKey } from "@/lib/offline-pages";
 import { AppTabBar } from "@/components/layout/app-tab-bar";
@@ -494,6 +495,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <PlatformAnnouncements items={announcements} />
           {/* Its service worker, and on an iPhone in Safari how to add it to the home screen — not to an admin viewing as somebody. */}
           <InstallApp appName={homeScreenName(branding)} hint={!!session?.user && !viewAs} />
+          {/* Notifications with Deskzo closed, while desktop notifications are on in this browser — never as somebody else. */}
+          {session?.user && !viewAs && <WebPushSync />}
           {/* What may be kept for offline, and the note when offline (public/sw.js): never while viewing as somebody. */}
           <OfflineKeeper userKey={session?.user && !viewAs && !forcedSetup ? offlineUserKey((await currentTenant()).id, session.user.id) : null} />
           {billing && (

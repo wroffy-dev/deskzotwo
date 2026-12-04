@@ -40,6 +40,33 @@ function subscribe(onChange: () => void) {
 
 const changed = () => window.dispatchEvent(new Event(ALERTS_CHANGED));
 
+/** Told when this browser's switch or permission may have changed — for src/components/notifications/web-push-sync.tsx. */
+export const watchDesktopAlerts = subscribe;
+
+/**
+ * Whether the server pushes to this browser (owner, 4 Dec 2026): set once its subscription is saved, cleared when it
+ * is dropped. While set, the bell's and chat's pop-ups come from the service worker, even with Deskzo closed.
+ */
+const WEB_PUSH_KEY = "deskzo.web-push";
+
+export function webPushActiveHere(): boolean {
+  try {
+    return window.localStorage.getItem(WEB_PUSH_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function markWebPushHere(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(WEB_PUSH_KEY, "on");
+    else window.localStorage.removeItem(WEB_PUSH_KEY);
+  } catch {
+    // Storage off: the pop-ups from the page go on as before, and a push may show beside one.
+  }
+  changed();
+}
+
 /** Turns them on here: asks the browser the first time, or lifts this browser's own "off". */
 export function turnOnDesktopAlerts(): Promise<DesktopAlerts> {
   const now = desktopAlertsState();
@@ -106,8 +133,11 @@ export function deskzoInBackground(): boolean {
  * One desktop notification, if this browser allows them. `tag` makes two tabs show one, not two. A click brings
  * Deskzo forward and runs `onOpen`. Some browsers only allow them from a service worker: then nothing shows.
  */
-export function showDesktopAlert(input: { title: string; body?: string; tag: string; silent: boolean; onOpen?: () => void }): boolean {
+export function showDesktopAlert(input: { title: string; body?: string; tag: string; silent: boolean; onOpen?: () => void; alsoPushed?: boolean }): boolean {
   if (desktopAlertsState() !== "on") return false;
+  // The server pushes this one to this browser too (src/lib/notifications/web-push.ts): its service worker shows it,
+  // so it isn't shown twice.
+  if (input.alsoPushed && webPushActiveHere()) return true;
   try {
     // `renotify`: a second message in the same chat pops up again, rather than quietly replacing the first one.
     const options: NotificationOptions & { renotify?: boolean } = { body: input.body, tag: input.tag, silent: input.silent, icon: "/api/pwa/icon/192", renotify: true };
