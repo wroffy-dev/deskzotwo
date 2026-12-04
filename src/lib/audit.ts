@@ -33,7 +33,7 @@ export async function recordAudit(params: {
   // Done through the public API: which key did it, on the entry itself (src/lib/api/actor.ts). Or the
   // Deskzo app: which phone.
   const api = apiActor();
-  const via = api ? (api.channel === "app" ? `the Deskzo app on “${api.keyName}”` : `API key “${api.keyName}”`) : null;
+  const via = api ? (api.channel === "app" ? `the Deskzo app on “${api.keyName}”` : api.channel === "mcp" ? `an AI assistant (MCP) with API key “${api.keyName}”` : `API key “${api.keyName}”`) : null;
   const entityLabel = via ? `${entry.entityLabel} — via ${via}` : entry.entityLabel;
   try {
     const impersonatedByUserId = api ? null : await impersonator();

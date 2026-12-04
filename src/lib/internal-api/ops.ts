@@ -26,6 +26,7 @@ import * as act_console_fair_use from "@/actions/platform/console-fair-use";
 import * as act_console_help from "@/actions/platform/console-help";
 import * as act_console_linked from "@/actions/platform/console-linked";
 import * as act_console_mail from "@/actions/platform/console-mail";
+import * as act_console_mcp from "@/actions/platform/console-mcp";
 import * as act_console_mail_queue from "@/actions/platform/console-mail-queue";
 import * as act_console_mail_suppressions from "@/actions/platform/console-mail-suppressions";
 import * as act_console_names from "@/actions/platform/console-names";
@@ -55,6 +56,7 @@ import * as lib_platform_tick_summary from "@/lib/platform/tick-summary";
 import * as lib_storage_box from "@/lib/storage/box";
 import * as lib_platform_platform_domains_console from "@/lib/platform/platform-domains-console";
 import * as lib_platform_new_workspace from "@/lib/platform/new-workspace";
+import * as lib_platform_mcp_access_console from "@/lib/platform/mcp-access-console";
 import * as app_platform_console__console__help_content_load from "@/app/platform-console/(console)/help-content/load";
 import * as lib_ai_training_store from "@/lib/ai-training/store";
 import * as lib_ai_accounts from "@/lib/ai/accounts";
@@ -189,6 +191,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-help", act_console_help),
   ...actionsOf("console-linked", act_console_linked),
   ...actionsOf("console-mail", act_console_mail),
+  ...actionsOf("console-mcp", act_console_mcp),
   ...actionsOf("console-mail-queue", act_console_mail_queue),
   ...actionsOf("console-mail-suppressions", act_console_mail_suppressions),
   ...actionsOf("console-names", act_console_names),
@@ -229,6 +232,9 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   // The platform's domains: Settings › Domains reads them; the admin app reads them for every page's addresses.
   ...loadersOf(lib_platform_platform_domains_console, ["platformDomainsList"], every),
   ...loadersOf(lib_platform_new_workspace, ["newWorkspaceOptions"], pages("workspaces")),
+  // Which workspaces may use the MCP server: Settings › MCP server, and a workspace's Plan tab.
+  ...loadersOf(lib_platform_mcp_access_console, ["mcpAccessView"], pages("settings")),
+  ...loadersOf(lib_platform_mcp_access_console, ["workspaceMcpAccess"], pages("workspaces")),
 
   ...loadersOf(app_platform_console__console__help_content_load, ["helpContentList", "helpEditorChoices", "helpItemById"], pages("help")),
   ...loadersOf(lib_ai_training_store, ["listTrainingFiles", "trainingWorkspaces"], pages("settings")),

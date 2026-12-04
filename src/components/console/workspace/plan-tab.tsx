@@ -18,6 +18,8 @@ import { productByKey } from "@/lib/products";
 import { connectorLevelText, type AutomationLimits } from "@/lib/automate/limits";
 import { AddOverrideButton, LimitsButton, ModuleGrid, RemoveOverrideButton } from "./override-dialogs";
 import { PlansEditor } from "./plans-editor";
+import { McpAccessPanel } from "./mcp-access-panel";
+import type { WorkspaceMcpAccess } from "@/lib/platform/mcp-access-console";
 
 /**
  * Workspace 360 › Plan & modules: what it is on, what that lets it use, the overrides staff have
@@ -36,7 +38,7 @@ import { PlansEditor } from "./plans-editor";
 
 const INTEGER = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
-export function PlanTab({ header, plan, caps }: { header: WorkspaceHeader; plan: PlanPanel; caps: Caps }) {
+export function PlanTab({ header, plan, caps, mcp }: { header: WorkspaceHeader; plan: PlanPanel; caps: Caps; mcp: WorkspaceMcpAccess | null }) {
   const tenant = header.tenant;
   const closed = tenant.status === "DEPROVISIONED";
   const canEditPlans = caps.sell && !closed && plan.canSetPlans;
@@ -130,6 +132,8 @@ export function PlanTab({ header, plan, caps }: { header: WorkspaceHeader; plan:
           </Panel>
 
           {plan.storage && <StoragePanel tenantId={tenant.id} storage={plan.storage} overridden={plan.limits.storageOverrideMb !== null} canMeasure={canLimit} />}
+
+          {mcp && <McpAccessPanel tenantId={tenant.id} name={tenant.name} access={mcp} canChange={caps.manage && !closed} />}
         </div>
       </div>
 
