@@ -70,6 +70,9 @@ export const SETUP_MODELS = {
     "IndiamartConnection",
     // The company's 99acres sign-in (src/lib/99acres). Where its reads had got to stays, so old enquiries don't come back.
     "NinetyNineAcresConnection",
+    // The company's MagicBricks Pull API key and push address (src/lib/magicbricks). Where its reads had got to stays,
+    // so old enquiries don't come back.
+    "MagicbricksConnection",
     // The company's MSG91 auth key (src/lib/msg91).
     "Msg91Connection",
     // Credits per person with Apollo and Lusha (src/lib/enrich/credits.ts).
@@ -262,6 +265,8 @@ export const RECORD_MODELS = [
   "IndiamartEnquiry",
   // Which 99acres enquiries were brought in (src/lib/99acres): with the leads they made.
   "NinetyNineAcresEnquiry",
+  // Which MagicBricks enquiries were brought in (src/lib/magicbricks): with the leads they made.
+  "MagicbricksEnquiry",
   // What happened, waiting to be posted to webhook subscriptions, and the posts' log (src/lib/api/hooks): with the records.
   "ApiHookEvent", "ApiHookDelivery",
   // Lookups made with Apollo.io (src/lib/apollo).

@@ -1,5 +1,5 @@
 /**
- * Just enough XML for 99acres' lead API answers (src/lib/99acres/api.ts): elements with attributes, text and CDATA, the
+ * Just enough XML for the property portals' lead APIs (src/lib/99acres, src/lib/magicbricks): elements with attributes, text and CDATA, the
  * five named entities and numeric ones. Plain and client-safe. It reads, it doesn't validate: what it can't make sense of
  * is skipped, never thrown — a malformed answer reads as one with nothing in it, and the caller says so.
  *

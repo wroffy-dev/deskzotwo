@@ -4,10 +4,11 @@ import { decryptSecret } from "@/lib/crypto";
 import { notMigratedYet } from "@/lib/not-migrated";
 import type { GatewayKeys } from "@/lib/collect/gateway-api";
 import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { GATEWAY_NAMES } from "@/lib/collect/gateway-names";
 
 /**
- * The gateways a workspace has connected (src/lib/collect/gateway-api.ts): at most one Razorpay and one
- * Cashfree, each with the business's own keys, kept encrypted with the workspace's key.
+ * The gateways a workspace has connected (src/lib/collect/gateway-api.ts): at most one Razorpay, one Cashfree and one
+ * Stripe (owner, 4 Dec 2026), each with the business's own keys, kept encrypted with the workspace's key.
  */
 
 export type ConnectedGateway = Pick<PaymentGateway, "id" | "provider" | "mode" | "keyId" | "bankAccountId" | "isDefault" | "active">;
@@ -26,7 +27,7 @@ export async function activeGateways(): Promise<ConnectedGateway[]> {
 }
 
 /** Settings › Integrations' key for each gateway. */
-export const GATEWAY_INTEGRATION: Record<PaymentGateway["provider"], string> = { RAZORPAY: "razorpay", CASHFREE: "cashfree" };
+export const GATEWAY_INTEGRATION: Record<PaymentGateway["provider"], string> = { RAZORPAY: "razorpay", CASHFREE: "cashfree", STRIPE: "stripe" };
 
 /**
  * Without the ones the company switched off in Settings › Integrations: no new link is made through them. The keys
@@ -72,12 +73,12 @@ export type GatewayChoice = { ok: true; gateway: ConnectedGateway } | { ok: fals
  */
 export async function gatewayFor(currency: string): Promise<GatewayChoice> {
   const gateways = await activeGateways();
-  if (gateways.length === 0) return { ok: false, reason: "none", error: "No payment gateway is connected. An admin connects Razorpay or Cashfree under Settings › Payment collection." };
+  if (gateways.length === 0) return { ok: false, reason: "none", error: "No payment gateway is connected. An admin connects Razorpay, Cashfree or Stripe under Settings › Payment collection." };
   if (currency === GATEWAY_HOME_CURRENCY) return { ok: true, gateway: gateways[0]! };
   const international = await internationalGatewayIds();
   const gateway = gateways.find((g) => international.has(g.id));
   if (gateway) return { ok: true, gateway };
-  const names = gateways.map((g) => (g.provider === "RAZORPAY" ? "Razorpay" : "Cashfree")).join(" or ");
+  const names = gateways.map((g) => GATEWAY_NAMES[g.provider]).join(" or ");
   return {
     ok: false,
     reason: "international",
