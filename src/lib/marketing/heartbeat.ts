@@ -30,6 +30,7 @@ import { emailReminders } from "@/lib/notifications/reminder-emails";
 import { releaseHeldEmails } from "@/lib/notifications/held-emails";
 import { telephonyChores } from "@/lib/telephony/sync";
 import { indiamartChores } from "@/lib/indiamart/server";
+import { chores99acres } from "@/lib/99acres/server";
 import { leadResponseChores } from "@/lib/leads/response";
 import { runRenewalLapses } from "@/lib/renewal-lapse";
 import { runRenewalTasks } from "@/lib/renewal-watch";
@@ -326,6 +327,14 @@ export async function runHeartbeat() {
     return null;
   });
   /**
+   * 99acres (src/lib/99acres): the company's 99acres account read for new property enquiries, every fifteen minutes.
+   * Only where Leads is on and 99acres connected and switched on; it asks for itself.
+   */
+  const acres = await chores99acres().catch((err) => {
+    console.error("99acres read failed", err);
+    return null;
+  });
+  /**
    * Leads answered and leads left (src/lib/leads/response.ts): each new owner's first touch noted — the
    * performance share's answering time — and a lead untouched past its assignment rule's response hours moved
    * on by the same rule. Only where Leads is on; it asks for itself.
@@ -463,6 +472,7 @@ export async function runHeartbeat() {
     workflowRuns: automate?.runs ?? 0,
     cloudCallsRead: telephony?.reduce((n, t) => n + t.calls, 0) ?? 0,
     indiamartEnquiries: indiamart?.ran ? indiamart.brought : 0,
+    enquiries99acres: acres?.ran ? acres.brought : 0,
     leadsMovedForNoResponse: leadResponse?.moved ?? 0,
     renewalsLapsed: renewalLapses?.marked ?? 0,
     renewalTasksRaised: renewalTasks?.raised ?? 0,

@@ -698,6 +698,17 @@ export const SETTINGS: SettingsSection[] = [
             countryFeature: "indiamart",
           },
           {
+            // Owner, 4 Dec 2026: property enquiries from the company's 99acres listings, into Leads (src/lib/99acres).
+            key: "99acres",
+            label: "99acres",
+            description: "Connect your 99acres account: every enquiry on your listings and projects comes into Leads on its own, assigned and scored as a website enquiry is.",
+            href: "/settings/99acres",
+            icon: Building2,
+            permission: "settings.manage",
+            module: "leads",
+            countryFeature: "99acres",
+          },
+          {
             key: "developers",
             label: "Developers & API",
             description: "Keys for the public API that act as you — for Zapier, Make or your own systems — and its documentation.",

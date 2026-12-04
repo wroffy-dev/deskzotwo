@@ -141,6 +141,8 @@ export const COUNTRY_FEATURES = {
   pin: ["IN"],
   // IndiaMART's Lead Manager (src/lib/indiamart): an Indian marketplace's enquiries.
   indiamart: ["IN"],
+  // 99acres (src/lib/99acres): an Indian property portal's enquiries.
+  "99acres": ["IN"],
   // SMS through MSG91 (src/lib/msg91): India's DLT-registered templates.
   msg91: ["IN"],
 } as const satisfies Record<string, readonly string[]>;

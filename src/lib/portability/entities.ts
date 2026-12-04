@@ -836,6 +836,8 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   SystemModule: { disposition: "specification", reason: "Configuration rather than records. Exported in the workflow specification, which describes the behaviour faithfully enough to rebuild rather than pretending it can be loaded." },
   IndiamartConnection: { disposition: "excluded", reason: "The company's IndiaMART Lead Manager key and push address (src/lib/indiamart): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   IndiamartEnquiry: { disposition: "excluded", reason: "Which IndiaMART enquiries were brought in, to keep each one once: bookkeeping for the reads. The leads themselves travel, marked IndiaMART." },
+  NinetyNineAcresConnection: { disposition: "excluded", reason: "The company's 99acres sign-in (src/lib/99acres): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
+  NinetyNineAcresEnquiry: { disposition: "excluded", reason: "Which 99acres enquiries were brought in, to keep each one once: bookkeeping for the reads. The leads themselves travel, marked 99acres." },
   Msg91Connection: { disposition: "excluded", reason: "The company's MSG91 auth key (src/lib/msg91): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   SmsUse: { disposition: "specification", reason: "What SMS is used for and with which MSG91 template (Settings › SMS messages) — configuration rather than records. Specified, not loaded." },
   SmsSend: { disposition: "excluded", reason: "Which SMS reminders already went, to send each once: bookkeeping for the heartbeat. The messages themselves are on the mail log." },

@@ -68,6 +68,8 @@ export const SETUP_MODELS = {
     // The company's IndiaMART Lead Manager key and push address (src/lib/indiamart). Where its reads had got to stays,
     // so old enquiries don't come back as new leads.
     "IndiamartConnection",
+    // The company's 99acres sign-in (src/lib/99acres). Where its reads had got to stays, so old enquiries don't come back.
+    "NinetyNineAcresConnection",
     // The company's MSG91 auth key (src/lib/msg91).
     "Msg91Connection",
     // Credits per person with Apollo and Lusha (src/lib/enrich/credits.ts).
@@ -256,6 +258,8 @@ export const RECORD_MODELS = [
   "WebsiteEnquiry",
   // Which IndiaMART enquiries were brought in (src/lib/indiamart): with the leads they made.
   "IndiamartEnquiry",
+  // Which 99acres enquiries were brought in (src/lib/99acres): with the leads they made.
+  "NinetyNineAcresEnquiry",
   // Lookups made with Apollo.io (src/lib/apollo).
   "EnrichmentLookup",
   // Owner, 18 Nov 2026 — tables added since, each with what it belongs to: a vendor's MSME details (with VendorTds); a
