@@ -94,7 +94,7 @@ export function TicketsTable({
   return (
     <>
       {bulkEnabled && (
-        <div className="hidden px-4 pt-4 xl:block">
+        <div className="hidden px-4 pt-4 lg:block">
           <BulkBar count={selection.count} onClear={selection.clear} error={error} notice={notice}>
             {/*
               The bulk bar is a row of bare controls — the first option carries the caption on
@@ -138,8 +138,8 @@ export function TicketsTable({
         </div>
       )}
 
-      {/* Below xl, a card a ticket (owner, 29 Nov 2026: the columns squeezed to a word a line on a phone); a tap opens it. */}
-      <ul className="divide-y divide-line xl:hidden">
+      {/* Below lg, a card a ticket (owner, 29 Nov 2026: the columns squeezed to a word a line on a phone); a tap opens it. */}
+      <ul className="divide-y divide-line lg:hidden">
         {tickets.map((t) => {
           const sla = getTicketSlaStatus(t.priority, t.status, t.createdAt, clock);
           return (
@@ -165,7 +165,7 @@ export function TicketsTable({
         {tickets.length === 0 && <li className="px-4 py-6 text-center text-sm text-subtle">{slot(w, "No tickets found.", "ticket", "No {many:lower} found.")}</li>}
       </ul>
 
-      <table className="hidden w-full text-sm xl:table">
+      <table className="hidden w-full text-sm lg:table">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>
             {bulkEnabled && (

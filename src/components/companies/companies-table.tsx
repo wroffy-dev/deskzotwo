@@ -297,7 +297,7 @@ export function CompaniesTable({
         A card a company below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): its name and stage, what it
         does and where, and who looks after it — the table showed its ID and a cut name.
       */}
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:hidden">
         {companies.map((c) => {
           const stage = stageDisplay(c, w);
           const place = [c.locations?.[0]?.city, c.locations?.[0]?.state].filter(Boolean).join(", ");
@@ -325,7 +325,7 @@ export function CompaniesTable({
         {companies.length === 0 && <li className="px-4 py-8 text-center text-subtle">Nothing here yet.</li>}
       </ul>
 
-      <Card className="hidden overflow-hidden xl:block">
+      <Card className="hidden overflow-hidden lg:block">
         <div className="relative overflow-x-auto">
           <ColumnsTable columns={cols} className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">

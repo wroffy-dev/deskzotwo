@@ -176,7 +176,7 @@ export default async function RenewalsPage({
         actions={
           <>
             <SortControl options={RENEWAL_SORTS} />
-            <span className="hidden xl:contents">
+            <span className="hidden lg:contents">
               <ColumnPicker variant="toolbar" tableKey="renewals" />
             </span>
             <span className="hidden md:contents">

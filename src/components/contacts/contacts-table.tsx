@@ -148,7 +148,7 @@ export function ContactsTable({
         A card a person below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): the name (the contact card)
         and role, the company, the address, and Call, WhatsApp and Meet on the card — the table showed name and role only.
       */}
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:hidden">
         {contacts.map((c) => (
           <li key={c.id} className="px-4 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -183,7 +183,7 @@ export function ContactsTable({
         {contacts.length === 0 && <li className="px-4 py-8 text-center text-subtle">{slot(w, "No contacts match this filter.", "contact", "No {many:lower} match this filter.")}</li>}
       </ul>
 
-      <Card className="hidden xl:block">
+      <Card className="hidden lg:block">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">

@@ -208,7 +208,7 @@ export default async function CompaniesPage({
           <>
             <SortControl options={COMPANY_SORTS} canSeeOrders={canSeeOrders} />
             {/* Columns with the table, a laptop's; the split view from a tablet up (owner, 29 Nov 2026). */}
-            <span className="hidden xl:contents">
+            <span className="hidden lg:contents">
               <ColumnPicker variant="toolbar" tableKey="companies" customColumns={customColumns.columns} />
             </span>
             <span className="hidden md:contents">

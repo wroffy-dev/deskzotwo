@@ -231,7 +231,7 @@ export function LeadsListTable({
         the company and contact, its stage (the same ring and menu) and score, and whose it is — the table showed its ID
         and a cut title.
       */}
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:hidden">
         {leads.map((lead) => (
           <li key={lead.id} className="px-4 py-3">
             <div className="flex items-start justify-between gap-3">
@@ -268,7 +268,7 @@ export function LeadsListTable({
         {leads.length === 0 && <li className="px-4 py-8 text-center text-subtle">{slot(w, "No leads yet.", "lead", "No {many:lower} yet.")}</li>}
       </ul>
 
-      <Card className="hidden overflow-hidden xl:block">
+      <Card className="hidden overflow-hidden lg:block">
         {/* `relative`: the header's screen-reader-only words are positioned, and without a positioned box to
             hold them they escaped this scroller and widened the whole page — a sideways scrollbar at 1366px. */}
         <div className="relative overflow-x-auto">

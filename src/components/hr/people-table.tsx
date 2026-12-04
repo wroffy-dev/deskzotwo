@@ -48,8 +48,8 @@ export async function PeopleTable({ people }: { people: Row[] }) {
 
   return (
     <Card className="overflow-hidden p-0">
-      {/* Below xl (owner, 29 Nov 2026), a row a person: face, name, designation and team, and their status. */}
-      <ul className="divide-y divide-line xl:hidden">
+      {/* Below lg (owner, 29 Nov 2026), a row a person: face, name, designation and team, and their status. */}
+      <ul className="divide-y divide-line lg:hidden">
         {people.map((p) => {
           const body = (
             <>
@@ -76,7 +76,7 @@ export async function PeopleTable({ people }: { people: Row[] }) {
           );
         })}
       </ul>
-      <div className="overflow-x-auto max-xl:hidden">
+      <div className="overflow-x-auto max-lg:hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>

@@ -263,7 +263,7 @@ export default async function LeadsPage({
           <>
             <SortControl compact options={view === "board" ? BOARD_SORTS : LEAD_SORTS} />
             {/* With the table, which is a laptop's; a phone or tablet lists cards (owner, 29 Nov 2026). */}
-            <span className="hidden xl:contents">
+            <span className="hidden lg:contents">
               <ColumnPicker variant="toolbar" iconOnly tableKey="leads" customColumns={customColumns.columns} />
             </span>
             <span className="hidden md:contents">
