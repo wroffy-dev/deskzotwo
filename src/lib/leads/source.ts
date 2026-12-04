@@ -19,6 +19,7 @@ export const LEAD_SOURCE_LABELS: Record<LeadSource, string> = {
   JUSTDIAL: "JustDial",
   NINETY_NINE_ACRES: "99acres",
   MAGICBRICKS: "MagicBricks",
+  HOUSING: "Housing.com",
   OTHER: "Other",
   SUPPORT: "Support team",
 };

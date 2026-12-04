@@ -2301,6 +2301,76 @@ model MagicbricksEnquiry {
   @@map("magicbricks_enquiries")
 }
 
+/// The company's Housing.com account (owner, 4 Dec 2026 — src/lib/housing). Two ways in, either or both: Housing.com's
+/// lead API, read every fifteen minutes with the ID and API key Housing.com issues; and a secret push address
+/// Housing.com's team posts each enquiry to. One a workspace.
+model HousingConnection {
+  id            String    @id @default("default")
+  /**
+   * The ID Housing.com gave the account for its lead API — not a secret, Housing.com says. Empty: no key.
+   */
+  profileId     String    @default("")
+  /**
+   * The API key Housing.com issues, encrypted — what each read is signed with. Empty: no key — push only, or nothing.
+   */
+  apiKeyEnc     String    @default("")
+  /**
+   * Whether enquiries posted to the push address are taken.
+   */
+  pushEnabled   Boolean   @default(false)
+  /**
+   * The end of the last window read — the next read starts a little before it. Null: none read yet.
+   */
+  pulledThrough DateTime?
+  lastPulledAt  DateTime?
+  /**
+   * What went wrong the last time, in words, until a read goes right.
+   */
+  lastError     String?
+  lastPushAt    DateTime?
+  /**
+   * Who new enquiries go to. Null: the lead assignment rules, as a website's do.
+   */
+  ownerUserId   String?
+  /**
+   * The push address's secret: its digest, to find the connection; encrypted, to show the address again.
+   */
+  pushTokenHash String    @unique
+  pushTokenEnc  String
+  connectedById String?
+  connectedAt   DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("housing_connections")
+}
+
+/// Each Housing.com enquiry brought in, once — by a fingerprint of who asked, about which project, and the day, since
+/// Housing.com's lead API sends no id of its own — so a read and a push of the same one, or a window read twice, make
+/// one lead.
+model HousingEnquiry {
+  enquiryKey String    @id
+  /**
+   * What it was for as Housing.com sends it (its service type — buy, rent…), or "enquiry".
+   */
+  kind       String
+  queryTime  DateTime?
+  /**
+   * created, duplicate, reseller, contact (no leads in the plan), refused or skipped (nothing to reach them by).
+   */
+  outcome    String
+  leadId     String?
+  contactId  String?
+  /**
+   * pull or push.
+   */
+  via        String
+  note       String?
+  receivedAt DateTime  @default(now())
+
+  @@index([receivedAt])
+  @@map("housing_enquiries")
+}
+
 /**
  * Singleton row (id is always "global") holding org-wide login security policy and Microsoft SSO app registration.
  */
@@ -17578,6 +17648,8 @@ enum LeadSource {
   NINETY_NINE_ACRES
   /// A property enquiry from the company's MagicBricks listings (src/lib/magicbricks).
   MAGICBRICKS
+  /// A property enquiry from the company's Housing.com projects and listings (src/lib/housing).
+  HOUSING
   OTHER
   /// Raised by the support team while helping a customer (owner, 1 Nov 2026).
   SUPPORT
