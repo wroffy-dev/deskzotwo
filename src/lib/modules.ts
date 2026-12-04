@@ -143,6 +143,8 @@ export const COUNTRY_FEATURES = {
   indiamart: ["IN"],
   // 99acres (src/lib/99acres): an Indian property portal's enquiries.
   "99acres": ["IN"],
+  // MagicBricks (src/lib/magicbricks): another Indian property portal's enquiries.
+  magicbricks: ["IN"],
   // SMS through MSG91 (src/lib/msg91): India's DLT-registered templates.
   msg91: ["IN"],
 } as const satisfies Record<string, readonly string[]>;

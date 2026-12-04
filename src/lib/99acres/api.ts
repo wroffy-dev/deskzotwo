@@ -1,5 +1,5 @@
 import type { LeadPayload } from "@/lib/lead-capture/intake";
-import { attrOf, findAll, findOne, parseXml, textOf, type XmlNode } from "@/lib/99acres/xml";
+import { attrOf, findAll, findOne, parseXml, textOf, type XmlNode } from "@/lib/xml/read";
 
 /**
  * 99acres' lead "Pull API", as CRMs that read it speak it (owner, 4 Dec 2026). 99acres publishes no documentation of its

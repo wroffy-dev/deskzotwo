@@ -2197,6 +2197,71 @@ model NinetyNineAcresEnquiry {
   @@map("ninety_nine_acres_enquiries")
 }
 
+/// The company's MagicBricks account (owner, 4 Dec 2026 — src/lib/magicbricks). Two ways in, either or both: the Pull API
+/// key MagicBricks' team issues, kept encrypted and read every fifteen minutes; and a secret push address MagicBricks'
+/// account manager posts each enquiry to. One a workspace.
+model MagicbricksConnection {
+  id            String    @id @default("default")
+  /**
+   * The Pull API's address with its key, encrypted. Empty: no key — push only, or nothing.
+   */
+  keyUrlEnc     String    @default("")
+  /**
+   * Whether enquiries posted to the push address are taken.
+   */
+  pushEnabled   Boolean   @default(false)
+  /**
+   * The end of the last window read — the next read starts a little before it. Null: none read yet.
+   */
+  pulledThrough DateTime?
+  lastPulledAt  DateTime?
+  /**
+   * What went wrong the last time, in words, until a read goes right.
+   */
+  lastError     String?
+  lastPushAt    DateTime?
+  /**
+   * Who new enquiries go to. Null: the lead assignment rules, as a website's do.
+   */
+  ownerUserId   String?
+  /**
+   * The push address's secret: its digest, to find the connection; encrypted, to show the address again.
+   */
+  pushTokenHash String    @unique
+  pushTokenEnc  String
+  connectedById String?
+  connectedAt   DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("magicbricks_connections")
+}
+
+/// Each MagicBricks enquiry brought in, once — by MagicBricks' own id where it sends one, otherwise by a fingerprint of
+/// who asked, what and when — so a read and a push of the same one, or a window read twice, make one lead.
+model MagicbricksEnquiry {
+  enquiryKey String    @id
+  /**
+   * The response's kind as MagicBricks sends it (responsetype), or "enquiry".
+   */
+  kind       String
+  queryTime  DateTime?
+  /**
+   * created, duplicate, reseller, contact (no leads in the plan), refused or skipped (nothing to reach them by).
+   */
+  outcome    String
+  leadId     String?
+  contactId  String?
+  /**
+   * pull or push.
+   */
+  via        String
+  note       String?
+  receivedAt DateTime  @default(now())
+
+  @@index([receivedAt])
+  @@map("magicbricks_enquiries")
+}
+
 /**
  * Singleton row (id is always "global") holding org-wide login security policy and Microsoft SSO app registration.
  */
@@ -17463,6 +17528,8 @@ enum LeadSource {
   INDIAMART
   /// A property enquiry from the company's 99acres listings (src/lib/99acres).
   NINETY_NINE_ACRES
+  /// A property enquiry from the company's MagicBricks listings (src/lib/magicbricks).
+  MAGICBRICKS
   OTHER
   /// Raised by the support team while helping a customer (owner, 1 Nov 2026).
   SUPPORT

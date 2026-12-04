@@ -709,6 +709,17 @@ export const SETTINGS: SettingsSection[] = [
             countryFeature: "99acres",
           },
           {
+            // Owner, 4 Dec 2026: property enquiries from the company's MagicBricks listings, into Leads (src/lib/magicbricks).
+            key: "magicbricks",
+            label: "MagicBricks",
+            description: "Connect your MagicBricks account: every enquiry on your listings and projects comes into Leads on its own, assigned and scored as a website enquiry is.",
+            href: "/settings/magicbricks",
+            icon: Building2,
+            permission: "settings.manage",
+            module: "leads",
+            countryFeature: "magicbricks",
+          },
+          {
             key: "developers",
             label: "Developers & API",
             description: "Keys for the public API that act as you — for Zapier, Make or your own systems — and its documentation.",
