@@ -303,7 +303,7 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
               { label: "Its data", value: "Copied, then every table checked on both servers" },
               { label: "If anything goes wrong", value: `It opens again on ${view.here.id === null ? "the CRM’s own server" : view.here.name}` },
               { label: "Old copy", value: "Locked, kept 7 days, then removed" },
-              { label: "Its code", value: withApp && chosen?.app ? `Runs on ${chosen.name} too` : "Runs on the CRM’s own server" },
+              { label: "Its code", value: withApp && chosen?.app ? `Runs on ${chosen.codeOn ?? chosen.name}` : "Runs on the CRM’s own server" },
               { label: "Its files", value: "Stay where they are" },
             ]}
           />

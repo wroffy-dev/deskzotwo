@@ -153,6 +153,12 @@ export async function createWorkspaceDatabase(at: DbAt = null, options: { name?:
       // that role; a superuser already may.
       await admin.$executeRawUnsafe(`GRANT "${name}" TO CURRENT_USER`).catch(() => {});
       await admin.$executeRawUnsafe(`CREATE DATABASE "${name}" OWNER "${name}"`);
+      try {
+        await ownPublicSchema(provisioner, name, name);
+      } catch (err) {
+        await dropDatabase(admin, name, name).catch(() => {});
+        throw err;
+      }
       await admin.$executeRawUnsafe(`REVOKE CONNECT, TEMPORARY ON DATABASE "${name}" FROM PUBLIC`);
     } catch (err) {
       await admin.$executeRawUnsafe(`DROP ROLE IF EXISTS "${name}"`).catch(() => {});
@@ -198,9 +204,32 @@ export async function ensureWorkspaceDatabase(dbName: string, dbRole: string, pa
       else return { made: false };
     }
     await admin.$executeRawUnsafe(`CREATE DATABASE "${dbName}" OWNER "${dbRole}"`);
+    await ownPublicSchema(provisioner, dbName, dbRole);
     await admin.$executeRawUnsafe(`REVOKE CONNECT, TEMPORARY ON DATABASE "${dbName}" FROM PUBLIC`);
     return { made: true };
   });
+}
+
+/**
+ * Its `public` schema the workspace role's to create in. Postgres 15+ gives a new database's public schema to its
+ * owner (pg_database_owner), so on our own servers nothing is changed. A cloud's Postgres may not: Azure Database for
+ * PostgreSQL flexible server ships a template1 whose public schema belongs to its admin group, with CREATE for nobody
+ * else (owner, 4 Dec 2026: a move to Azure India DB failed "permission denied for schema public"). Then it is made the
+ * workspace role's — the provisioner is in that admin group and may act as the role — or, failing that, the role is
+ * granted what it needs. Refused in words when neither works: no workspace is put in a database it can't change.
+ */
+async function ownPublicSchema(provisioner: string, dbName: string, dbRole: string): Promise<void> {
+  const inside = directClient(adminUrlFor(provisioner, dbName), { max: 1 });
+  try {
+    // Each on its own: given a list, Postgres says yes when any one of them is held.
+    const can = async () =>
+      (await inside.$queryRaw<{ ok: boolean }[]>`select has_schema_privilege(${dbRole}::text, 'public', 'USAGE') and has_schema_privilege(${dbRole}::text, 'public', 'CREATE') as ok`)[0]?.ok === true;
+    if (await can()) return;
+    await inside.$executeRawUnsafe(`ALTER SCHEMA public OWNER TO "${dbRole}"`).catch(() => inside.$executeRawUnsafe(`GRANT USAGE, CREATE ON SCHEMA public TO "${dbRole}"`));
+    if (!(await can())) throw new Error(`The new database's public schema isn't its own to create in, and the provisioner couldn't change that: give the admin login rights over the public schema in new databases.`);
+  } finally {
+    await inside.$disconnect();
+  }
 }
 
 /** The provisioner's own address, on another database of the same server. */

@@ -10,7 +10,7 @@ import { openForPlatform, openForTenant, sealForPlatform, sealForTenant } from "
 import { queuePlatformMail } from "@/lib/platform/mail/queue";
 import { templateMail } from "@/lib/platform/mail/templates";
 import { latestMigrationName, migrateDeploy } from "@/lib/platform/migrate";
-import { createWorkspaceDatabase } from "@/lib/platform/provisioner";
+import { createWorkspaceDatabase, dropWorkspaceDatabase } from "@/lib/platform/provisioner";
 import { DbServerRefused, dbServerForCountry, placingDbServers, readyDbServer } from "@/lib/platform/db-servers";
 import { placeNewWorkspaceApp } from "@/lib/platform/app-servers";
 import { newKeyBundle, sealKeyBundle } from "@/lib/tenancy/keys";
@@ -172,7 +172,13 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
 
 async function makeWarmDatabase(version: string | null, server: string | null): Promise<void> {
   const made = await createWorkspaceDatabase(server);
-  await migrateDeploy(made.url);
+  try {
+    await migrateDeploy(made.url);
+  } catch (err) {
+    // Not left behind on the server, unrecorded, at every round that fails the same way.
+    await dropWorkspaceDatabase(made.dbName, made.dbRole, server).catch((e: unknown) => console.error(`[provisioning] ${made.dbName} couldn't be dropped after its migrations failed`, e));
+    throw err;
+  }
   await controlDb().warmDatabase.create({
     data: { dbName: made.dbName, dbRole: made.dbRole, dbUrlCipher: sealForPlatform("warm-db-url", made.url), schemaVersion: version, dbServerId: server },
   });
