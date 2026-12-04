@@ -39,6 +39,7 @@ import * as act_console_privacy from "@/actions/platform/console-privacy";
 import * as act_console_sales_crm from "@/actions/platform/console-sales-crm";
 import * as act_console_shell from "@/actions/platform/console-shell";
 import * as act_console_signups from "@/actions/platform/console-signups";
+import * as act_console_sites from "@/actions/platform/console-sites";
 import * as act_console_storage from "@/actions/platform/console-storage";
 import * as act_console_support from "@/actions/platform/console-support";
 import * as act_console_time_zone from "@/actions/platform/console-time-zone";
@@ -100,6 +101,7 @@ import * as lib_platform_workspace_load from "@/lib/platform/workspace-load";
 import * as lib_platform_trials from "@/lib/platform/trials";
 import * as lib_platform_workspace_data from "@/lib/platform/workspace-data";
 import * as lib_platform_workspace_directory from "@/lib/platform/workspace-directory";
+import * as lib_sites_console_data from "@/lib/sites/console-data";
 import * as lib_support_console from "@/lib/support/console";
 import * as lib_support_settings from "@/lib/support/settings";
 
@@ -204,6 +206,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-sales-crm", act_console_sales_crm),
   ...actionsOf("console-shell", act_console_shell),
   ...actionsOf("console-signups", act_console_signups),
+  ...actionsOf("console-sites", act_console_sites),
   ...actionsOf("console-storage", act_console_storage),
   ...actionsOf("console-support", act_console_support),
   ...actionsOf("console-time-zone", act_console_time_zone),
@@ -296,6 +299,8 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...loadersOf(lib_platform_trials, ["trialsBoard"], pages("trials")),
   ...loadersOf(lib_platform_workspace_data, ["workspaceBilling", "workspaceHeader", "workspaceNotes", "workspaceOps", "workspacePlan", "workspaceSupport", "workspaceTimeline", "workspaceUsage"], pages("workspaces")),
   ...loadersOf(lib_platform_workspace_directory, ["closedWorkspaces", "directoryFacets", "workspaceDirectory"], pages("workspaces")),
+  // The Deskzo Sites designs and their versions: Sites catalogue.
+  ...loadersOf(lib_sites_console_data, ["sitesCatalogueBoard", "siteDesignDetail", "siteVersionView"], pages("sites")),
   ...loadersOf(lib_support_console, ["supportRequestsForTenant"], pages("workspaces")),
   ...loadersOf(lib_support_console, ["supportOverviewCounts"], pages("overview")),
   ...loadersOf(lib_support_console, ["supportInbox", "supportRequestDetail"], pages("support")),
