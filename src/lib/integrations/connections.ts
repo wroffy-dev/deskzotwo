@@ -116,6 +116,14 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
     return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
   },
 
+  async zapier() {
+    // REST hooks (src/lib/api/hooks): Zapier's instant triggers, and any other app's webhook subscriptions.
+    const [active, stopped] = await Promise.all([db.apiHook.count({ where: { status: "ACTIVE" } }), db.apiHook.count({ where: { status: "DISABLED" } })]);
+    if (!active && !stopped) return NONE;
+    if (stopped) return { connected: true, note: `${plural(active, "subscription")} receiving events; ${stopped} stopped after failing — open Developers & API.` };
+    return { connected: true, note: `${plural(active, "subscription")} receiving events as they happen.` };
+  },
+
   razorpay: () => gateway("RAZORPAY"),
   cashfree: () => gateway("CASHFREE"),
   stripe: () => gateway("STRIPE"),

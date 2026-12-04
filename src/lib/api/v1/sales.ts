@@ -129,7 +129,12 @@ export async function getInvoiceApi(call: ApiCall): Promise<ApiAnswer> {
   await needModule("sales_documents", call.actor.userId, "Sales documents");
   const id = plainId(call.params.id);
   if (!id) throw notFound("invoice");
+  return { data: await readInvoice(id) };
+}
+
+/** One tax invoice as the API gives it, with its lines — also what a REST hook posts (src/lib/api/hooks). */
+export async function readInvoice(id: string) {
   const doc = (await getTradeDocument(id)) as Row | null;
   if (!doc || doc.docType !== "INVOICE") throw notFound("invoice");
-  return { data: invoiceOut(doc) };
+  return invoiceOut(doc);
 }

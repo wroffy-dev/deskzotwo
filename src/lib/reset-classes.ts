@@ -142,6 +142,8 @@ export const SETUP_MODELS = {
   "Chat, AI, the portal, devices and keys": [
     "ChatSettings", "WordFilter", "CopilotSettings", "AiTeammateName", "AiHouseStyle", "ReengageSettings", "AutoPlanSettings", "NurtureSettings", "CollectionAgentSettings", "PortalSettings", "ApiKey", "OAuthClient", "OAuthToken", "VisitorKiosk", "TvScreen",
     "CredentialTag",
+    // Webhook subscriptions made with those keys — Zapier's instant triggers (src/lib/api/hooks): kept with their keys.
+    "ApiHook",
     // The company's own guides the AI answers from.
     "AiKnowledgeFile", "AiKnowledgeChunk", "HrDeskSettings", "HrDeskFile",
     // The customer inbox as it's set up: channels, what their AI reads, saved replies, who is available. Not conversations.
@@ -269,6 +271,8 @@ export const RECORD_MODELS = [
   "NinetyNineAcresEnquiry",
   // Which MagicBricks enquiries were brought in (src/lib/magicbricks): with the leads they made.
   "MagicbricksEnquiry",
+  // What happened, waiting to be posted to webhook subscriptions, and the posts' log (src/lib/api/hooks): with the records.
+  "ApiHookEvent", "ApiHookDelivery",
   // Lookups made with Apollo.io (src/lib/apollo).
   "EnrichmentLookup",
   // Owner, 18 Nov 2026 — tables added since, each with what it belongs to: a vendor's MSME details (with VendorTds); a

@@ -281,6 +281,7 @@
     "check:lead-capture": "tsx scripts/check-lead-capture.ts",
     "check:lead-quotes": "tsx scripts/check-lead-quotes.ts",
     "check:public-api": "tsx scripts/check-public-api.ts",
+    "check:zapier": "tsx scripts/check-zapier.ts",
     "check:mcp": "tsx scripts/check-mcp.ts",
     "check:mcp-oauth": "tsx scripts/check-mcp-oauth.ts",
     "check:phone-app": "tsx scripts/check-phone-app.ts",

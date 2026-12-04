@@ -17616,9 +17616,99 @@ model ApiKey {
 
   idempotency ApiIdempotency[]
   oauthTokens OAuthToken[]
+  hooks       ApiHook[]
 
   @@index([userId])
   @@map("api_keys")
+}
+
+/// A REST hook (owner, 4 Dec 2026 — Zapier): an outside app's address that one kind of event is posted to, the moment
+/// it happens (src/lib/api/hooks). Made with an API key through POST /api/v1/hooks, and acting as the key's person:
+/// what they can't see is never posted. Unsubscribing, or revoking it in Settings › Developers & API, deletes it.
+model ApiHook {
+  id                 String            @id @default(cuid())
+  apiKeyId           String
+  apiKey             ApiKey            @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  /// "lead.created", "contact.created"… (src/lib/api/hooks/events.ts).
+  event              String
+  /// Where it is posted — https.
+  targetUrl          String
+  /// The secret each post is signed with (X-Deskzo-Signature), encrypted (src/lib/crypto.ts). Given once, on subscribing.
+  secretEnc          String
+  /// "zapier" when Zapier made it, else "other" — for the settings list.
+  source             String            @default("other")
+  status             ApiHookStatus     @default(ACTIVE)
+  disabledAt         DateTime?
+  disabledReason     String?
+  /// When its posts started failing, with none succeeding since; null while they succeed.
+  failingSince       DateTime?
+  lastDeliveryAt     DateTime?
+  lastDeliveryOk     Boolean?
+  lastDeliveryStatus Int?
+  lastError          String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  deliveries         ApiHookDelivery[]
+
+  @@index([event, status])
+  @@index([apiKeyId])
+  @@map("api_hooks")
+}
+
+enum ApiHookStatus {
+  ACTIVE
+  /// Stopped by Deskzo: its posts kept failing, the receiver said it is gone (410), or its key no longer works.
+  DISABLED
+}
+
+/// What happened, for the REST hooks to post (src/lib/api/hooks): written by the database itself, in the transaction
+/// that made the change — a new contact or company, or one of Automate's events (lead.created, lead.stage_changed,
+/// lead.won, ticket.created, invoice.paid) — and only while a hook is listening for it. Its id is the automation
+/// event's, or the contact's or company's. Fanned out to the hooks, then deleted.
+model ApiHookEvent {
+  id         String    @id
+  event      String
+  recordId   String
+  payload    Json      @default("{}")
+  occurredAt DateTime  @default(now())
+  fannedAt   DateTime?
+
+  @@index([fannedAt, occurredAt])
+  @@map("api_hook_events")
+}
+
+/// One post to one hook — its delivery log, kept seven days and fifty a hook. The body is built once, as the key's
+/// person sees the record, so every try sends (and signs) the same bytes.
+model ApiHookDelivery {
+  id            String                @id @default(cuid())
+  hookId        String
+  hook          ApiHook               @relation(fields: [hookId], references: [id], onDelete: Cascade)
+  /// The occurrence's id — the body's `id`, the same in GET /api/v1/events.
+  eventId       String
+  event         String
+  recordId      String
+  body          String
+  status        ApiHookDeliveryStatus @default(PENDING)
+  attempts      Int                   @default(0)
+  nextAttemptAt DateTime              @default(now())
+  lockedUntil   DateTime?
+  lastStatus    Int?
+  lastError     String?
+  durationMs    Int?
+  createdAt     DateTime              @default(now())
+  finishedAt    DateTime?
+
+  @@unique([hookId, eventId])
+  @@index([status, nextAttemptAt])
+  @@index([hookId, createdAt])
+  @@map("api_hook_deliveries")
+}
+
+enum ApiHookDeliveryStatus {
+  PENDING
+  SENT
+  /// Given up on: every try failed, or its hook was stopped.
+  FAILED
 }
 
 /// An AI assistant's app, registered to connect to the MCP server with OAuth (owner, 4 Dec 2026: "add OAuth so the

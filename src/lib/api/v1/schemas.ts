@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HOOK_EVENT_KEYS, HOOK_LIMITS } from "@/lib/api/hooks/events";
 import { paymentTermsValues } from "@/lib/gst";
 import { LEAD_SOURCE_VALUES } from "@/lib/leads/source";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/tasks/rules";
@@ -15,6 +16,14 @@ import { ticketPriorityValues, ticketTypeValues, ticketStatusValues } from "@/li
 export const money = z.preprocess((v) => (v === "" || v === null ? undefined : v), z.number().nonnegative().max(9_999_999_999).optional());
 
 export const dayField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date is yyyy-mm-dd.").optional();
+
+/** POST /api/v1/hooks — a REST hook (src/lib/api/hooks): which event, posted where. */
+export const hookCreateSchema = z
+  .object({
+    event: z.enum(HOOK_EVENT_KEYS).describe("lead.created, lead.stage_changed, lead.won, contact.created, company.created, ticket.created or invoice.paid."),
+    target_url: z.string().trim().min(10).max(HOOK_LIMITS.urlLength).describe("Where each event is posted — an https address."),
+  })
+  .strict();
 
 export const leadCreateSchema = z
   .object({

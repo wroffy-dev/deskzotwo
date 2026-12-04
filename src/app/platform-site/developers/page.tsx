@@ -60,7 +60,7 @@ function curl(op: ApiOperation): string {
   return lines.join("\n");
 }
 
-const METHOD_TONE = { GET: "bg-success-bg text-success ring-success/30", POST: "bg-info-bg text-info ring-info/30", PATCH: "bg-warning-bg text-warning ring-warning/30" } as const;
+const METHOD_TONE = { GET: "bg-success-bg text-success ring-success/30", POST: "bg-info-bg text-info ring-info/30", PATCH: "bg-warning-bg text-warning ring-warning/30", DELETE: "bg-danger-bg text-danger ring-danger/30" } as const;
 
 function Code({ children }: { children: string }) {
   return <pre className="overflow-x-auto rounded-xl border border-line bg-surface-sunken p-4 font-mono text-xs leading-5 text-text">{children}</pre>;
@@ -139,6 +139,7 @@ export default function DevelopersPage() {
     ["Lists", API_INTRO.pages],
     ["Retries", API_INTRO.retries],
     ["Limits", API_INTRO.limits],
+    ["Instant triggers", API_INTRO.hooks],
     ["When it says no", API_INTRO.errors],
   ];
   return (

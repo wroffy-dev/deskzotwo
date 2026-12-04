@@ -306,8 +306,8 @@ async function contactOnTab(id: string) {
   return { company, contact };
 }
 
-/** One contact as the API gives it: the list answers unless revealed today (`contactsAsListed`, audit M-11). */
-async function readContact(userId: string, id: string) {
+/** One contact as the API gives it: the list answers unless revealed today (`contactsAsListed`, audit M-11). Also what a REST hook posts (src/lib/api/hooks). */
+export async function readContact(userId: string, id: string) {
   const { company, contact } = await contactOnTab(id);
   const [listed] = await contactsAsListed(userId, [contact]);
   const custom = await customFieldsOut("CONTACT", userId, [id]);

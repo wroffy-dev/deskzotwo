@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import { listApiKeys } from "@/actions/api-keys";
+import { listApiHooks } from "@/actions/api-hooks";
+import { ApiHooksCard } from "@/components/settings/api-hooks-card";
 import { SettingsPage } from "@/components/settings/settings-page";
 import { ApiKeysManager } from "@/components/settings/api-keys-manager";
 import { siteOrigin } from "@/lib/billing/tax-invoice";
@@ -14,13 +16,15 @@ import { currentTenantOrNull, tenantOrigin } from "@/lib/tenancy/resolve";
 export default async function DevelopersSettingsPage() {
   const data = await listApiKeys();
   if (!data) notFound();
-  const [origin, tenant] = await Promise.all([tenantOrigin(), currentTenantOrNull()]);
+  const [origin, tenant, hooks] = await Promise.all([tenantOrigin(), currentTenantOrNull(), listApiHooks()]);
   // Whether Deskzo lets this workspace's AI assistants in (src/lib/platform/mcp-access.ts) — off if it can't tell.
   const mcpOn = tenant ? await mcpAllowed(tenant.id).catch(() => false) : false;
   return (
     <SettingsPage settingsKey="developers" description="Keys for the public API — for Zapier, Make or your own systems. A key acts as you and can never do more than you can.">
       <div className="space-y-6">
         <ApiKeysManager keys={data.keys} everyone={data.everyone} origin={origin} docsUrl={`${siteOrigin()}/developers`} />
+        {/* Zapier's instant triggers and other apps' webhook subscriptions, made with the keys above (src/lib/api/hooks). */}
+        {hooks && <ApiHooksCard hooks={hooks.hooks} everyone={hooks.everyone} switchedOn={hooks.switchedOn} />}
         <McpServerCard origin={origin} on={mcpOn} />
       </div>
     </SettingsPage>

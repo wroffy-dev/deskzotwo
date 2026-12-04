@@ -182,7 +182,8 @@ function ticketOut(row: Row, detail = false) {
   };
 }
 
-async function readTicket(id: string) {
+/** One ticket as the API gives it, with its comments — also what a REST hook posts (src/lib/api/hooks). */
+export async function readTicket(id: string) {
   const ticket = (await getTicket(id)) as Row | null;
   if (!ticket) throw notFound("ticket");
   return ticketOut(ticket, true);

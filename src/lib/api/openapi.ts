@@ -1,6 +1,7 @@
 import { z, type ZodType } from "zod";
 import { API_DEFAULT_PAGE_SIZE, API_IDEMPOTENCY_HOURS, API_MAX_BODY_BYTES, API_MAX_PAGE_SIZE, API_RATE_PER_MINUTE, API_SCOPES, type ApiScope } from "@/lib/api/scopes";
 import * as S from "@/lib/api/v1/schemas";
+import { HOOK_EVENTS, HOOK_LIMITS } from "@/lib/api/hooks/events";
 
 /**
  * The public API, described once (owner, 17 Oct 2026): every operation — its address, the scope it
@@ -13,12 +14,12 @@ import * as S from "@/lib/api/v1/schemas";
  * Plain data and pure functions: nothing here reads a database.
  */
 
-export type ApiTag = "Account" | "Companies" | "Contacts" | "Leads" | "Tasks" | "Tickets" | "Orders" | "Invoices";
+export type ApiTag = "Account" | "Companies" | "Contacts" | "Leads" | "Tasks" | "Tickets" | "Orders" | "Invoices" | "Hooks";
 export type ApiExampleKey = keyof typeof EXAMPLES;
 
 export type ApiOperation = {
   id: string;
-  method: "GET" | "POST" | "PATCH";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   /** Under /api/v1, with `{ref}` or `{id}` for the record. */
   path: string;
   tag: ApiTag;
@@ -177,6 +178,29 @@ export const EXAMPLES = {
     ],
     created_at: at,
   },
+  // REST hooks (owner, 4 Dec 2026 — Zapier; src/lib/api/hooks): a subscription, with its secret only when it is made.
+  hook: {
+    id: "cm2k9x0aa0015deskzo0015",
+    event: "lead.created",
+    target_url: "https://hooks.zapier.com/hooks/standard/123456/abcdef/",
+    status: "active",
+    disabled_reason: null,
+    source: "zapier",
+    last_delivery: null,
+    created_at: at,
+    secret: "dzh_3q2l9Yb0mVx7cT1sK4wNfR8uJ6hZ5aPe",
+  },
+  hook_removed: { id: "cm2k9x0aa0015deskzo0015", removed: true },
+  // What a hook posts, and GET /events lists: the record as its own read gives it — here a lead that moved stage.
+  event: {
+    id: "cm2k9x0aa0016deskzo0016",
+    event: "lead.stage_changed",
+    occurred_at: at,
+    // Cut short here: the whole lead, as GET /leads/{ref} gives it.
+    data: { id: "cm2k9x0aa0005deskzo0005", ref: "LEAD-000789", title: "Microsoft 365 for 25 people", status: "QUALIFYING", stage: { id: "cm2k9x0aa0006deskzo0006", key: "qualifying", name: "Qualifying" }, company, owner: person } as Record<string, unknown>,
+    from: { status: "NEW", stage: { id: "cm2k9x0aa0017deskzo0017", key: "new", name: "New" }, pipeline_id: "lpip_sales" },
+    to: { status: "QUALIFYING", stage: { id: "cm2k9x0aa0006deskzo0006", key: "qualifying", name: "Qualifying" }, pipeline_id: "lpip_sales" },
+  },
 } as const;
 
 /** Keys a single record's answer has that a list's rows don't. */
@@ -185,6 +209,7 @@ export const DETAIL_ONLY: Partial<Record<ApiExampleKey, readonly string[]>> = {
   task: ["checklist"],
   ticket: ["opened_by", "comments"],
   invoice: ["subtotal", "taxable_value", "cgst", "sgst", "igst", "round_off", "lines"],
+  hook: ["secret"],
 };
 
 const PAGE_QUERY = [
@@ -253,6 +278,38 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
 
   { id: "listInvoices", method: "GET", path: "/invoices", tag: "Invoices", scope: "invoices:read", summary: "List tax invoices", description: "Read only.", query: [...PAGE_QUERY, search, { name: "status", description: "Only these.", values: ["DRAFT", "ISSUED", "ACCEPTED", "REJECTED", "PARTIALLY_PAID", "PAID", "CANCELLED", "EXPIRED"] }, { name: "from", description: "Issued on or after this day, yyyy-mm-dd." }, { name: "to", description: "Issued on or before this day, yyyy-mm-dd." }], status: 200, list: true, example: "invoice" },
   { id: "getInvoice", method: "GET", path: "/invoices/{id}", tag: "Invoices", scope: "invoices:read", summary: "Get a tax invoice", description: "With its lines and tax.", status: 200, example: "invoice" },
+
+  {
+    id: "subscribeHook",
+    method: "POST",
+    path: "/hooks",
+    tag: "Hooks",
+    scope: null,
+    summary: "Subscribe to an event (REST hook)",
+    description: `Each time the event happens, it is posted to target_url — how Zapier's instant triggers work. Needs the scope that reads the event's records: ${HOOK_EVENTS.map((e) => `\`${e.key}\` (${e.scope})`).join(", ")}. The answer carries the hook's signing secret, this once. The same event and address again answers the hook already made, with 200. Refused with 403 integration_off while Zapier is switched off in Settings › Integrations.`,
+    body: S.hookCreateSchema,
+    bodyExample: { event: "lead.created", target_url: "https://hooks.zapier.com/hooks/standard/123456/abcdef/" },
+    status: 201,
+    example: "hook",
+  },
+  { id: "listHooks", method: "GET", path: "/hooks", tag: "Hooks", scope: null, summary: "List this key's hooks", description: "Only the ones made with the key calling, newest first — with when each was last posted to, and whether that worked. A hook Deskzo stopped says why.", status: 200, list: true, example: "hook" },
+  { id: "unsubscribeHook", method: "DELETE", path: "/hooks/{id}", tag: "Hooks", scope: null, summary: "Unsubscribe", description: "Only a hook made with the key calling. Nothing more is posted to it.", status: 200, example: "hook_removed" },
+  {
+    id: "listEvents",
+    method: "GET",
+    path: "/events",
+    tag: "Hooks",
+    scope: null,
+    summary: "Recent events of a kind",
+    description: `Newest first, each by a stable id, in exactly the shape a hook posts — a trigger's sample, or a polling trigger for an app that can't take hooks. \`data\` is the record as its own GET gives it; a lead's move adds \`from\` and \`to\`. Needs the event's scope. Automate's events are kept 30 days.`,
+    query: [
+      { name: "event", description: "Which kind.", values: HOOK_EVENTS.map((e) => e.key) },
+      { name: "limit", description: `How many, 1–${HOOK_LIMITS.recentMax}; 3 when left out.` },
+    ],
+    status: 200,
+    list: true,
+    example: "event",
+  },
 ];
 
 /** An example answer as a list row: without what only a single record carries. */
@@ -277,6 +334,7 @@ export const API_INTRO = {
   pages: `Lists come a page at a time: \`?page=1&page_size=${API_DEFAULT_PAGE_SIZE}\` (at most ${API_MAX_PAGE_SIZE}). The answer is \`{ "data": [...], "page": { "page", "page_size", "total", "has_more" } }\`; a single record, \`{ "data": {...} }\`.`,
   retries: `Send \`Idempotency-Key: <a unique string>\` with a create or change: the same request sent again within ${API_IDEMPOTENCY_HOURS} hours — a retry after a timeout — gets the first answer back instead of doing it twice.`,
   limits: `${API_RATE_PER_MINUTE} calls a minute per key (429 with Retry-After past it; the X-RateLimit-Remaining header says how many are left). Request bodies up to ${API_MAX_BODY_BYTES / 1024} KB, as JSON.`,
+  hooks: `Instant triggers: POST /hooks with an event and an https address, and each time it happens Deskzo posts \`{ "id", "event", "occurred_at", "data", "from"?, "to"? }\` there within seconds — \`data\` is the record as its own GET gives the key's person, and nothing they can't see is posted. A new contact or company takes up to a minute. Every post is signed: \`X-Deskzo-Timestamp\` (unix seconds) and \`X-Deskzo-Signature\`, the hex HMAC-SHA256 of "<timestamp>.<body>" with the hook's secret; \`X-Deskzo-Event\` and \`X-Deskzo-Delivery\` name it. Answer 2xx; a failure is tried again after 1, 5, 30, 120 and 480 minutes, and a hook whose posts have all failed for six hours is stopped. Answer 410 to stop it at once. GET /events lists the same events, newest first, for samples and polling.`,
   errors: "A refusal is `{ \"error\": { \"code\", \"message\", \"fields\"? } }`: 400 invalid_request (fields says which), 401 unauthorized (the same for a wrong, expired or revoked key), 403 insufficient_scope / module_unavailable / person_not_allowed / forbidden, 404 not_found (the same for a record that isn't there and one the key's person can't see), 409 in_progress, 413 too_large, 415 unsupported_media_type, 422 refused (the app's own rules said no, in its own words), 429 rate_limited, 503 maintenance.",
 };
 
@@ -332,7 +390,7 @@ export function openApiDocument(workspaceOrigin: string | null): Record<string, 
       title: API_INTRO.title,
       version: "1.0.0",
       summary: API_INTRO.summary,
-      description: [API_INTRO.auth, API_INTRO.refs, API_INTRO.pages, API_INTRO.retries, API_INTRO.limits, API_INTRO.errors].join("\n\n"),
+      description: [API_INTRO.auth, API_INTRO.refs, API_INTRO.pages, API_INTRO.retries, API_INTRO.limits, API_INTRO.hooks, API_INTRO.errors].join("\n\n"),
     },
     servers: workspaceOrigin
       ? [{ url: `${workspaceOrigin}/api/v1` }]
