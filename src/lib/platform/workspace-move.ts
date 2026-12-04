@@ -107,8 +107,8 @@ export type MoveView = {
   /** Where it is now; null: the CRM's own. */
   here: { id: string | null; name: string };
   /** Where it can go: every READY server, and the CRM's own, but the one it is on. `id` is "own" for the CRM's own. */
-  /** `app`: it can run its code too. */
-  choices: { id: string; name: string; app: boolean }[];
+  /** `app`: it can run its code too — on `codeOn`, the server itself or a managed database's partner. */
+  choices: { id: string; name: string; app: boolean; codeOn: string | null }[];
   /** Where its code runs (src/lib/platform/app-servers.ts). */
   app: WorkspaceAppView;
   /** Why it can't be moved now, if so. */
@@ -177,7 +177,7 @@ export async function moveView(tenantId: string): Promise<MoveView> {
   ]);
   if (!tenant) throw new MoveRefused("That workspace no longer exists.");
   const here = tenant.dbServerId;
-  const choices = [...(here === null ? [] : [{ id: "own", name: OWN_NAME, app: false }]), ...servers.filter((s) => s.id !== here).map((s) => ({ id: s.id, name: s.name, app: apps.has(s.id) }))];
+  const choices = [...(here === null ? [] : [{ id: "own", name: OWN_NAME, app: false, codeOn: null }]), ...servers.filter((s) => s.id !== here).map((s) => ({ id: s.id, name: s.name, app: apps.has(s.id), codeOn: apps.get(s.id) ?? null }))];
   return {
     here: { id: here, name: nameOf(names, here) },
     choices,

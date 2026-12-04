@@ -2,7 +2,7 @@
 
 import type { ConsoleResult } from "@/actions/platform/console";
 import { MANAGERS, consoleAudit, consoleRefusal } from "@/lib/platform/console-guard";
-import { appWorkUrl, listAppServers, setAppServer, type AppServerRow } from "@/lib/platform/app-servers";
+import { appWorkUrl, listAppServers, setAppServer, setDbCodeServer, type AppServerRow } from "@/lib/platform/app-servers";
 import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, renameDbServer, saveManagedDbServer, setDbServerPlacement, type DbServerRow, type DbServerState } from "@/lib/platform/db-servers";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 
@@ -67,6 +67,18 @@ export async function consoleSaveManagedDbServer(input: {
       ...(typeof input?.password === "string" && input.password ? { passwordSet: true } : {}),
     });
     return { id: saved.id, status: saved.status, error: saved.error, network: saved.network };
+  });
+}
+
+/**
+ * A managed database paired with a server of ours, whose agent then runs its workspaces' code (null: unpaired, their
+ * code back on the CRM's server). Audited.
+ */
+export async function consoleSetDbCodeServer(id: string, codeServerId: string | null): Promise<ConsoleResult<{ partner: string | null; back: number }>> {
+  return run(async (staff) => {
+    const r = await setDbCodeServer(String(id ?? ""), codeServerId ? String(codeServerId) : null);
+    await consoleAudit(staff, "dbServer.codeServer", { id: String(id ?? ""), name: r.name, codeServerId: codeServerId ? String(codeServerId) : null, partner: r.partner, back: r.back });
+    return { partner: r.partner, back: r.back };
   });
 }
 

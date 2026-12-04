@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { controlDb } from "@/lib/platform/control-db";
+import { dbServersServedBy } from "@/lib/platform/db-servers";
 import { CloudflareError, cloudflareCall, cloudflareConfig, type CloudflareConfig } from "@/lib/platform/cloudflare-hostnames";
 import { openForPlatform } from "@/lib/platform/kek";
 import { platformDomains } from "@/lib/tenancy/domain-state";
@@ -110,7 +111,7 @@ export async function pointGateRecords(serverId: string, ip: string | null, serv
     const domains = platformDomains().filter((d) => d === z || d.endsWith(`.${z}`));
     const want = new Map<string, string>();
     if (ip) {
-      const rows = await controlDb().tenant.findMany({ where: { appServerId: serverId, dbServerId: serverId, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, select: { id: true, slug: true } });
+      const rows = await controlDb().tenant.findMany({ where: { appServerId: serverId, dbServerId: { in: await dbServersServedBy(serverId) }, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, select: { id: true, slug: true } });
       for (const t of rows) for (const d of domains) if (serves.has(`${t.slug}.${d}`)) want.set(`${t.slug}.${d}`, t.id);
     }
     const mine = await cloudflareCall<DnsRecord[]>(cfg, "GET", `/dns_records?type=A&per_page=500&comment.startswith=${encodeURIComponent(`${TAG}${serverId}:`)}`);

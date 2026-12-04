@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { restoreInProgressFor } from "@/lib/backup/maintenance";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
-import { DbServerRefused, enrollUrl, privateIpv4 } from "@/lib/platform/db-servers";
+import { DbServerRefused, codeHomeOf, dbServersServedBy, enrollUrl, privateIpv4 } from "@/lib/platform/db-servers";
 import { openForPlatform } from "@/lib/platform/kek";
 import { gateDnsOf, GATE_FRESH_MS } from "@/lib/platform/app-gate";
 import { ConsoleRefused } from "@/lib/platform/refused";
@@ -13,7 +13,10 @@ import { activeTenants, forgetRegistry, movingTenants } from "@/lib/tenancy/regi
  * whose database is on a database server (src/lib/platform/db-servers.ts) can have its container run there too.
  *
  * Only there: a workspace's code runs beside its database or on the CRM's own server, never on a third one, and it
- * comes back by itself when its database is moved away (src/lib/platform/workspace-move.ts).
+ * comes back by itself when its database is moved away (src/lib/platform/workspace-move.ts). A managed database
+ * (Azure and the like) is no server of ours, so it runs nothing; paired with one of ours (`setDbCodeServer`; owner,
+ * 4 Dec 2026: "code INDeskzo par, DB Azure par") its workspaces' code runs on that one instead, as if beside it
+ * (db-servers.ts `codeHomeOf`).
  *
  *   · Staff allow it on a database server (`setAppServer`), then per workspace (`setWorkspaceApp`, or a move that
  *     takes the code along). Each workspace gets a port of its own there. A new workspace made on such a server gets
@@ -165,10 +168,64 @@ export async function listAppServers(): Promise<AppServerRow[]> {
   return rowsOf(await controlDb().dbServer.findMany({ orderBy: { createdAt: "asc" }, select: APP_SELECT }));
 }
 
-/** The database servers whose workspaces can have their code there now, by id. */
+/**
+ * The database servers whose workspaces can have their code off the CRM's server now, by id: the name of the server
+ * it would run on — itself, or a managed database's partner.
+ */
 export async function readyAppServers(): Promise<Map<string, string>> {
   const rows = await controlDb().dbServer.findMany({ where: { appEnabled: true, status: "READY" }, select: APP_SELECT });
-  return new Map(rows.filter((r) => problemOf(r) === null).map((r) => [r.id, r.name]));
+  const ready = new Map(rows.filter((r) => problemOf(r) === null).map((r) => [r.id, r.name]));
+  if (ready.size) {
+    const paired = await controlDb().dbServer.findMany({ where: { adminServerId: null, status: "READY", codeServerId: { in: [...ready.keys()] } }, select: { id: true, codeServerId: true } });
+    for (const m of paired) ready.set(m.id, ready.get(m.codeServerId!)!);
+  }
+  return ready;
+}
+
+/**
+ * Where a workspace on this database server may run its code, other than the CRM's own: that server as APP_SELECT
+ * reads it, or null — then `unpaired` names a managed database without a partner.
+ */
+async function codeHome(dbServerId: string | null): Promise<{ server: AppSelected | null; unpaired: string | null }> {
+  if (!dbServerId) return { server: null, unpaired: null };
+  const db = await controlDb().dbServer.findUnique({ where: { id: dbServerId }, select: { id: true, name: true, adminServerId: true, codeServerId: true } });
+  const home = db ? codeHomeOf(db) : null;
+  if (!home) return { server: null, unpaired: db ? db.name : null };
+  return { server: await controlDb().dbServer.findUnique({ where: { id: home }, select: APP_SELECT }), unpaired: null };
+}
+const unpairedWhy = (name: string) => `${name} is a managed database: pair it with a server of ours (Servers › Managed databases › Code runs on) for its workspaces' code to run there.`;
+
+/**
+ * A managed database paired with a server of ours: its workspaces' code may run there, as if their database were on
+ * it — put there per workspace, by a move that takes the code along, or by itself for a new one. That server has to
+ * reach the managed database over its own network (the same VNet or a peered one, with its private DNS zone linked):
+ * the CRM can't check that from here. Null unpairs it. Either way, its workspaces' code on the old partner comes back
+ * to the CRM's server first: nobody is cut off, the main app serves them.
+ */
+export async function setDbCodeServer(id: string, codeServerId: string | null): Promise<{ name: string; partner: string | null; back: number }> {
+  const db = controlDb();
+  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, adminServerId: true, codeServerId: true } });
+  if (!row) throw new DbServerRefused("That database server is gone.");
+  if (row.adminServerId) throw new DbServerRefused(`${row.name} is a server of ours: its workspaces' code runs on it, switched on on its page.`);
+  let partner: { id: string; name: string } | null = null;
+  if (codeServerId) {
+    const s = await db.dbServer.findUnique({ where: { id: String(codeServerId) }, select: { id: true, name: true, status: true, host: true, adminServerId: true, appEnabled: true } });
+    if (!s || !s.adminServerId) throw new DbServerRefused("Pair it with a server of ours, one whose agent is enrolled.");
+    if (s.status !== "READY" || !s.host || !privateIpv4(s.host)) throw new DbServerRefused(`${s.name} isn't ready as a database server yet.`);
+    if (!s.appEnabled) throw new DbServerRefused(`${s.name} isn't set to run workspaces' code: switch that on on its server's page first.`);
+    partner = { id: s.id, name: s.name };
+  }
+  if (row.codeServerId === (partner?.id ?? null)) return { name: row.name, partner: partner?.name ?? null, back: 0 };
+  const back = await db.$transaction(async (tx) => {
+    await tx.dbServer.update({ where: { id: row.id }, data: { codeServerId: partner?.id ?? null } });
+    return (await tx.tenant.updateMany({ where: { dbServerId: row.id, appServerId: { not: null } }, data: { appServerId: null, appPort: null, appRedeployAt: null } })).count;
+  });
+  if (back) {
+    forgetRegistry();
+    const was = row.codeServerId;
+    if (was) void import("@/lib/platform/app-gate").then((g) => g.syncGate(was, null, { force: true })).catch((err: unknown) => console.error("[app-gate] sync failed", err));
+  }
+  return { name: row.name, partner: partner?.name ?? null, back };
 }
 
 /**
@@ -181,7 +238,7 @@ export async function setAppServer(id: string, on: boolean): Promise<{ name: str
   const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true, adminServerId: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
   // A managed database (db-servers.ts saveManagedDbServer) is no server of ours: nothing there could run the code.
-  if (on && !row.adminServerId) throw new DbServerRefused(`${row.name} is a managed database: it holds databases only, and its workspaces' code runs on the CRM's server.`);
+  if (on && !row.adminServerId) throw new DbServerRefused(`${row.name} is a managed database: it holds databases only. Pair it with a server of ours (Servers › Managed databases › Code runs on) for its workspaces' code to run there.`);
   if (on && (row.status !== "READY" || !row.host || !privateIpv4(row.host))) throw new DbServerRefused(`${row.name} isn't ready as a database server yet: its workspaces' code runs beside their databases.`);
   if (!on) {
     // Its gate goes with it: nobody may be sent there first.
@@ -227,10 +284,10 @@ export async function workspaceAppView(tenantId: string): Promise<WorkspaceAppVi
   const t = await controlDb().tenant.findUnique({ where: { id: tenantId }, select: { dbServerId: true, appServerId: true, appPort: true, appRedeployAt: true } });
   const none: WorkspaceAppView = { here: null, serving: false, note: null, can: false, blocked: null, redeploy: null };
   if (!t?.dbServerId) return none;
-  const server = await controlDb().dbServer.findUnique({ where: { id: t.dbServerId }, select: APP_SELECT });
-  if (!server) return none;
+  const { server, unpaired } = await codeHome(t.dbServerId);
+  if (!server) return unpaired ? { ...none, blocked: unpairedWhy(unpaired) } : none;
   const problem = problemOf(server);
-  if (t.appServerId !== t.dbServerId) return { ...none, can: problem === null, blocked: problem };
+  if (t.appServerId !== server.id) return { ...none, can: problem === null, blocked: problem };
   const row = statusOf(server.appStatus)?.workspaces.find((w) => w.id === tenantId);
   const serving = problem === null && !!row?.healthy && row.port === t.appPort;
   const redeploy = t.appRedeployAt ? { at: t.appRedeployAt, done: !!row?.healthy && row.redeploy === redeployToken(t.appRedeployAt) } : null;
@@ -256,7 +313,7 @@ export async function redeployWorkspaceApp(tenantId: string, now = new Date()): 
   const t = await db.tenant.findUnique({ where: { id: tenantId }, select: { id: true, status: true, dbServerId: true, appServerId: true, appPort: true, appRedeployAt: true } });
   if (!t) throw new ConsoleRefused("That workspace no longer exists.");
   if (t.status === "DEPROVISIONED") throw new ConsoleRefused("It is closed.");
-  if (!t.appServerId || t.appServerId !== t.dbServerId || !t.appPort) {
+  if (!t.appServerId || !t.appPort || t.appServerId !== (await codeHome(t.dbServerId)).server?.id) {
     throw new ConsoleRefused("Its code runs in the CRM's own app, together with every other workspace there: redeploying the CRM is what updates it.");
   }
   const server = await db.dbServer.findUnique({ where: { id: t.appServerId }, select: APP_SELECT });
@@ -291,8 +348,9 @@ export async function setWorkspaceApp(tenantId: string, on: boolean): Promise<{ 
   if (t.isDefault) throw new ConsoleRefused("The first workspace is the installation's own and stays on the CRM's server.");
   if (t.status === "DEPROVISIONED") throw new ConsoleRefused("It is closed.");
   if (!t.dbServerId) throw new ConsoleRefused("Its database is on the CRM's own server: move it to another server first, with its code.");
-  if (t.appServerId === t.dbServerId) throw new ConsoleRefused("Its code runs there already.");
-  const server = await db.dbServer.findUnique({ where: { id: t.dbServerId }, select: APP_SELECT });
+  const { server, unpaired } = await codeHome(t.dbServerId);
+  if (unpaired) throw new ConsoleRefused(unpairedWhy(unpaired));
+  if (server && t.appServerId === server.id) throw new ConsoleRefused("Its code runs there already.");
   const problem = server ? problemOf(server) : "Its database server is gone from the CRM.";
   if (problem) throw new ConsoleRefused(problem);
   await filesCanTravel();
@@ -306,7 +364,7 @@ export async function setWorkspaceApp(tenantId: string, on: boolean): Promise<{ 
     if (port > PORT_TO) throw new ConsoleRefused(`${server!.name} has no room for another workspace's code.`);
     try {
       // Only while its database is still there: a move may have switched it in the same moment.
-      const set = await db.tenant.updateMany({ where: { id: t.id, dbServerId: server!.id, status: { not: "DEPROVISIONED" } }, data: { appServerId: server!.id, appPort: port } });
+      const set = await db.tenant.updateMany({ where: { id: t.id, dbServerId: t.dbServerId, status: { not: "DEPROVISIONED" } }, data: { appServerId: server!.id, appPort: port } });
       if (!set.count) throw new ConsoleRefused("Its database has moved: look again.");
       break;
     } catch (err) {
@@ -325,7 +383,7 @@ export async function setWorkspaceApp(tenantId: string, on: boolean): Promise<{ 
 export async function placeNewWorkspaceApp(tenantId: string): Promise<{ placed: string } | { skipped: string; server: string } | null> {
   const t = await controlDb().tenant.findUnique({ where: { id: tenantId }, select: { dbServerId: true, appServerId: true, isDefault: true } });
   if (!t?.dbServerId || t.isDefault || t.appServerId) return null;
-  const server = await controlDb().dbServer.findUnique({ where: { id: t.dbServerId }, select: { name: true, appEnabled: true } });
+  const { server } = await codeHome(t.dbServerId);
   if (!server?.appEnabled) return null;
   try {
     return { placed: (await setWorkspaceApp(tenantId, true)).name };
@@ -428,7 +486,7 @@ export async function appWork(input: { host: string | null; at: string | null; s
   await controlDb().dbServer.update({ where: { id: row.id }, data: { appSeenAt: new Date(now), ...(status ? { appStatus: status } : {}) } });
   gate();
   const open = new Map([...(await activeTenants()), ...(await movingTenants())].map((t) => [t.id, t]));
-  const mine = await controlDb().tenant.findMany({ where: { appServerId: row.id, dbServerId: row.id, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, orderBy: { createdAt: "asc" }, select: { id: true, slug: true, appPort: true, appRedeployAt: true } });
+  const mine = await controlDb().tenant.findMany({ where: { appServerId: row.id, dbServerId: { in: await dbServersServedBy(row.id) }, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, orderBy: { createdAt: "asc" }, select: { id: true, slug: true, appPort: true, appRedeployAt: true } });
   const { hostsOf } = await import("@/lib/platform/workspace-hosts");
   return {
     enabled: true,
@@ -460,9 +518,10 @@ export async function appRoutes(now = Date.now()): Promise<AppRoutes> {
   if (rows.length === 0) return none;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const byTenant: AppRoutes["byTenant"] = new Map();
+  const homes = new Map((await controlDb().dbServer.findMany({ select: { id: true, adminServerId: true, codeServerId: true } })).map((d) => [d.id, codeHomeOf(d)]));
   for (const t of await controlDb().tenant.findMany({ where: { appServerId: { in: [...byId.keys()] }, appPort: { not: null } }, select: { id: true, dbServerId: true, appServerId: true, appPort: true } })) {
     const s = byId.get(t.appServerId!)!;
-    if (t.dbServerId !== t.appServerId || !s.host) continue;
+    if (!t.dbServerId || homes.get(t.dbServerId) !== t.appServerId || !s.host) continue;
     const row = statusOf(s.appStatus)?.workspaces.find((w) => w.id === t.id && w.port === t.appPort);
     byTenant.set(t.id, { host: s.host, port: t.appPort!, image: row?.image ?? null, ready: problemOf(s, now) === null && !!row?.healthy });
   }

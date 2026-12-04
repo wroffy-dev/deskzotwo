@@ -152,13 +152,13 @@ async function main() {
 
     const india = (
       await control.dbServer.create({
-        data: { name: "India DB", host: "127.0.0.1", port: Number(new URL(second).port), status: "READY", provisionerCipher: sealForPlatform("db-server", otherProvisioner), enrolledAt: new Date() },
+        data: { name: "India DB", adminServerId: "srv-india", host: "127.0.0.1", port: Number(new URL(second).port), status: "READY", provisionerCipher: sealForPlatform("db-server", otherProvisioner), enrolledAt: new Date() },
         select: { id: true },
       })
     ).id;
     const down = (
       await control.dbServer.create({
-        data: { name: "Down DB", host: "127.0.0.1", port: 1, status: "READY", provisionerCipher: sealForPlatform("db-server", `postgresql://x:x@127.0.0.1:1/postgres`), enrolledAt: new Date() },
+        data: { name: "Down DB", adminServerId: "srv-down", host: "127.0.0.1", port: 1, status: "READY", provisionerCipher: sealForPlatform("db-server", `postgresql://x:x@127.0.0.1:1/postgres`), enrolledAt: new Date() },
         select: { id: true },
       })
     ).id;

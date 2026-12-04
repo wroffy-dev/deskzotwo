@@ -292,8 +292,8 @@ function MoveButton({ tenant, view }: { tenant: { id: string; name: string; slug
             <label className="flex items-start gap-2 text-sm text-text">
               <input type="checkbox" className="mt-0.5" checked={withApp && chosen.app} disabled={pending || !chosen.app} onChange={(e) => setWithApp(e.target.checked)} />
               <span>
-                Run its code there too
-                {!chosen.app && <span className="block text-xs text-muted">{`${chosen.name} isn’t ready to run workspaces’ code: its page in the admin console, Database server.`}</span>}
+                {chosen.codeOn && chosen.codeOn !== chosen.name ? `Run its code on ${chosen.codeOn} too` : "Run its code there too"}
+                {!chosen.app && <span className="block text-xs text-muted">{`${chosen.name} isn’t ready to run workspaces’ code: its server's page › Database server, or for a managed database, Servers › Managed databases › Code runs on.`}</span>}
               </span>
             </label>
           )}
