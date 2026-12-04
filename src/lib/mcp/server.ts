@@ -1,6 +1,6 @@
 import { checkApiKey, failureOf, readBody, ApiError } from "@/lib/api/handler";
 import { mcpAllowed } from "@/lib/platform/mcp-access";
-import { currentTenantOrNull } from "@/lib/tenancy/resolve";
+import { currentTenantOrNull, tenantOrigin } from "@/lib/tenancy/resolve";
 import { HANDLERS, listed, requestFor, toolByName, toolsFor } from "@/lib/mcp/tools";
 
 /**
@@ -10,7 +10,8 @@ import { HANDLERS, listed, requestFor, toolByName, toolsFor } from "@/lib/mcp/to
  *
  *   · Only where the console has switched it on for the workspace (src/lib/platform/mcp-access.ts): its default, or
  *     the workspace's own on or off. Off, every request is refused before a key is looked at.
- *   · With an API key from Settings › Developers & API, as `Authorization: Bearer dzk_….dzs_…`, checked exactly as
+ *   · With an OAuth access token (src/lib/mcp/oauth.ts — how claude.ai's connectors sign in; a 401 says where to
+ *     start), or an API key from Settings › Developers & API, as `Authorization: Bearer dzk_….dzs_…`, checked exactly as
  *     the public API checks one (src/lib/api/handler.ts `checkApiKey`): live, its person allowed in from here, the
  *     rate. The tools are the API's operations (src/lib/mcp/tools.ts); each needs the scope its endpoint needs, and
  *     `tools/list` shows a key only those it has. Everything runs as the key's person, through the app's own checks,
@@ -60,8 +61,13 @@ export async function handleMcp(req: Request): Promise<Response> {
       return rpcError(null, -32001, "Deskzo's MCP server isn't switched on for this workspace. Ask Deskzo support to switch it on.", 403);
     }
 
-    const checked = await checkApiKey(req, undefined, "mcp");
-    if (!checked.ok) return asRpcRefusal(checked.response);
+    const checked = await checkApiKey(req, undefined, "mcp", { oauth: true });
+    if (!checked.ok) {
+      const refusal = await asRpcRefusal(checked.response);
+      // No or a wrong token: where to learn how to get one (RFC 9728 §5.1) — what claude.ai's connector follows.
+      if (refusal.status === 401) refusal.headers.set("www-authenticate", `Bearer resource_metadata="${await tenantOrigin(tenant)}/.well-known/oauth-protected-resource/api/mcp"`);
+      return refusal;
+    }
     const { actor, rateHeaders } = checked;
 
     let message: Message;

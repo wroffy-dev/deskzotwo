@@ -8,6 +8,7 @@ import { companyLock, companyLockActive, personalLockActive } from "@/lib/access
 import { normaliseIp } from "@/lib/access/ip";
 import { runAsApiActor, type ApiActor } from "@/lib/api/actor";
 import { apiSecretMatches, parseBearer } from "@/lib/api/keys";
+import { parseAccessToken } from "@/lib/mcp/oauth";
 import { API_IDEMPOTENCY_HOURS, API_MAX_BODY_BYTES, API_RATE_PER_MINUTE, type ApiScope } from "@/lib/api/scopes";
 import { clientIpFrom } from "@/lib/client-ip";
 import { readTextWithin } from "@/lib/http/body";
@@ -188,9 +189,10 @@ export type CheckedKey = {
 /**
  * Steps 1–5 of every keyed call (above): the workspace, the key, its person, the scope, the rate — `scope`
  * undefined skips the scope, for a caller that checks it per thing it does (the MCP server, src/lib/mcp, per
- * tool). A refusal comes back as the Response to send.
+ * tool). A refusal comes back as the Response to send. `oauth`: an OAuth access token (`dzo_…`, src/lib/mcp/oauth.ts)
+ * is taken too, standing for its connection's key — the MCP server's alone.
  */
-export async function checkApiKey(req: Request, scope: ApiScope | null | undefined, channel?: "mcp"): Promise<CheckedKey | { ok: false; response: Response }> {
+export async function checkApiKey(req: Request, scope: ApiScope | null | undefined, channel?: "mcp", options: { oauth?: boolean } = {}): Promise<CheckedKey | { ok: false; response: Response }> {
   const refuse = (response: Response) => ({ ok: false as const, response });
   const maintenance = await currentMaintenance();
   if (maintenance.phase === "on") return refuse(failure(503, "maintenance", maintenance.message, undefined, { "retry-after": "300" }));
@@ -206,27 +208,33 @@ export async function checkApiKey(req: Request, scope: ApiScope | null | undefin
   const lockKeys = ip ? [`${await tenantKey()}|api|${ip}`] : [];
 
   // The key. A digest is always worked out, so a key ID that doesn't exist takes as long as one that does.
-  const token = parseBearer(req.headers.get("authorization"));
-  const key = token
-    ? await db.apiKey.findUnique({
-        where: { keyId: token.keyId },
-        select: {
-          id: true,
-          name: true,
-          keyId: true,
-          secretDigest: true,
-          scopes: true,
-          expiresAt: true,
-          revokedAt: true,
-          createdAt: true,
-          user: { select: { id: true, name: true, email: true, role: true, isSuperAdmin: true, active: true, kind: true, lockedAt: true, lockedUntil: true } },
-        },
-      })
-    : null;
-  const matches = await apiSecretMatches(token?.secret ?? "dzs_none", key?.secretDigest ?? "x".repeat(44));
+  const keySelect = {
+    id: true,
+    name: true,
+    keyId: true,
+    secretDigest: true,
+    scopes: true,
+    expiresAt: true,
+    revokedAt: true,
+    createdAt: true,
+    user: { select: { id: true, name: true, email: true, role: true, isSuperAdmin: true, active: true, kind: true, lockedAt: true, lockedUntil: true } },
+  } as const;
   const now = new Date();
+  const token = parseBearer(req.headers.get("authorization"));
+  const access = !token && options.oauth ? parseAccessToken(req.headers.get("authorization")) : null;
+  let key: Prisma.ApiKeyGetPayload<{ select: typeof keySelect }> | null = null;
+  let matches: boolean;
+  if (access) {
+    // An OAuth access token: its own secret and its hour, then its connection's key as any key.
+    const held = await db.oAuthToken.findUnique({ where: { tokenId: access.id }, select: { kind: true, secretDigest: true, expiresAt: true, apiKey: { select: keySelect } } });
+    matches = (await apiSecretMatches(access.secret, held?.secretDigest ?? "x".repeat(44))) && held?.kind === "ACCESS" && held.expiresAt > now;
+    key = held?.apiKey ?? null;
+  } else {
+    key = token ? await db.apiKey.findUnique({ where: { keyId: token.keyId }, select: keySelect }) : null;
+    matches = await apiSecretMatches(token?.secret ?? "dzs_none", key?.secretDigest ?? "x".repeat(44));
+  }
   // Never longer than a year from when it was made, whatever its own expiry says (security audit, 11 Nov 2026, SEC-25).
-  if (!token || !key || !matches || key.revokedAt || keyExpiry(key) <= now) {
+  if ((!token && !access) || !key || !matches || key.revokedAt || keyExpiry(key) <= now) {
     const locked = lockoutState(lockKeys);
     if (locked.lockedOut) return refuse(failure(429, "too_many_failures", "Too many wrong keys from this address — wait and try again.", undefined, { "retry-after": String(Math.max(1, locked.retryInSeconds)) }));
     recordFailure(lockKeys);

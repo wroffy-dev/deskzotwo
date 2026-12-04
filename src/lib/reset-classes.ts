@@ -54,7 +54,7 @@ export const SETUP_MODELS = {
     // The template the automatic renewal reminder uses.
     "AutoNoticeTemplate",
     // The business's own telephony account and who's who on it. Its sync point stays, so old calls don't come back.
-    "TelephonyConnection", "TelephonyAgent",
+    "TelephonyConnection", "TelephonyAgent", "TelephonyRoute",
     // The workspace's own Apollo.io key (src/lib/apollo).
     "ApolloConnection",
     // Other data providers' keys — Lusha (src/lib/lusha).
@@ -118,7 +118,7 @@ export const SETUP_MODELS = {
     "AutomationTemplate", "AutomationSettings",
   ],
   "Chat, AI, the portal, devices and keys": [
-    "ChatSettings", "WordFilter", "CopilotSettings", "AiTeammateName", "AiHouseStyle", "ReengageSettings", "AutoPlanSettings", "NurtureSettings", "CollectionAgentSettings", "PortalSettings", "ApiKey", "VisitorKiosk", "TvScreen",
+    "ChatSettings", "WordFilter", "CopilotSettings", "AiTeammateName", "AiHouseStyle", "ReengageSettings", "AutoPlanSettings", "NurtureSettings", "CollectionAgentSettings", "PortalSettings", "ApiKey", "OAuthClient", "OAuthToken", "VisitorKiosk", "TvScreen",
     "CredentialTag",
     // The company's own guides the AI answers from.
     "AiKnowledgeFile", "AiKnowledgeChunk", "HrDeskSettings", "HrDeskFile",
@@ -147,7 +147,7 @@ export const SETUP_MODELS = {
 
 export const RECORD_MODELS = [
   "AccountVoucher", "AccountVoucherLine", "AccountingSchedule", "AccountingScheduleLine", "AccountsCounter",
-  "Activity", "ActivityAward", "ActivityLog", "Announcement", "ApiIdempotency", "AppCallRequest", "AppPairing",
+  "Activity", "ActivityAward", "ActivityLog", "Announcement", "ApiIdempotency", "OAuthRequest", "AppCallRequest", "AppPairing",
   "ApprovalRequest", "Asset", "AssetMovement", "AttendanceDay", "AttendanceException", "AttendanceLocation",
   "AttendanceRegularisation", "AuditLog", "AutomationEffect", "AutomationEvent", "AutomationEventWait",
   "AutomationRun", "AutomationRunStep", "AutomationUsage", "BankReconciliation", "BankStatementLine",

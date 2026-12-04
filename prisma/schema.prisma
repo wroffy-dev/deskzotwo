@@ -17307,11 +17307,88 @@ model ApiKey {
   windowStart  DateTime?
   windowCount  Int       @default(0)
   createdAt    DateTime  @default(now())
+  /// An AI assistant connected with OAuth (src/lib/mcp/oauth.ts, owner 4 Dec 2026): the app that asked — its key
+  /// has no secret anybody holds; it is used through the access tokens below, and revoked here like any key.
+  oauthClientId String?
+  oauthClient   OAuthClient? @relation("ApiKeyOAuthClient", fields: [oauthClientId], references: [id], onDelete: SetNull)
 
   idempotency ApiIdempotency[]
+  oauthTokens OAuthToken[]
 
   @@index([userId])
   @@map("api_keys")
+}
+
+/// An AI assistant's app, registered to connect to the MCP server with OAuth (owner, 4 Dec 2026: "add OAuth so the
+/// claude.ai connector works" — src/lib/mcp/oauth.ts). It registers itself (RFC 7591): only its name and where to send
+/// a person back are known, both its own word, so the consent page shows the address it sends to.
+model OAuthClient {
+  id           String    @id @default(cuid())
+  /// The public id it sends: `dzc_` and 24 hex characters.
+  clientId     String    @unique
+  /// `digestSecret` of its secret, when it asked for one; none for an app that proves itself with PKCE alone.
+  secretDigest String?
+  name         String
+  uri          String?
+  redirectUris String[]
+  registeredIp String?
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  requests OAuthRequest[]
+  keys     ApiKey[]       @relation("ApiKeyOAuthClient")
+
+  @@index([createdAt])
+  @@map("oauth_clients")
+}
+
+/// One "connect this assistant" from the authorize step to its code being exchanged — ten minutes at most.
+model OAuthRequest {
+  id            String      @id @default(cuid())
+  clientId      String
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  state         String?
+  /// PKCE: base64url(SHA-256(verifier)). Only S256 is taken.
+  codeChallenge String
+  /// What the app asked for (API scopes); the person chooses what it gets.
+  scopes        String[]
+  resource      String?
+  /// The address it came in on: the `iss` sent back, and the tokens' issuer.
+  issuer        String
+  /// Who allowed it, what they gave, and the code's digest — once they have.
+  userId        String?
+  grantedScopes String[]    @default([])
+  codeDigest    String?     @unique
+  /// The key its code made — revoked if the code is ever tried again.
+  apiKeyId      String?
+  expiresAt     DateTime
+  decidedAt     DateTime?
+  usedAt        DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@index([expiresAt])
+  @@map("oauth_requests")
+}
+
+/// An access token (an hour) or a refresh token (60 days, used once) for a connected assistant's key. Only the
+/// secret's digest is kept; `dzo_…` / `dzr_…` is the public half.
+model OAuthToken {
+  id           String    @id @default(cuid())
+  tokenId      String    @unique
+  /// ACCESS or REFRESH.
+  kind         String
+  secretDigest String
+  apiKeyId     String
+  apiKey       ApiKey    @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  expiresAt    DateTime
+  /// A refresh token once exchanged: shown again, it revokes the whole connection (someone copied it).
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([apiKeyId])
+  @@index([expiresAt])
+  @@map("oauth_tokens")
 }
 
 /// A create or change sent with an `Idempotency-Key` header, and what it answered — so the same request
