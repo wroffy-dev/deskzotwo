@@ -8,7 +8,7 @@ import { parseWebhookCall } from "@/lib/telephony/callerdesk";
 import { recordCall } from "@/lib/telephony/ingest";
 import { confirmFromList } from "@/lib/telephony/sync";
 import { announceCall } from "@/lib/telephony/live";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 
 /**
  * CallerDesk's webhook (owner, 26 Oct 2026 — src/lib/telephony): a Live Call as a call starts, a Call Report
@@ -46,7 +46,7 @@ async function handle(request: Request, token: string) {
     if (!connection?.active || connection.provider !== "CALLERDESK") return NextResponse.json({ ok: false }, { status: 404 });
     if (!(await moduleAvailableForTenant("calls"))) return NextResponse.json({ ok: true, ignored: "calls are off" });
     // Switched off in Settings › Integrations: answered, so CallerDesk doesn't retry, and nothing logged.
-    if (!(await integrationSwitchedOn("callerdesk"))) return NextResponse.json({ ok: true, ignored: "CallerDesk is switched off" });
+    if (!(await integrationReceiving("callerdesk"))) return NextResponse.json({ ok: true, ignored: "CallerDesk is switched off" });
 
     const call = parseWebhookCall(await fieldsOf(request));
     if (!call) return NextResponse.json({ ok: true, ignored: "not a call" });

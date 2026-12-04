@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readBytesWithin } from "@/lib/http/body";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 import { readPushBody } from "@/lib/magicbricks/api";
 import { connectionForPush, receivePushed } from "@/lib/magicbricks/server";
 
@@ -24,7 +24,7 @@ async function receive(request: Request, token: string, withBody: boolean) {
   try {
     if (!(await connectionForPush(token))) return NextResponse.json({ ok: false }, { status: 404 });
     if (!(await moduleAvailableForTenant("leads"))) return NextResponse.json({ ok: true, ignored: "leads are off" });
-    if (!(await integrationSwitchedOn("magicbricks"))) return NextResponse.json({ ok: true, ignored: "MagicBricks is switched off" });
+    if (!(await integrationReceiving("magicbricks"))) return NextResponse.json({ ok: true, ignored: "MagicBricks is switched off" });
 
     let raw = "";
     if (withBody) {

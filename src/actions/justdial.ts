@@ -51,7 +51,7 @@ export async function justdialSettings(): Promise<ActionResult<JustdialView>> {
 export async function connectJustdial(fresh = false): Promise<ActionResult<{ path: string }>> {
   const who = await mayChange();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("justdial"))) return { ok: false, error: integrationOffMessage("justdial") };
+  if (!(await integrationSwitchedOn("justdial"))) return { ok: false, error: await integrationOffMessage("justdial") };
   if (fresh && !(await justdialSetup()).connected) return { ok: false, error: "Connect JustDial first." };
   const made = await connect(who.userId, { fresh: fresh === true });
   await recordAudit({ userId: who.userId, action: "UPDATE", entityType: "JustdialConnection", entityId: "default", entityLabel: fresh ? "JustDial: a new address made, the old one ended" : "JustDial connected" });

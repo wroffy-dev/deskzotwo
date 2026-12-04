@@ -86,7 +86,7 @@ export async function smsSettings(): Promise<ActionResult<SmsSettingsView>> {
 export async function connectMsg91(authKey: string): Promise<ActionResult<{ templates: number }>> {
   const who = await mayChange();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("msg91"))) return { ok: false, error: integrationOffMessage("msg91") };
+  if (!(await integrationSwitchedOn("msg91"))) return { ok: false, error: await integrationOffMessage("msg91") };
   const saved = await connect(String(authKey ?? ""), who.userId);
   if (!saved.ok) return saved;
   await recordAudit({ userId: who.userId, action: "UPDATE", entityType: "Msg91Connection", entityId: "default", entityLabel: "MSG91 connected" });
@@ -133,7 +133,7 @@ export async function saveSmsUseAction(input: { key: string; enabled: boolean; t
   let template: Msg91TemplateDetail | null = null;
   if (templateId && (enabled || templateId !== saved?.templateId)) {
     const key = await msg91Key();
-    if (!key) return { ok: false, error: (await integrationSwitchedOn("msg91")) ? "Connect MSG91 first." : integrationOffMessage("msg91") };
+    if (!key) return { ok: false, error: (await integrationSwitchedOn("msg91")) ? "Connect MSG91 first." : await integrationOffMessage("msg91") };
     const detail = await templateDetail(key, templateId);
     if (!detail.ok) return { ok: false, error: detail.error };
     template = detail.data;
@@ -203,7 +203,7 @@ export async function chooseSmsProviderAction(provider: string): Promise<ActionR
   if ("error" in who) return { ok: false, error: who.error };
   if (provider !== "MSG91" && provider !== "TWILIO") return { ok: false, error: "Choose MSG91 or Twilio." };
   if (provider === "TWILIO") {
-    if (!(await integrationSwitchedOn("twilio"))) return { ok: false, error: integrationOffMessage("twilio") };
+    if (!(await integrationSwitchedOn("twilio"))) return { ok: false, error: await integrationOffMessage("twilio") };
     if (!(await twilioSetup()).connected) return { ok: false, error: "Connect Twilio first, in Settings › Twilio." };
   }
   if ((await smsProvider()) !== provider) {

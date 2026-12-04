@@ -9,7 +9,7 @@ import { queueCustomerNotice, resolveNoticeRecipients } from "@/lib/marketing/or
 import { sameDaySubscriptions } from "@/lib/subscriptions/same-day";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { sendUse, whatsappUseSetting } from "@/lib/whatsapp-uses/server";
-import { sendSmsUse, smsUseSetting } from "@/lib/msg91/server";
+import { smsCode } from "@/lib/sms/lazy";
 import { firstName } from "@/lib/whatsapp-uses/catalogue";
 
 const DAY = 86_400_000;
@@ -104,7 +104,9 @@ export async function runCustomerRenewalReminders(now = new Date(), opts: { only
  * the first of the people emailed with a phone number, once a step each.
  */
 async function phoneRenewal(subscriptionId: string, contactIds: string[], daysLeft: number, stepDay: Date): Promise<void> {
-  const [whatsapp, sms] = await Promise.all([whatsappUseSetting("remind.renewal"), smsUseSetting("remind.renewal")]);
+  // SMS's code is loaded only when MSG91 or Twilio is on (src/lib/sms/lazy.ts); trouble reading it never stops the WhatsApp.
+  const smsLib = await smsCode().catch(() => null);
+  const [whatsapp, sms] = await Promise.all([whatsappUseSetting("remind.renewal"), smsLib ? smsLib.smsUseSetting("remind.renewal").catch(() => null) : null]);
   if (!whatsapp?.enabled && !sms?.enabled) return;
   const [sub, contacts] = await Promise.all([
     db.companyProduct.findUnique({ where: { id: subscriptionId }, select: { companyId: true, endDate: true, item: { select: { name: true } }, company: { select: { owner: { select: { name: true } } } } } }),
@@ -122,7 +124,7 @@ async function phoneRenewal(subscriptionId: string, contactIds: string[], daysLe
     claim: `renewal:${subscriptionId}:${stepDay.toISOString().slice(0, 10)}`,
   };
   if (whatsapp?.enabled) await sendUse({ key: "remind.renewal", ...about }).catch((err) => console.error("renewal reminder: WhatsApp failed", err));
-  if (sms?.enabled) await sendSmsUse({ key: "remind.renewal", ...about }).catch((err) => console.error("renewal reminder: SMS failed", err));
+  if (smsLib && sms?.enabled) await smsLib.sendSmsUse({ key: "remind.renewal", ...about }).catch((err) => console.error("renewal reminder: SMS failed", err));
 }
 
 /** Past orders entered with 15 days or less to go — no automatic customer reminder for them. */

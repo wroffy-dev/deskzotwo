@@ -29,6 +29,7 @@ const BECAUSE: Partial<Record<NotificationType, string>> = {
   AI_CREDITS: "You're getting this because you manage this workspace's plan and billing.",
   FILING_DUE: "You're getting this because you keep this workspace's books.",
   CLOUD_CALLING_ALERT: "You're getting this because you manage this workspace's settings, where CallerDesk is connected for cloud calling.",
+  INTEGRATION_PAUSED: "You're getting this because you manage this workspace's settings, where its integrations are switched on and off.",
   COLLECTIONS_WEEKLY: "You're getting this because you were chosen for Arjun's Monday note in Settings › Deskzo AI.",
   SMART_LIST_REMINDER: "You're getting this because a Smart List's Date column was set to remind you.",
 };

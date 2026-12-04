@@ -44,7 +44,7 @@ export async function indiamartSettings(): Promise<ActionResult<IndiamartView>> 
 export async function connectIndiamart(key: string): Promise<ActionResult<{ brought: number }>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("indiamart"))) return { ok: false, error: integrationOffMessage("indiamart") };
+  if (!(await integrationSwitchedOn("indiamart"))) return { ok: false, error: await integrationOffMessage("indiamart") };
   const saved = await connect(String(key ?? ""), who.userId);
   if (!saved.ok) return saved;
   await recordAudit({ userId: who.userId, action: "UPDATE", entityType: "IndiamartConnection", entityId: "default", entityLabel: "IndiaMART connected" });
@@ -88,7 +88,7 @@ export async function pullIndiamartNow(): Promise<ActionResult<{ brought: number
   const done = await pullIndiamart({ soon: true });
   revalidatePath(PATH);
   if (!done.ran) {
-    if (done.reason === "switched-off") return { ok: false, error: integrationOffMessage("indiamart") };
+    if (done.reason === "switched-off") return { ok: false, error: await integrationOffMessage("indiamart") };
     if (done.reason === "not-connected") return { ok: false, error: "Connect IndiaMART first." };
     return { ok: false, error: "IndiaMART allows one read every five minutes — try again shortly." };
   }
