@@ -168,7 +168,7 @@ export function suppressionReasons(state: RecipientState, ctx: SendContext): Sup
   const marketing = ctx.messageClass === "MARKETING";
   const optOuts = marketing || ctx.optOuts === true;
   const needsEmail = ctx.channel === "EMAIL";
-  const needsPhone = ctx.channel === "WHATSAPP";
+  const needsPhone = ctx.channel === "WHATSAPP" || ctx.channel === "SMS";
 
   // ── Hard, and not negotiable ───────────────────────────────────────────────
 

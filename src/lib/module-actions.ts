@@ -100,7 +100,7 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "calling-activity.ts": ["calls"],
   // "Ring my phone" in a call dialog — the Deskzo app on the caller's phone dials it.
   "phone-calls.ts": ["calls"],
-  // Cloud calling — CallerDesk: its settings, "Call through CallerDesk", Calls › Business line (src/lib/telephony).
+  // Cloud calling — CallerDesk or Knowlarity: its settings, "Call through …", Calls › Business line (src/lib/telephony).
   "telephony.ts": ["calls"],
   // Who a lead is with, on the lead itself: may the viewer reassign it, and who had it before.
   "lead-owner.ts": ["leads"],
@@ -110,6 +110,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "corporate-tax.ts": ["accounting"],
   "apollo.ts": "core",
   "lusha.ts": "core",
+  // SMS through MSG91 (src/lib/msg91): the company's key and which reminders go by SMS — settings, as WhatsApp's are.
+  "msg91.ts": "core",
   "enrich-credits.ts": "core",
   "candidate.ts": ["hr"],
   // Deskzo Cards: issuing cards, templates, My card (src/lib/cards); the card page itself is public.
@@ -515,6 +517,7 @@ export const SHARED_ACTIONS: Record<string, string> = {
   "phone-calls.ts ringState": "CallButton on renewals pages; CompanyDetail on commission_parties, companies, resellers, vendors, workspace pages; ContactsTable on contacts_library pages; LeadDetail on leads pages; OrderDetail on orders pages; TicketDetail on helpdesk pages; CallingStation on workspace pages",
   "telephony.ts telephonyView": "/settings/telephony",
   "telephony.ts connectCallerdesk": "/settings/telephony (TelephonySettings)",
+  "telephony.ts connectKnowlarity": "/settings/telephony (TelephonySettings)",
   "telephony.ts disconnectTelephony": "/settings/telephony (TelephonySettings)",
   "telephony.ts newWebhookAddress": "/settings/telephony (TelephonySettings)",
   "telephony.ts telephonyMembers": "/settings/telephony (TelephonySettings)",

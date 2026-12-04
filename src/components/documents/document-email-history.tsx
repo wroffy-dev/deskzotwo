@@ -20,7 +20,12 @@ export async function DocumentEmailHistory({ documentId }: { documentId: string 
     sends.set(key, [...(sends.get(key) ?? []), r]);
   }
   const whatsapp = rows.some((r) => r.channel === "WHATSAPP");
-  const emailed = rows.some((r) => r.channel !== "WHATSAPP");
+  const texted = rows.some((r) => r.channel === "SMS");
+  const emailed = rows.some((r) => r.channel !== "WHATSAPP" && r.channel !== "SMS");
+  // "Emailed", "Emailed and sent on WhatsApp", "Emailed, sent on WhatsApp and sent by SMS"…
+  const ways = [emailed ? "emailed" : null, whatsapp ? "sent on WhatsApp" : null, texted ? "sent by SMS" : null].filter((w): w is string => !!w);
+  const said = ways.length > 1 ? `${ways.slice(0, -1).join(", ")} and ${ways[ways.length - 1]}` : (ways[0] ?? "emailed");
+  const heading = said[0].toUpperCase() + said.slice(1);
   // WhatsApp's own receipts move these on (src/lib/inbox/server.ts `applyCampaignStatus`): delivered, then read.
   const SEEN: Record<string, string> = { DELIVERED: "Delivered", OPENED: "Read", CLICKED: "Read" };
 
@@ -28,7 +33,7 @@ export async function DocumentEmailHistory({ documentId }: { documentId: string 
     <Card className="mt-4">
       <CardHeader className="flex items-center gap-2">
         <Mail className="h-4 w-4 text-brand" aria-hidden="true" />
-        <h2 className="text-sm font-semibold text-text">{whatsapp && emailed ? "Emailed and sent on WhatsApp" : whatsapp ? "Sent on WhatsApp" : "Emailed"}</h2>
+        <h2 className="text-sm font-semibold text-text">{heading}</h2>
       </CardHeader>
       <CardContent className="p-0">
         <ul className="divide-y divide-line">
@@ -36,11 +41,12 @@ export async function DocumentEmailHistory({ documentId }: { documentId: string 
             const first = group[0];
             const failed = first.status === "FAILED";
             const onWhatsApp = first.channel === "WHATSAPP";
+            const byPhone = onWhatsApp || first.channel === "SMS";
             return (
               <li key={first.id} className="px-5 py-3 text-sm">
                 <p className="text-text">
-                  {failed ? <span className="font-medium text-danger">Not sent</span> : <span className="font-medium">{onWhatsApp ? "WhatsApp" : "Sent"}</span>} to{" "}
-                  {onWhatsApp
+                  {failed ? <span className="font-medium text-danger">Not sent</span> : <span className="font-medium">{onWhatsApp ? "WhatsApp" : first.channel === "SMS" ? "SMS" : "Sent"}</span>} to{" "}
+                  {byPhone
                     ? group.map((r) => `${r.contact?.name ?? "a number"}${r.toPhone ? ` (ending ${r.toPhone})` : ""}`).join(", ")
                     : group.map((r) => (r.contact?.name ? `${r.contact.name} <${r.toEmail}>` : r.toEmail)).join(", ")}
                   {onWhatsApp && SEEN[first.status] && <span className="ml-2 rounded-full bg-success-bg px-2 py-0.5 text-[11px] text-success">{SEEN[first.status]}</span>}

@@ -6,6 +6,7 @@ import { COSTS, creditRefusal } from "@/lib/enrich/credits";
 import { apolloDomain, bestPhone, type ApolloCompany, type ApolloSearchPerson } from "@/lib/apollo/client";
 import type { PersonLookup } from "@/lib/apollo/server";
 import { LushaError, lushaCompany, lushaKeyWorks, lushaPerson, lushaPersonById, lushaProspects, type LushaPerson } from "@/lib/lusha/client";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * Lusha in a workspace (owner, 14 Nov 2026 — src/lib/lusha/client.ts): the key it pays with (`enrichment_connections`,
@@ -18,8 +19,10 @@ const PROVIDER = "LUSHA";
 
 export type LushaSetup = { connected: boolean; checkedAt: Date | null; error: string | null };
 
-export async function lushaSetup(): Promise<LushaSetup> {
+/** `asStored`: as apolloSetup's — Settings › Lusha sees the connection; everywhere else a switched-off one reads as none. */
+export async function lushaSetup(opts: { asStored?: boolean } = {}): Promise<LushaSetup> {
   try {
+    if (!opts.asStored && !(await integrationSwitchedOn("lusha"))) return { connected: false, checkedAt: null, error: null };
     const row = await db.enrichmentConnection.findUnique({ where: { provider: PROVIDER }, select: { active: true, lastCheckedAt: true, lastError: true } });
     return row?.active ? { connected: true, checkedAt: row.lastCheckedAt, error: row.lastError } : { connected: false, checkedAt: null, error: null };
   } catch (err) {
@@ -30,6 +33,7 @@ export async function lushaSetup(): Promise<LushaSetup> {
 
 export async function lushaKey(): Promise<string | null> {
   try {
+    if (!(await integrationSwitchedOn("lusha"))) return null;
     const row = await db.enrichmentConnection.findUnique({ where: { provider: PROVIDER }, select: { active: true, apiKeyEnc: true } });
     return row?.active ? decryptSecret(row.apiKeyEnc) : null;
   } catch (err) {

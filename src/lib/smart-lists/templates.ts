@@ -286,7 +286,54 @@ export const LIST_TEMPLATES: ListTemplate[] = [
       STATUS("Prospect", "Active", "Inactive"),
     ],
     views: [board()],
-    industries: ["real_estate", "software_resellers", "distribution_trading", "manufacturing", "solar_epc"],
+    industries: ["real_estate", "real_estate_brokers", "software_resellers", "distribution_trading", "manufacturing", "solar_epc"],
+  },
+  {
+    key: "property-listings",
+    name: "Property listings",
+    description: "Properties owners have given you to sell or let — where, what, the asking price, whose it is, and whether it's still on the market.",
+    group: "sales",
+    titleName: "Property",
+    columns: [
+      { name: "Listed for", kind: "SELECT", options: ["Sale", "Rent / lease"] },
+      { name: "Type", kind: "SELECT", options: ["Apartment", "Independent house / villa", "Plot", "Office", "Shop / showroom", "Warehouse", "Other"] },
+      { name: "Configuration", kind: "SELECT", options: ["1 RK", "1 BHK", "2 BHK", "3 BHK", "4 BHK or more", "Not applicable"] },
+      { name: "Locality", kind: "TEXT" },
+      { name: "Address", kind: "TEXT" },
+      { name: "Area (sq ft)", kind: "NUMBER" },
+      { name: "Asking price", kind: "MONEY" },
+      { name: "Furnishing", kind: "SELECT", options: ["Unfurnished", "Semi-furnished", "Fully furnished"] },
+      { name: "Owner", kind: "TEXT" },
+      { name: "Owner phone", kind: "PHONE" },
+      { name: "Mandate", kind: "SELECT", options: ["Exclusive", "Open"] },
+      { name: "Owner's brokerage", kind: "TEXT" },
+      { name: "Photos link", kind: "LINK" },
+      { name: "Listed on", kind: "DATE" },
+      STATUS("Available", "On hold", "Under offer", "Sold", "Rented", "Withdrawn"),
+    ],
+    views: [board(), board("Listed for", "Sale and rent")],
+    industries: ["real_estate_brokers"],
+  },
+  {
+    key: "rental-agreements",
+    name: "Rental agreements",
+    description: "Leases you've closed — who rents what from whom, the rent and deposit, and when each one ends, so the renewal (and its brokerage) isn't missed.",
+    group: "sales",
+    titleName: "Agreement",
+    columns: [
+      { name: "Tenant", kind: "TEXT" },
+      { name: "Landlord", kind: "TEXT" },
+      { name: "Property", kind: "TEXT" },
+      { name: "Monthly rent", kind: "MONEY" },
+      { name: "Security deposit", kind: "MONEY" },
+      { name: "Starts on", kind: "DATE" },
+      { name: "Ends on", kind: "DATE" },
+      { name: "Lock-in (months)", kind: "NUMBER" },
+      { name: "Brokerage", kind: "MONEY" },
+      STATUS("Active", "Renewal due", "Renewed", "Vacated"),
+    ],
+    views: [calendar("Ends on", "Renewals"), board()],
+    industries: ["real_estate_brokers"],
   },
   {
     key: "price-list",
@@ -567,7 +614,7 @@ export const LIST_TEMPLATES: ListTemplate[] = [
   {
     key: "site-visits",
     name: "Site visits",
-    description: "Buyers coming to see a project — who's coming, who shows them around, and how it went.",
+    description: "Buyers and tenants coming to see a project or a property — who's coming, who shows them around, and how it went.",
     group: "projects",
     titleName: "Visitor",
     columns: [
@@ -580,7 +627,7 @@ export const LIST_TEMPLATES: ListTemplate[] = [
       { name: "Interest", kind: "RATING" },
     ],
     views: [calendar("Visit date"), board()],
-    industries: ["real_estate"],
+    industries: ["real_estate", "real_estate_brokers"],
   },
   {
     key: "site-surveys",
@@ -856,10 +903,10 @@ export function templatesFor(industry: string | null): { suggested: ListTemplate
   };
 }
 
-const GREEN = /^(live|won|done|approved|delivered|published|posted|joined|sold|available|active|valid|working|running|filed|verified|fixed|closed|completed|converted|ranking|received|accepted|attended|coming|chosen|in use|renewed|on road|meter installed|subsidy received|report sent|filled|on track|quote sent|ordered|confirmed)$/i;
+const GREEN = /^(live|won|done|approved|delivered|published|posted|joined|sold|rented|available|active|valid|working|running|filed|verified|fixed|closed|completed|converted|ranking|received|accepted|attended|coming|chosen|in use|renewed|on road|meter installed|subsidy received|report sent|filled|on track|quote sent|ordered|confirmed)$/i;
 const RED = /^(lost|rejected|dropped|declined|expired|cancelled|down|damaged|late|withdrawn|no-show|not interested|out of service|critical|blocked|not coming|retired|sold out|inactive|not working with us|short)$/i;
 const AMBER = /^(pending|waiting|on hold|due|delayed|follow-up|changes asked|at risk|under repair|suspended|major|maybe|service due|renewal due|fixes pending|in workshop|documents pending|pending documents|incomplete|inspection due|busy|re-sample|idle|asked|trial running|subsidy claimed)$/i;
-const BLUE = /^(in progress|writing|review|scheduled|submitted|in transit|interview|pitched|contacted|negotiating|booked|planned|bidding|sent for approval|screened|investigating|applied|offer|shortlisted|with client|technically qualified|studying|to schedule|requested|sent|invited|counselled|open|to plan)$/i;
+const BLUE = /^(in progress|writing|review|scheduled|submitted|in transit|interview|pitched|contacted|negotiating|booked|planned|bidding|sent for approval|screened|investigating|applied|offer|under offer|shortlisted|with client|technically qualified|studying|to schedule|requested|sent|invited|counselled|open|to plan)$/i;
 
 /** A select's choices as a template makes them: coloured by what they mean — done green, lost red, waiting amber. */
 export function templateOptions(choices: string[]): { name: string; color: "gray" | "blue" | "green" | "amber" | "red" | "purple" | "pink" }[] {

@@ -37,7 +37,7 @@ export async function BusinessLine({ report, lastRead = null }: { report: LineRe
     <div className="animate-fade-rise">
       <h1 className="text-xl font-semibold text-text">Calls</h1>
       <p className="mt-1 max-w-3xl text-sm text-muted">
-        Every call on your business numbers {period}, through CallerDesk — answered or not, from customers on file or not.
+        Every call on your business numbers {period}, through {report.provider ?? "your cloud calling provider"} — answered or not, from customers on file or not.
         {!report.everyone && " Only the calls of people whose calls you can see."}
       </p>
 
@@ -59,7 +59,7 @@ export async function BusinessLine({ report, lastRead = null }: { report: LineRe
 
       {!report.connected ? (
         <Card className="mt-5 px-4 py-6 text-sm text-muted">
-          CallerDesk isn&apos;t connected. Whoever manages settings can connect it in Settings › Cloud calling.
+          Cloud calling isn&apos;t connected. Whoever manages settings can connect CallerDesk or Knowlarity in Settings › Cloud calling.
         </Card>
       ) : (
         <>
@@ -228,7 +228,7 @@ export async function BusinessLine({ report, lastRead = null }: { report: LineRe
           </div>
 
           <p className="mt-3 max-w-3xl text-xs text-subtle">
-            Only calls CallerDesk&apos;s own call list has confirmed are counted. A missed call is called back by any call out to the number afterwards, or by the customer reaching
+            Only calls {report.provider ?? "the provider"}&apos;s own call list has confirmed are counted. A missed call is called back by any call out to the number afterwards, or by the customer reaching
             somebody when they ring again — whether through the business line, the Deskzo app or logged by hand. Hours are in this workspace&apos;s time.
           </p>
         </>

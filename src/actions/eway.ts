@@ -31,6 +31,7 @@ import { RAISED_IN_DESKZO, isImported } from "@/lib/documents/imported";
 import type { ActionResult } from "@/actions/company";
 import { pageSlice } from "@/lib/pagination";
 import { clip, TEXT_MAX } from "@/lib/text/bounded";
+import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * E-way bills, against the documents the goods travel on.
@@ -699,6 +700,7 @@ export async function generateEwayBill(
   if (error) return { ok: false, error };
 
   if (!(await ewayEnabled())) return { ok: false, error: DISABLED };
+  if (!(await integrationSwitchedOn("nic-eway"))) return { ok: false, error: integrationOffMessage("nic-eway") };
 
   const doc = await loadDocument(documentId);
   if (!doc || !(await reachesDocument(user.id, doc.id, "edit"))) return { ok: false, error: "That document no longer exists." };
@@ -875,6 +877,7 @@ export async function lookupEwayBill(ewayBillNumber: string, documentId?: string
   const { user, error } = await gate();
   if (error) return { ok: false, error };
   if (!(await ewayEnabled())) return { ok: false, error: DISABLED };
+  if (!(await integrationSwitchedOn("nic-eway"))) return { ok: false, error: integrationOffMessage("nic-eway") };
 
   let gstRegistrationId: string | null;
   if (typeof documentId === "string" && documentId) {
@@ -1022,6 +1025,7 @@ export async function updateEwayVehicle(input: {
   if (error) return { ok: false, error };
 
   if (!(await ewayEnabled())) return { ok: false, error: DISABLED };
+  if (!(await integrationSwitchedOn("nic-eway"))) return { ok: false, error: integrationOffMessage("nic-eway") };
 
   const bill = await db.ewayBill.findFirst({
     where: { documentId: input.documentId, status: "GENERATED" },
@@ -1080,6 +1084,7 @@ export async function cancelEwayBill(input: {
   const { user, error } = await gate();
   if (error) return { ok: false, error };
   if (!(await ewayEnabled())) return { ok: false, error: DISABLED };
+  if (!(await integrationSwitchedOn("nic-eway"))) return { ok: false, error: integrationOffMessage("nic-eway") };
 
   const bill = await db.ewayBill.findFirst({
     where: { documentId: input.documentId, status: "GENERATED" },

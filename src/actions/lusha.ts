@@ -27,7 +27,7 @@ const SETTINGS_ONLY = "Only somebody who can change the workspace's settings can
 export async function lushaSettings(): Promise<ActionResult<LushaSetup>> {
   const user = await requireUser();
   if (!(await can(user.id, "settings.manage"))) return { ok: false, error: SETTINGS_ONLY };
-  return { ok: true, data: toPlain(await lushaSetup()) };
+  return { ok: true, data: toPlain(await lushaSetup({ asStored: true })) };
 }
 
 export async function connectLusha(key: string): Promise<ActionResult<{ creditsLeft: number | null }>> {

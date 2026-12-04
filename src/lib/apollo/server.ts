@@ -7,6 +7,7 @@ import { notifyUser } from "@/lib/notify";
 import { COSTS, creditRefusal } from "@/lib/enrich/credits";
 import { companyPath } from "@/lib/record-links";
 import { ApolloError, apolloDomain, apolloKeyWorks, bestPhone, enrichCompany, matchPerson, searchPeople, type ApolloCompany, type ApolloPerson, type ApolloSearchPerson } from "@/lib/apollo/client";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * Apollo.io in a workspace (owner, 14 Nov 2026 — src/lib/apollo/client.ts): the key it pays with, and the lookups made
@@ -19,8 +20,13 @@ import { ApolloError, apolloDomain, apolloKeyWorks, bestPhone, enrichCompany, ma
 
 export type ApolloSetup = { connected: boolean; checkedAt: Date | null; error: string | null; webhookPath: string | null };
 
-export async function apolloSetup(): Promise<ApolloSetup> {
+/**
+ * `asStored`: what is connected, switched off or not — for Settings › Apollo itself. Everywhere else a connection the
+ * company switched off in Settings › Integrations reads as none, so no Apollo button shows.
+ */
+export async function apolloSetup(opts: { asStored?: boolean } = {}): Promise<ApolloSetup> {
   try {
+    if (!opts.asStored && !(await integrationSwitchedOn("apollo"))) return { connected: false, checkedAt: null, error: null, webhookPath: null };
     const row = await db.apolloConnection.findUnique({ where: { id: "default" }, select: { active: true, lastCheckedAt: true, lastError: true, webhookTokenEnc: true } });
     if (!row || !row.active) return { connected: false, checkedAt: null, error: null, webhookPath: null };
     return { connected: true, checkedAt: row.lastCheckedAt, error: row.lastError, webhookPath: `/api/apollo/webhook/${await decryptSecret(row.webhookTokenEnc)}` };
@@ -33,6 +39,7 @@ export async function apolloSetup(): Promise<ApolloSetup> {
 /** The key, or null when the workspace has none. */
 export async function apolloKey(): Promise<string | null> {
   try {
+    if (!(await integrationSwitchedOn("apollo"))) return null;
     const row = await db.apolloConnection.findUnique({ where: { id: "default" }, select: { active: true, apiKeyEnc: true } });
     return row?.active ? decryptSecret(row.apiKeyEnc) : null;
   } catch (err) {

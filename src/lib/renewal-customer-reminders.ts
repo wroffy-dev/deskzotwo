@@ -9,6 +9,7 @@ import { queueCustomerNotice, resolveNoticeRecipients } from "@/lib/marketing/or
 import { sameDaySubscriptions } from "@/lib/subscriptions/same-day";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { sendUse, whatsappUseSetting } from "@/lib/whatsapp-uses/server";
+import { sendSmsUse, smsUseSetting } from "@/lib/msg91/server";
 import { firstName } from "@/lib/whatsapp-uses/catalogue";
 
 const DAY = 86_400_000;
@@ -91,7 +92,7 @@ export async function runCustomerRenewalReminders(now = new Date(), opts: { only
     sent += result.data.sent;
     if (result.data.sent > 0) {
       subscriptions += ids.length;
-      await whatsappRenewal(sub.id, to, left, stepDay).catch((err) => console.error("renewal reminder: WhatsApp failed", err));
+      await phoneRenewal(sub.id, to, left, stepDay).catch((err) => console.error("renewal reminder: WhatsApp or SMS failed", err));
     }
   }
   return { sent, subscriptions };
@@ -99,26 +100,29 @@ export async function runCustomerRenewalReminders(now = new Date(), opts: { only
 
 /**
  * The reminder by WhatsApp as well, where an admin switched it on in Settings › WhatsApp messages (owner, 28 Nov 2026 —
- * src/lib/whatsapp-uses): to the first of the people emailed with a phone number, once a step.
+ * src/lib/whatsapp-uses), and by SMS where it's on in Settings › SMS messages (owner, 4 Dec 2026 — src/lib/msg91): to
+ * the first of the people emailed with a phone number, once a step each.
  */
-async function whatsappRenewal(subscriptionId: string, contactIds: string[], daysLeft: number, stepDay: Date): Promise<void> {
-  if (!(await whatsappUseSetting("remind.renewal"))?.enabled) return;
+async function phoneRenewal(subscriptionId: string, contactIds: string[], daysLeft: number, stepDay: Date): Promise<void> {
+  const [whatsapp, sms] = await Promise.all([whatsappUseSetting("remind.renewal"), smsUseSetting("remind.renewal")]);
+  if (!whatsapp?.enabled && !sms?.enabled) return;
   const [sub, contacts] = await Promise.all([
     db.companyProduct.findUnique({ where: { id: subscriptionId }, select: { companyId: true, endDate: true, item: { select: { name: true } }, company: { select: { owner: { select: { name: true } } } } } }),
     db.contact.findMany({ where: { id: { in: contactIds }, phone: { not: null } }, select: { id: true, name: true } }),
   ]);
   const contact = contactIds.map((id) => contacts.find((c) => c.id === id)).find((c) => !!c);
   if (!sub || !contact) return;
-  await sendUse({
-    key: "remind.renewal",
+  const about = {
     companyId: sub.companyId,
     contactId: contact.id,
     values: [firstName(contact.name), sub.item.name, sub.endDate ? formatCalendarDay(sub.endDate) : null, String(daysLeft), sub.company.owner?.name ?? "your account manager"],
     label: sub.item.name,
     companyProductId: subscriptionId,
-    noticeKind: "RENEWAL",
+    noticeKind: "RENEWAL" as const,
     claim: `renewal:${subscriptionId}:${stepDay.toISOString().slice(0, 10)}`,
-  });
+  };
+  if (whatsapp?.enabled) await sendUse({ key: "remind.renewal", ...about }).catch((err) => console.error("renewal reminder: WhatsApp failed", err));
+  if (sms?.enabled) await sendSmsUse({ key: "remind.renewal", ...about }).catch((err) => console.error("renewal reminder: SMS failed", err));
 }
 
 /** Past orders entered with 15 days or less to go — no automatic customer reminder for them. */

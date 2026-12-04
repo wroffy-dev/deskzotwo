@@ -29,6 +29,7 @@ import { purgeOldDeskzoSends } from "@/lib/documents/deskzo-mail-allowance";
 import { emailReminders } from "@/lib/notifications/reminder-emails";
 import { releaseHeldEmails } from "@/lib/notifications/held-emails";
 import { telephonyChores } from "@/lib/telephony/sync";
+import { indiamartChores } from "@/lib/indiamart/server";
 import { leadResponseChores } from "@/lib/leads/response";
 import { runRenewalLapses } from "@/lib/renewal-lapse";
 import { runRenewalTasks } from "@/lib/renewal-watch";
@@ -308,12 +309,20 @@ export async function runHeartbeat() {
         return null;
       });
   /**
-   * Cloud calling (src/lib/telephony): the business's CallerDesk call list read since the last beat — every
+   * Cloud calling (src/lib/telephony): the business's CallerDesk or Knowlarity call list read since the last beat — every
    * call kept for the line's figures, those to contacts logged on Calls, missed ones made callbacks. Only where
    * Calls is on; it asks for itself.
    */
   const telephony = await telephonyChores({ budgetMs: 45_000 }).catch((err) => {
     console.error("telephony sync failed", err);
+    return null;
+  });
+  /**
+   * IndiaMART (src/lib/indiamart): the company's Lead Manager read for new buyer enquiries, every ten minutes —
+   * IndiaMART allows one read in five. Only where Leads is on and IndiaMART connected and switched on; it asks for itself.
+   */
+  const indiamart = await indiamartChores().catch((err) => {
+    console.error("indiamart read failed", err);
     return null;
   });
   /**
@@ -453,6 +462,7 @@ export async function runHeartbeat() {
     heldEmailsSent: heldEmails?.sent ?? 0,
     workflowRuns: automate?.runs ?? 0,
     cloudCallsRead: telephony?.reduce((n, t) => n + t.calls, 0) ?? 0,
+    indiamartEnquiries: indiamart?.ran ? indiamart.brought : 0,
     leadsMovedForNoResponse: leadResponse?.moved ?? 0,
     renewalsLapsed: renewalLapses?.marked ?? 0,
     renewalTasksRaised: renewalTasks?.raised ?? 0,

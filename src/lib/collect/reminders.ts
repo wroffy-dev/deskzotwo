@@ -22,6 +22,7 @@ import { STILL_THERE } from "@/lib/contacts/left";
 import { unconfirmedAmong, withConfirmed } from "@/lib/contacts/unconfirmed";
 import { RECEIVABLE_DOC_TYPE } from "@/lib/trade-documents";
 import { sendUse } from "@/lib/whatsapp-uses/server";
+import { sendSmsUse } from "@/lib/msg91/server";
 import { collectionConfig, msmeClaims, REMINDER_FIELDS, type CollectionConfig, type ReminderFieldKey, type ReminderStep } from "@/lib/collect/settings";
 import { payLinkFor } from "@/lib/collect/links";
 import { interestInputFor, msmeInterest } from "@/lib/collect/msme";
@@ -114,8 +115,9 @@ export const WHATSAPP_VALUES = ["Their first names", "The invoice's number", "Wh
 
 /**
  * The reminder by WhatsApp as well, where an admin switched it on in Settings › WhatsApp messages (owner, 28 Nov 2026 —
- * src/lib/whatsapp-uses; a template set in Settings › Payment collection before keeps going until then). To the
- * customer's first contact with a phone number, on the invoice's mail log.
+ * src/lib/whatsapp-uses; a template set in Settings › Payment collection before keeps going until then) — and by SMS,
+ * where it's switched on in Settings › SMS messages (owner, 4 Dec 2026 — src/lib/msg91). To the customer's first
+ * contact with a phone number, on the invoice's mail log. Each on its own: one failing doesn't stop the other.
  */
 async function whatsappReminder(invoiceId: string, companyId: string, values: string[], sender: Sender): Promise<void> {
   // Security audit round two, 13 Nov 2026 (R2-14): nobody a website form added and staff haven't confirmed.
@@ -127,7 +129,11 @@ async function whatsappReminder(invoiceId: string, companyId: string, values: st
     }),
   );
   if (!contact) return;
-  await sendUse({ key: "remind.payment", companyId, contactId: contact.id, values, sentByUserId: sender.id, label: values[1] || "an invoice", tradeDocumentId: invoiceId });
+  const about = { companyId, contactId: contact.id, values, sentByUserId: sender.id, label: values[1] || "an invoice", tradeDocumentId: invoiceId };
+  await Promise.all([
+    sendUse({ key: "remind.payment", ...about }).catch((err) => console.error("payment reminder: WhatsApp failed", err)),
+    sendSmsUse({ key: "remind.payment", ...about }).catch((err) => console.error("payment reminder: SMS failed", err)),
+  ]);
 }
 
 type OpenInvoice = { id: string; companyId: string; docNumber: string | null; currency: string; issueDate: Date; dueDate: Date | null; balance: number };

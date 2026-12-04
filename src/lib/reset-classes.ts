@@ -30,7 +30,7 @@ export const SETUP_MODELS = {
     "RoleHiddenPage",
   ],
   "The organisation": [
-    "OrganisationSettings", "BrandingSettings", "TerminologySettings", "SystemModule", "MaintenanceMode", "Branch",
+    "OrganisationSettings", "BrandingSettings", "TerminologySettings", "SystemModule", "IntegrationSwitch", "MaintenanceMode", "Branch",
     "Department", "Designation", "GstRegistration", "OrganisationBankAccount", "HelpDesk", "HelpLink",
   ],
   "Documents and their numbering (the formats — the counters restart)": [
@@ -65,6 +65,11 @@ export const SETUP_MODELS = {
     "ApolloConnection",
     // Other data providers' keys — Lusha (src/lib/lusha).
     "EnrichmentConnection",
+    // The company's IndiaMART Lead Manager key and push address (src/lib/indiamart). Where its reads had got to stays,
+    // so old enquiries don't come back as new leads.
+    "IndiamartConnection",
+    // The company's MSG91 auth key (src/lib/msg91).
+    "Msg91Connection",
     // Credits per person with Apollo and Lusha (src/lib/enrich/credits.ts).
     "EnrichmentAllowance",
   ],
@@ -104,6 +109,8 @@ export const SETUP_MODELS = {
     "EmailFollowUpSettings",
     // What WhatsApp is used for besides the inbox, and with which template (owner, 28 Nov 2026 — src/lib/whatsapp-uses).
     "WhatsAppUse",
+    // What SMS is used for, and with which MSG91 template (owner, 4 Dec 2026 — src/lib/msg91).
+    "SmsUse",
   ],
   "Marketing set-up": [
     "MessagingProvider", "MarketingTemplate", "MarketingAsset", "Audience", "Journey", "JourneyStep", "InboundForm",
@@ -247,6 +254,8 @@ export const RECORD_MODELS = [
   "CallRecording", "CallRecordingPlay",
   // Website enquiries held for review.
   "WebsiteEnquiry",
+  // Which IndiaMART enquiries were brought in (src/lib/indiamart): with the leads they made.
+  "IndiamartEnquiry",
   // Lookups made with Apollo.io (src/lib/apollo).
   "EnrichmentLookup",
   // Owner, 18 Nov 2026 — tables added since, each with what it belongs to: a vendor's MSME details (with VendorTds); a
@@ -286,6 +295,8 @@ export const RECORD_MODELS = [
   "ConversationSnooze",
   // The WhatsApp reminders already sent (src/lib/whatsapp-uses) — about bookings, orders and invoices that go.
   "WhatsAppUseSend",
+  // The SMS reminders already sent (src/lib/msg91) — about bookings, orders and invoices that go.
+  "SmsSend",
   // What won and lost leads taught the lead score, and each closed lead's last score (src/lib/leads/score-learn.ts) —
   // learned from leads that go.
   "LeadScoreModel", "LeadScoreOutcome",

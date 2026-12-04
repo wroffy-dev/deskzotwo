@@ -76,8 +76,8 @@ export const INDUSTRY_TEMPLATES: readonly IndustryTemplate[] = [
   },
   {
     key: "real_estate",
-    name: "Real estate",
-    summary: "Enquiries to site visits to bookings, and each booking through agreement, home loan, registration and possession.",
+    name: "Real estate developers",
+    summary: "Builders selling their own projects — enquiries to site visits to bookings, and each booking through agreement, home loan, registration and possession.",
     stages: [
       { label: "Enquiry", status: "NEW" },
       { label: "Contacted", status: "CONTACTED" },
@@ -110,6 +110,50 @@ export const INDUSTRY_TEMPLATES: readonly IndustryTemplate[] = [
       { entity: "ORDER", label: "Possession date", type: "DATE" },
     ],
     modules: [],
+  },
+  {
+    // Brokers sell and let other people's property, so their side is the reverse of a developer's: a buyer's or
+    // tenant's requirement matched to owners' listings (the "Property listings" Smart List), and the money is the
+    // brokerage, often from both sides — not the property's price. So the line item is the brokerage service.
+    key: "real_estate_brokers",
+    name: "Real estate brokers",
+    summary: "Property brokers and agencies, for sale and rent — a buyer's or tenant's requirement to site visits and a closed deal, then each deal through token, agreement and registration to the brokerage received.",
+    stages: [
+      { label: "Requirement", status: "NEW" },
+      { label: "Contacted", status: "CONTACTED" },
+      { label: "Properties shared", status: "QUALIFYING" },
+      { label: "Site visit done", status: "QUALIFIED" },
+      { label: "Offer made", status: "PROPOSAL_SENT" },
+      { label: "Negotiation", status: "NEGOTIATION" },
+      { label: "Deal closed", status: "WON" },
+      { label: "Lost", status: "LOST" },
+      { label: "Not serious", status: "DISQUALIFIED" },
+    ],
+    steps: [
+      { label: "Token received", status: "APPROVED" },
+      { label: "Agreement signed", status: "PROCESSING" },
+      { label: "Registration done", status: "PROCESSING" },
+      { label: "Possession / move-in", status: "FULFILLED" },
+      { label: "Brokerage received", status: "FULFILLED" },
+    ],
+    terms: { lead: term("Requirement", "Requirements"), customer: term("Client", "Clients"), order: term("Deal", "Deals"), item: term("Service", "Services") },
+    fields: [
+      { entity: "LEAD", label: "Looking to", type: "SELECT", options: ["Buy", "Rent / lease"], showInList: true },
+      { entity: "LEAD", label: "Property type", type: "SELECT", options: ["Apartment", "Independent house / villa", "Plot", "Office", "Shop / showroom", "Warehouse", "Other"], showInList: true },
+      { entity: "LEAD", label: "Configuration", type: "SELECT", options: ["1 RK", "1 BHK", "2 BHK", "3 BHK", "4 BHK or more", "Not applicable"] },
+      { entity: "LEAD", label: "Budget", type: "TEXT", helpText: "For example 80 lakh – 1 crore, or 35,000 a month", showInList: true },
+      { entity: "LEAD", label: "Preferred localities", type: "TEXT" },
+      { entity: "LEAD", label: "Home loan needed", type: "CHECKBOX" },
+      { entity: "ORDER", label: "Deal type", type: "SELECT", options: ["Sale", "Rent / lease"], showInList: true },
+      { entity: "ORDER", label: "Property", type: "TEXT", helpText: "The address, or the project and unit", showInList: true },
+      { entity: "ORDER", label: "Deal value", type: "MONEY", helpText: "The sale price, or the monthly rent" },
+      { entity: "ORDER", label: "Brokerage from buyer / tenant", type: "MONEY" },
+      { entity: "ORDER", label: "Brokerage from seller / landlord", type: "MONEY" },
+      { entity: "ORDER", label: "Agreement date", type: "DATE" },
+      { entity: "ORDER", label: "Agreement ends", type: "DATE", helpText: "Rentals: when the lease is up for renewal" },
+    ],
+    // Brokerage is chased like any other money owed, and co-brokers are paid their share.
+    modules: ["orders", "receivables", "commission_parties"],
   },
   {
     key: "it_services",

@@ -1,8 +1,10 @@
+import type { TelephonyProvider } from "@prisma/client";
 import { db } from "@/lib/db";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
-import { CALL_PAGE, callerdesk, callerdeskDay } from "@/lib/telephony/callerdesk";
-import { connectionKey } from "@/lib/telephony/connection";
+import { callerdeskDay } from "@/lib/telephony/callerdesk";
+import { connectionLine, providerSwitchedOn } from "@/lib/telephony/connection";
+import type { Line } from "@/lib/telephony/lines";
 import { recordCall } from "@/lib/telephony/ingest";
 import { balanceWarning, TelephonyError, type ReportedCall } from "@/lib/telephony/types";
 import { can } from "@/lib/authz/resolve";
@@ -12,7 +14,8 @@ import { workspaceClock } from "@/lib/time/workspace";
 
 /**
  * Reading the provider's call list (owner, 26 Oct 2026 — src/lib/telephony): the record every call is believed
- * from, webhook or none. On the five-minute heartbeat, day by day from where the last read got to.
+ * from, webhook or none. On the five-minute heartbeat, day by day from where the last read got to — CallerDesk's list
+ * or Knowlarity's, as src/lib/telephony/lines.ts reads each.
  *
  *   · A day whose count of calls matches the calls already confirmed for it is skipped with one request — so
  *     reading today again every five minutes costs one request a quiet day, and a page a busy one.
@@ -53,8 +56,14 @@ export async function syncConnection(connectionId: string, opts: { budgetMs?: nu
   let said: string | null = null;
   let rowsSeen = 0;
   const connection = await db.telephonyConnection.findUnique({ where: { id: connectionId }, select: { id: true, active: true, syncedThrough: true, connectedAt: true } });
-  const key = connection?.active ? await connectionKey(connectionId) : null;
-  if (!connection || !key) return { ...out, error: "not connected" };
+  let line: Line | null;
+  try {
+    line = connection?.active ? await connectionLine(connectionId) : null;
+  } catch (err) {
+    return { ...out, error: err instanceof Error ? err.message : String(err) };
+  }
+  if (!connection || !line) return { ...out, error: "not connected" };
+  let fields: string[] = [];
 
   const today = callerdeskDay(now);
   // A little before where the last read got to, so a call reported late on the day before is caught.
@@ -64,28 +73,29 @@ export async function syncConnection(connectionId: string, opts: { budgetMs?: nu
   try {
     for (let day = from; day <= today; day = nextDay(day)) {
       if (Date.now() > deadline) break;
-      const first = await callerdesk.callsOn(key, day, 1);
+      const first = await line.callsOn(day, 1);
       out.requests += 1;
       said ??= first.said;
       rowsSeen += first.rows;
+      if (!fields.length && first.fields?.length) fields = first.fields;
       const held = await db.telephonyCall.count({ where: { connectionId, confirmedAt: { not: null }, startedAt: istDayBounds(day) } });
       let finished = true;
       if (first.total > held || (first.total === 0 && first.calls.length > 0)) {
         // No count given: page on until a short page says it's the last.
-        const pages = first.total > 0 ? Math.ceil(first.total / CALL_PAGE) : 400;
+        const pages = first.total > 0 ? Math.ceil(first.total / line.pageSize) : 400;
         for (let page = 1; page <= pages; page += 1) {
           if (page > 1 && Date.now() > deadline) {
             finished = false;
             break;
           }
-          const batch = page === 1 ? first.calls : (await callerdesk.callsOn(key, day, page)).calls;
+          const batch = page === 1 ? first.calls : (await line.callsOn(day, page)).calls;
           if (page > 1) out.requests += 1;
           for (const call of batch) {
             const r = await recordCall(connectionId, call, "list");
             out.calls += 1;
             if (r.logged) out.logged += 1;
           }
-          if (batch.length < CALL_PAGE) break;
+          if (batch.length < line.pageSize) break;
         }
       }
       if (!finished) break;
@@ -98,8 +108,8 @@ export async function syncConnection(connectionId: string, opts: { budgetMs?: nu
     // Not one row by date, over every day read: CallerDesk may not take the date filter. Its recent calls, asked with the
     // key alone — as another integration reads them live — kept from where this read began. (A day already held still
     // sends its first page, so an ordinary quiet read never comes here.)
-    if (rowsSeen === 0 && out.days > 0 && Date.now() < deadline) {
-      const recent = await callerdesk.recentCalls(key);
+    if (line.recentCalls && rowsSeen === 0 && out.days > 0 && Date.now() < deadline) {
+      const recent = await line.recentCalls();
       out.requests += 1;
       const since = istDayBounds(from).gte.getTime();
       for (const call of recent.calls) {
@@ -109,12 +119,15 @@ export async function syncConnection(connectionId: string, opts: { budgetMs?: nu
         if (r.logged) out.logged += 1;
       }
       out.note = [
-        `the dated call list gave ${rowsSeen} row(s)${said ? ` (CallerDesk: "${said}")` : ""}`,
+        `the dated call list gave ${rowsSeen} row(s)${said ? ` (${line.name}: "${said}")` : ""}`,
         `its recent-calls list gave ${recent.rows}, ${recent.calls.length} of them readable as calls`,
         recent.rows > recent.calls.length && recent.fields.length ? `fields it sent: ${recent.fields.join(", ")}` : null,
       ]
         .filter(Boolean)
         .join("; ");
+    } else if (fields.length) {
+      // Rows came that none of which read as a call: the names of what was sent, never its values — what to look at.
+      out.note = `${line.name} sent ${rowsSeen} row(s) that didn't read as calls; fields it sent: ${fields.join(", ")}`;
     }
   } catch (err) {
     out.error = err instanceof Error ? err.message : String(err);
@@ -137,16 +150,16 @@ export async function syncConnection(connectionId: string, opts: { budgetMs?: nu
  * a page or two. Not there yet (the list can lag the webhook), the heartbeat's read confirms it later.
  */
 export async function confirmFromList(connectionId: string, call: ReportedCall): Promise<string | null> {
-  const key = await connectionKey(connectionId);
-  if (!key) return null;
+  const line = await connectionLine(connectionId);
+  if (!line) return null;
   let logged: string | null = null;
   for (let page = 1; page <= 2; page += 1) {
-    const { calls } = await callerdesk.callsOn(key, callerdeskDay(call.startedAt), page, { callerNumber: call.customerNumber });
+    const { calls } = await line.callsOn(callerdeskDay(call.startedAt), page, { customerNumber: call.customerNumber });
     for (const listed of calls) {
       const r = await recordCall(connectionId, listed, "list");
       if (listed.providerCallId === call.providerCallId || Math.abs(listed.startedAt.getTime() - call.startedAt.getTime()) < 120_000) logged = r.logged ?? logged;
     }
-    if (calls.length < CALL_PAGE) break;
+    if (calls.length < line.pageSize) break;
   }
   return logged;
 }
@@ -163,9 +176,9 @@ export async function checkBalance(connectionId: string, now = new Date()): Prom
   const last = balanceAsked.get(connectionId) ?? 0;
   if (now.getTime() - last < BALANCE_EVERY_MS) return null;
   balanceAsked.set(connectionId, now.getTime());
-  const key = await connectionKey(connectionId);
-  if (!key) return null;
-  const warning = balanceWarning(await callerdesk.balance(key), now);
+  const line = await connectionLine(connectionId).catch(() => null);
+  if (!line?.balance) return null;
+  const warning = balanceWarning(await line.balance(), now, line.name);
   if (!warning) return null;
 
   const clock = await workspaceClock();
@@ -174,23 +187,27 @@ export async function checkBalance(connectionId: string, now = new Date()): Prom
   for (const p of people) {
     if (!(await can(p.id, "settings.manage"))) continue;
     const told = await db.notification.count({ where: { userId: p.id, type: "CLOUD_CALLING_ALERT", createdAt: { gte: since } } });
-    if (!told) await notifyUser({ userId: p.id, type: "CLOUD_CALLING_ALERT", title: "CallerDesk is running low", message: warning, link: "/settings/telephony" });
+    if (!told) await notifyUser({ userId: p.id, type: "CLOUD_CALLING_ALERT", title: `${line.name} is running low`, message: warning, link: "/settings/telephony" });
   }
   return warning;
 }
 
-/** The heartbeat's part: every connected account read, where Calls is on. */
+/** The heartbeat's part: every connected account read, where Calls is on — and its provider isn't switched off. */
 export async function telephonyChores(opts: { budgetMs?: number } = {}): Promise<SyncOutcome[] | null> {
   if (!(await moduleAvailableForTenant("calls"))) return null;
-  let connections: { id: string }[];
+  let connections: { id: string; provider: TelephonyProvider }[];
   try {
-    connections = await db.telephonyConnection.findMany({ where: { active: true }, select: { id: true } });
+    connections = await db.telephonyConnection.findMany({ where: { active: true }, select: { id: true, provider: true } });
   } catch (err) {
     if (notMigratedYet(err)) return null;
     throw err;
   }
+  const on: typeof connections = [];
+  for (const c of connections) if (await providerSwitchedOn(c.provider)) on.push(c);
+  // Each one there switched off in Settings › Integrations: nothing to do.
+  if (connections.length && !on.length) return null;
   const results: SyncOutcome[] = [];
-  for (const c of connections) {
+  for (const c of on) {
     results.push(
       await syncConnection(c.id, opts).catch((err) => ({
         connectionId: c.id,

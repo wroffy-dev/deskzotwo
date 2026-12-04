@@ -86,6 +86,7 @@ import {
   stateCodeFromName,
   validateLinkedLead,
 } from "@/lib/documents/create-draft";
+import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
 import { formatMoney } from "@/lib/currency";
 import { syncInvoiceStatus } from "@/lib/receivables/sync";
 import { pageSlice } from "@/lib/pagination";
@@ -878,6 +879,7 @@ async function generateEInvoice_internal(id: string): Promise<{ ok: true } | { o
   if ("error" in loaded) return { ok: false, error: loaded.error };
 
   // The IRP login of the GSTIN the document was issued under; the error names what is missing.
+  if (!(await integrationSwitchedOn("nic-einvoice"))) return { ok: false, error: integrationOffMessage("nic-einvoice") };
   const got = await eInvoiceConfigFor(loaded.gstRegistrationId);
   if ("error" in got) return { ok: false, error: got.error };
   const { config } = got;
@@ -985,6 +987,7 @@ export async function cancelEInvoice(input: unknown): Promise<ActionResult<{ id:
 
   // Always the registration the IRN was generated under — even one deactivated since, whose login is
   // kept for exactly this: an IRN can only be cancelled by the GSTIN that holds it.
+  if (!(await integrationSwitchedOn("nic-einvoice"))) return { ok: false, error: integrationOffMessage("nic-einvoice") };
   const got = await eInvoiceConfigFor(document.gstRegistrationId, { allowInactive: true });
   if ("error" in got) return { ok: false, error: got.error };
 
