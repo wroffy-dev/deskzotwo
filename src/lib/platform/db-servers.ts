@@ -344,12 +344,30 @@ const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]
 const MANAGED_USER = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 
 /** How its name is looked up; checks put their own in. */
-export const managedDbHooks: { lookup: (host: string) => Promise<string[]> } = {
+export const managedDbHooks: { lookup: (host: string) => Promise<string[]>; cname: (host: string) => Promise<string[]> } = {
   lookup: async (host) => {
     const { lookup } = await import("node:dns/promises");
     return (await lookup(host, { all: true })).map((a) => a.address);
   },
+  cname: async (host) => {
+    const { resolveCname } = await import("node:dns/promises");
+    return resolveCname(host);
+  },
 };
+
+/**
+ * Why a name can't be found, when its cloud says: an Azure server made with Private access (VNet integration) has a
+ * public name that only points on to `….private.postgres.database.azure.com`, known inside the networks linked to
+ * that private DNS zone and nowhere else (owner, 4 Dec 2026: pg-deskzo-5224 was one).
+ */
+async function notFoundWhy(host: string): Promise<string> {
+  const plain = `${host} can't be found from the CRM's server: check the name (Azure › its server › Overview › Server name).`;
+  const names = await managedDbHooks.cname(host).catch(() => [] as string[]);
+  const inner = names.map((n) => n.toLowerCase().replace(/\.$/, "")).find((n) => /(^|\.)private\./.test(n));
+  if (!inner) return plain;
+  const zone = inner.slice(inner.indexOf(".") + 1);
+  return `${host} was made with Private access (VNet): its name leads to ${inner}, known only inside networks linked to the private DNS zone ${zone}, and the CRM's server isn't in one. Either link that zone to the CRM server's VNet (and peer the two VNets if they differ), or make it again with Public access and let only the CRM server's public address in.`;
+}
 
 /** An address the CRM must never be sent to as a database: its own machine, link-local (metadata), nowhere. */
 export function forbiddenDbAddress(ip: string): boolean {
@@ -408,7 +426,7 @@ export async function saveManagedDbServer(
   try {
     ips = await managedDbHooks.lookup(host);
   } catch {
-    throw new DbServerRefused(`${host} can't be found from the CRM's server: check the name (Azure › its server › Overview › Server name).`);
+    throw new DbServerRefused(await notFoundWhy(host));
   }
   if (!ips.length || ips.some(forbiddenDbAddress)) throw new DbServerRefused(`${host} leads back into the CRM's own server: not a database server.`);
   const network = allPrivate(ips) ? "private" : "internet";

@@ -103,7 +103,13 @@ async function main() {
     check("not a login name", /Not a login name/.test(await refusal(() => save({ user: "admin; drop" }))));
     check("no password", /Give its admin password/.test(await refusal(() => save({ password: "" }))));
     check("a short password", /at least 8/.test(await refusal(() => save({ password: "short" }))));
+    dbs.managedDbHooks.cname = async (host) => {
+      if (host === "pg-in.nowhere.test") return ["d37fe18ae48c.deskzo.private.postgres.database.azure.com"];
+      throw new Error("ENODATA");
+    };
     check("a name nobody knows", /can't be found/.test(await refusal(() => save({ host: "db.nowhere.test" }))));
+    const privateWhy = await refusal(() => save({ host: "pg-in.nowhere.test" }));
+    check("a name made with Private access, naming its zone", /Private access/.test(privateWhy) && privateWhy.includes("deskzo.private.postgres.database.azure.com") && !/can't be found/.test(privateWhy));
     answer = ["169.254.169.254"];
     check("a name that leads to the metadata address", /leads back into the CRM's own server/.test(await refusal(() => save({}))));
     answer = ["127.0.0.1"];
