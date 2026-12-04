@@ -136,7 +136,7 @@ async function assignUser(admin: Actor, input: unknown): Promise<ActionResult<nu
 
   if (role !== target.role) {
     if (!(await hasEffectivePermission(admin.id, "users.assignRole"))) {
-      return { ok: false, error: "Changing somebody's role is the super admin's, or whoever they let do it." };
+      return { ok: false, error: "Only an admin or the super admin can change somebody's role." };
     }
     try {
       assertNotSelf(admin.id, id, "role");

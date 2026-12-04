@@ -11,7 +11,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PERMISSIONS, PERMISSION_KEYS, permissionGroup, PERMISSION_GROUP_ORDER, getPermissionDefinition, heldByDefaultKey } from "../src/lib/permissions";
+import { PERMISSIONS, PERMISSION_KEYS, permissionGroup, PERMISSION_GROUP_ORDER, getPermissionDefinition, heldByDefaultKey, roleMayHold } from "../src/lib/permissions";
 import { replacedBy } from "../src/lib/documents/permission-keys";
 import { SYSTEM_ROLE_KEYS } from "../src/lib/roles";
 import { roleKeys } from "../src/lib/authz/role-registry";
@@ -803,10 +803,18 @@ async function superAdminOnlyIsTheSuperAdmins() {
   console.log(`
 — Super-admin-only keys —
 `);
-  const only = PERMISSIONS.filter((p) => p.superAdminOnly);
+  // Of the eight, the ones only admins hold (`adminsOnly` — changing somebody's role, owner 4 Dec 2026) are the admin's by
+  // default; the rest are nobody's until the super admin grants one.
+  const all = PERMISSIONS.filter((p) => p.superAdminOnly);
+  const only = all.filter((p) => !p.adminsOnly);
+  const adminsOnly = PERMISSIONS.filter((p) => p.adminsOnly);
   const ordinary = PERMISSIONS.filter((p) => !p.superAdminOnly && !p.everyone);
-  eq("there are eight super-admin-only keys", only.length, 8, only.map((p) => p.key).join(", "));
-  ok("an admin role holds none of them by default", only.every((p) => !roleDefault(p, "ADMIN")), only.filter((p) => roleDefault(p, "ADMIN")).map((p) => p.key).join(", ") || "none");
+  eq("there are eight super-admin-only keys", all.length, 8, all.map((p) => p.key).join(", "));
+  eq("  of which only admins hold one: changing somebody's role", adminsOnly.map((p) => p.key).join(), "users.assignRole");
+  ok("  and it stays super-admin-only to grant", adminsOnly.every((p) => p.superAdminOnly === true && p.delegable === false));
+  ok("an admin role holds it by default", adminsOnly.every((p) => roleDefault(p, "ADMIN")));
+  ok("  and no other role does, nor may", adminsOnly.every((p) => ["HR_HEAD", "HR", "MANAGEMENT", "ZZ_CUSTOM"].every((r) => !roleDefault(p, r) && !roleMayHold(p, r))));
+  ok("an admin role holds none of the rest by default", only.every((p) => !roleDefault(p, "ADMIN")), only.filter((p) => roleDefault(p, "ADMIN")).map((p) => p.key).join(", ") || "none");
   ok("  and every other key, as before", ordinary.every((p) => roleDefault(p, "ADMIN")), ordinary.filter((p) => !roleDefault(p, "ADMIN")).map((p) => p.key).join(", ") || "all");
 
   const owner = await db.user.findFirst({ where: { isSuperAdmin: true }, select: { id: true } });
@@ -815,7 +823,7 @@ async function superAdminOnlyIsTheSuperAdmins() {
   const probe = await db.user.create({ data: { name: "Zz RBAC probe admin", email: MAIL, role: "ADMIN", passwordHash: "x".repeat(60) } });
   try {
     // A row this database already has for the admin role is the super admin's own decision, and still applies.
-    const adminRows = new Map((await db.rolePermission.findMany({ where: { role: "ADMIN", permission: { in: only.map((p) => p.key) } } })).map((r) => [r.permission, r.allowed]));
+    const adminRows = new Map((await db.rolePermission.findMany({ where: { role: "ADMIN", permission: { in: all.map((p) => p.key) } } })).map((r) => [r.permission, r.allowed]));
     const resolved = await resolveUserPermissions(probe.id);
     const wrong = only.filter((p) => {
       const source = resolved.sources.get(p.key);
@@ -827,7 +835,13 @@ async function superAdminOnlyIsTheSuperAdmins() {
     const missing = ordinary.filter((p) => !adminDenied.has(p.key) && !holdsFrom(resolved.sources.get(p.key)));
     ok("  while holding every other key the admin role hasn't had switched off", missing.length === 0, missing.map((p) => p.key).join(", ") || "all held");
     const bulk = (await resolveEveryone()).get(probe.id);
-    ok("  the bulk resolver says the same, with the same reason", only.every((p) => bulk?.sources.get(p.key)?.via === resolved.sources.get(p.key)?.via));
+    ok("  the bulk resolver says the same, with the same reason", all.every((p) => bulk?.sources.get(p.key)?.via === resolved.sources.get(p.key)?.via));
+    const adminsWrong = adminsOnly.filter((p) => {
+      const row = adminRows.get(p.key);
+      const source = resolved.sources.get(p.key);
+      return row === undefined ? source?.via !== "adminDefault" : holdsFrom(source) !== row;
+    });
+    ok("a new admin holds changing somebody's role, unless the admin role had it switched off", adminsWrong.length === 0, adminsWrong.map((p) => `${p.key}: ${resolved.sources.get(p.key)?.via}`).join(", ") || "held");
     if (owner) {
       ok("the super admin holds all eight", (await Promise.all(only.map((p) => can(owner.id, p.key)))).every(Boolean));
       const key = only.find((p) => !adminRows.has(p.key))?.key ?? "security.manage";

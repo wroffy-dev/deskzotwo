@@ -52,11 +52,13 @@ export default async function AddStaffPage() {
   ]);
   const branches = multiBranch ? await listBranchChoices() : null;
   // The roles they may start somebody in: all they hold themselves (`createUser` refuses any other), so nobody picks one
-  // to be told no. Never Admin here.
+  // to be told no — and Employee always, whatever is ticked on it (owner, 4 Dec 2026). Never Admin here.
   const actor = await actorContext(sessionUser.id);
   const employeesOnly = await startsEmployeesOnly(actor);
   const checked = await Promise.all(
-    roles.filter((r) => r.key !== ADMIN_ROLE && (!employeesOnly || r.key === "EMPLOYEE")).map(async (r) => ({ ...r, beyond: await rightsBeyond(actor, r.key) })),
+    roles
+      .filter((r) => r.key !== ADMIN_ROLE && (!employeesOnly || r.key === "EMPLOYEE"))
+      .map(async (r) => ({ ...r, beyond: await rightsBeyond(actor, r.key, { starting: true }) })),
   );
   const offered = checked.filter((r) => r.beyond.length === 0);
   const heldBack = checked.filter((r) => r.beyond.length > 0).map((r) => ({ name: r.name, rights: r.beyond }));

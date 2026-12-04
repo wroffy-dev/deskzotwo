@@ -140,8 +140,12 @@ export function ModuleMatrix({ data }: { data: MatrixData }) {
   /** Why this key can't be changed by the person looking, or null — the server's rules, said before the click. */
   const lockOf = (key: string): string | null => {
     if (subjectLock) return subjectLock;
-    if (viewer.isSuperAdmin) return null;
     const p = byKey.get(key);
+    // Nobody outside the Admin role holds it, whoever ticks it (src/lib/authz/guards.ts `assertHeldOnlyByAdmins`).
+    if (p?.adminsOnly && (subject.kind === "role" ? subject.key : subject.roleKey) !== "ADMIN") {
+      return "Only the Admin role and the super admin hold this. Make the person an Admin instead.";
+    }
+    if (viewer.isSuperAdmin) return null;
     if (p?.superAdminOnly) return "Only a super admin can grant this permission.";
     if (p?.adminOnly && viewer.role !== "ADMIN") return "Only an admin or the super admin can give this permission.";
     if (!viewerHolds.has(key)) return isRole ? "You don't hold this yourself, so you can't change it for a role." : "You don't hold this yourself, so you can't change it for somebody else.";
@@ -388,10 +392,16 @@ export function ModuleMatrix({ data }: { data: MatrixData }) {
             </span>
             {p.tier === "critical" && <Pill tone="red">Critical</Pill>}
             {p.tier === "sensitive" && <Pill tone="amber">Sensitive</Pill>}
-            {p.superAdminOnly && (
-              <Pill tone="brand" title="Only a super admin can grant this, to anyone.">
-                Super admin only
+            {p.adminsOnly ? (
+              <Pill tone="brand" title="Held by the Admin role and the super admin only. A super admin can switch it off for admins.">
+                Admins only
               </Pill>
+            ) : (
+              p.superAdminOnly && (
+                <Pill tone="brand" title="Only a super admin can grant this, to anyone.">
+                  Super admin only
+                </Pill>
+              )
             )}
             {p.selfExcluded && <Pill title="The holder cannot use this on a record they raised.">Never on own records</Pill>}
           </div>
