@@ -582,6 +582,7 @@
     "check:indiamart": "tsx scripts/check-indiamart.ts",
     "check:99acres": "tsx scripts/check-99acres.ts",
     "check:magicbricks": "tsx scripts/check-magicbricks.ts",
+    "check:twilio": "tsx scripts/check-twilio.ts",
     "fix:typed-times": "tsx scripts/fix-typed-times.ts",
     "check:close-core": "tsx scripts/check-close-core.ts",
     "check:close-ui": "tsx scripts/check-close-ui.ts",

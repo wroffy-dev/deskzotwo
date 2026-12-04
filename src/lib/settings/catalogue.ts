@@ -603,6 +603,16 @@ export const SETTINGS: SettingsSection[] = [
             countryFeature: "msg91",
           },
           {
+            // Owner, 4 Dec 2026: SMS through the company's Twilio account instead of MSG91, chosen in SMS messages (src/lib/twilio).
+            key: "twilio",
+            label: "Twilio",
+            description: "Connect your Twilio account: SMS reminders go from your Twilio number or Messaging Service instead of MSG91, with a report of each one delivered.",
+            href: "/settings/twilio",
+            icon: Smartphone,
+            permission: "settings.manage",
+            countryFeature: "twilio",
+          },
+          {
             // Owner, 26 Oct 2026: what happens to a subscription nobody renewed (src/lib/renewal-lapse.ts).
             key: "renewals",
             label: "Renewals",

@@ -236,6 +236,7 @@ async function run(scratchUrl: string) {
     ok("the ones on the way say so, and have no switch", card("housing")?.state === "soon" && card("justdial")?.state === "soon");
     ok("Knowlarity is built: ready, with Cloud calling for its settings", card("knowlarity")?.state === "ready" && card("knowlarity")?.settingsHref === "/settings/telephony");
     ok("MSG91 is built: ready, with SMS messages for its settings", card("msg91")?.state === "ready" && card("msg91")?.settingsHref === "/settings/sms-messages");
+    ok("Twilio is built: ready, with Settings › Twilio for its settings", card("twilio")?.state === "ready" && card("twilio")?.settingsHref === "/settings/twilio");
     ok("on the way last", first.at(-1)?.state === "soon");
 
     section("Connected once set up");
@@ -315,6 +316,8 @@ async function offStops(owner: { id: string }) {
   const lusha = require("../src/lib/lusha/server") as typeof import("../src/lib/lusha/server");
   const { receiveLead } = require("../src/lib/lead-capture/receive") as typeof import("../src/lib/lead-capture/receive");
   const { workplaceAccess } = require("../src/lib/mail/mailbox") as typeof import("../src/lib/mail/mailbox");
+  const twilio = require("../src/lib/twilio/server") as typeof import("../src/lib/twilio/server");
+  const { encryptSecret } = require("../src/lib/crypto") as typeof import("../src/lib/crypto");
   /* eslint-enable @typescript-eslint/no-require-imports */
 
   const set = async (key: string, on: boolean) => {
@@ -418,6 +421,15 @@ async function offStops(owner: { id: string }) {
   const back = await workplaceAccess(owner.id);
   ok("…back on: it is reached again (here, not set up)", !back.ok && !/switched off/.test(back.error), back);
   await db.mailConnection.delete({ where: { userId: owner.id } });
+
+  // Twilio: every SMS through it loads the account in twilioAccount (src/lib/twilio).
+  await db.twilioConnection.create({ data: { accountSid: `AC${"0".repeat(32)}`, authTokenEnc: await encryptSecret("f".repeat(32)), fromNumber: "+14155550100" } });
+  ok("Twilio on: its account is there", (await twilio.twilioAccount())?.sender.kind === "number");
+  await set("twilio", false);
+  ok("Twilio off: no account for a send", (await twilio.twilioAccount()) === null);
+  await set("twilio", true);
+  ok("…back on: the account again", (await twilio.twilioAccount()) !== null);
+  await db.twilioConnection.deleteMany();
 
   ok("every switch is back on", (await db.integrationSwitch.count({ where: { enabled: false } })) === 0);
 }
