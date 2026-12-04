@@ -17,6 +17,7 @@ import { tenantOrigin } from "@/lib/tenancy/resolve";
 import { mergeTemplate, MERGE_FIELDS } from "@/lib/documents/email-template";
 import { GatewayError } from "@/lib/billing/gateway";
 import { GATEWAY_NAMES, gatewayApi } from "@/lib/collect/gateway-api";
+import { readStripeKeys } from "@/lib/collect/stripe";
 import { heldLinkFor, openLinkFor, owedOnDocument, payLinkFor, retireLink, type PayLink } from "@/lib/collect/links";
 import { CHARGE_TAX_RATE, gatewayChargePercent, MAX_CHARGE_PERCENT, saveGatewayChargePercent } from "@/lib/collect/charges";
 import { gatewayFor, internationalGatewayIds } from "@/lib/collect/gateways";
@@ -40,7 +41,7 @@ import {
 import type { ActionResult } from "@/actions/company";
 
 /**
- * Settings › Payment collection (owner, 23 Oct 2026 — src/lib/collect): the business's Razorpay or Cashfree
+ * Settings › Payment collection (owner, 23 Oct 2026 — src/lib/collect): the business's Razorpay, Cashfree or Stripe
  * account, the payment reminder schedule, credit hold and the MSME details — `settings.manage`, as the
  * catalogue gates the page. Plus the two everyday actions: a pay-now link from an invoice (whoever may send
  * documents and opens it), and pausing a customer's reminders (whoever may follow up its payments).
@@ -82,7 +83,7 @@ export type PaymentCollectionView = {
   people: { id: string; name: string }[];
   /** Whether the person reminders go as can open every invoice — else some won't go. */
   senderSeesAll: boolean | null;
-  notices: { razorpay: string; cashfree: string };
+  notices: { razorpay: string; cashfree: string; stripe: string };
   fields: { key: string; label: string; example: string }[];
   defaultSteps: ReminderStep[];
   whatsappValues: readonly string[];
@@ -124,7 +125,8 @@ export async function paymentCollectionView(): Promise<ActionResult<PaymentColle
         provider: g.provider,
         name: GATEWAY_NAMES[g.provider],
         mode: g.mode,
-        keyHint: g.keyId.length > 6 ? `…${g.keyId.slice(-6)}` : g.keyId,
+        // Stripe's is already its prefix and last four (src/lib/collect/stripe.ts `stripeKeyHint`).
+        keyHint: g.provider === "STRIPE" || g.keyId.length <= 6 ? g.keyId : `…${g.keyId.slice(-6)}`,
         bankAccountId: g.bankAccountId,
         isDefault: g.isDefault,
         active: g.active,
@@ -137,7 +139,7 @@ export async function paymentCollectionView(): Promise<ActionResult<PaymentColle
       bankAccounts,
       people,
       senderSeesAll: config.senderUserId ? await seesEveryInvoice(config.senderUserId) : null,
-      notices: { razorpay: `${origin}/api/collect/razorpay`, cashfree: `${origin}/api/collect/cashfree` },
+      notices: { razorpay: `${origin}/api/collect/razorpay`, cashfree: `${origin}/api/collect/cashfree`, stripe: `${origin}/api/collect/stripe` },
       fields: [...MERGE_FIELDS.map((f) => ({ key: f.key, label: f.label, example: f.example })), ...REMINDER_FIELDS.map((f) => ({ key: f.key, label: f.label, example: f.example }))],
       defaultSteps: DEFAULT_STEPS,
       whatsappValues: WHATSAPP_VALUES,
@@ -158,7 +160,8 @@ export async function paymentCollectionView(): Promise<ActionResult<PaymentColle
 // ─── Gateways ───────────────────────────────────────────────────────────────────────────────────
 
 const gatewaySchema = z.object({
-  provider: z.enum(["RAZORPAY", "CASHFREE"]),
+  provider: z.enum(["RAZORPAY", "CASHFREE", "STRIPE"]),
+  /** Stripe's is its key's own: sk_test_ or sk_live_ (src/lib/collect/stripe.ts). */
   mode: z.enum(["TEST", "LIVE"]),
   /** Blank keeps the key id already saved. */
   keyId: z.string().trim().max(200).optional().or(z.literal("")),
@@ -182,29 +185,42 @@ export async function connectGateway(input: unknown): Promise<ActionResult<null>
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the details." };
   const d = parsed.data;
   const existing = await db.paymentGateway.findUnique({ where: { provider: d.provider } });
-  const keyId = d.keyId || (existing?.active ? existing.keyId : "");
+  let keyId = d.keyId || (existing?.active ? existing.keyId : "");
+  let mode: PaymentGatewayMode = d.mode;
+  // Stripe (owner, 4 Dec 2026): only its secret key and the webhook's signing secret are typed — no key id, and test or
+  // live is the key's own prefix. The signing secret is needed: Stripe's notices are refused unsigned.
+  if (d.provider === "STRIPE") {
+    const typed = readStripeKeys({
+      secretKey: d.secret || null,
+      webhookSecret: d.webhookSecret || null,
+      saved: existing?.active && existing.secretEnc ? { keyId: existing.keyId, mode: existing.mode, hasWebhookSecret: !!existing.webhookSecretEnc } : null,
+    });
+    if (!typed.ok) return { ok: false, error: typed.error };
+    keyId = typed.keyId;
+    mode = typed.mode;
+  }
   if (keyId.length < 4) return { ok: false, error: "Enter the key id (Razorpay) or client id (Cashfree)." };
   const secret = d.secret || null;
   if (!secret && !existing?.secretEnc) return { ok: false, error: `Enter the ${d.provider === "RAZORPAY" ? "key secret" : "client secret"}.` };
   if (d.bankAccountId && !(await db.bankAccount.findFirst({ where: { id: d.bankAccountId, active: true }, select: { id: true } }))) {
     return { ok: false, error: "That bank account isn't there any more — pick another." };
   }
-  const keyChanged = !existing || existing.keyId !== keyId || existing.mode !== d.mode || !!secret;
+  const keyChanged = !existing || existing.keyId !== keyId || existing.mode !== mode || !!secret;
   if (keyChanged) {
     const trySecret = secret ?? (existing?.secretEnc ? await decryptSecret(existing.secretEnc) : "");
     try {
-      await gatewayApi(d.provider).check({ provider: d.provider, mode: d.mode, keyId, secret: trySecret });
+      await gatewayApi(d.provider).check({ provider: d.provider, mode, keyId, secret: trySecret });
     } catch (err) {
       return {
         ok: false,
-        error: `${GATEWAY_NAMES[d.provider]} didn't accept those keys${err instanceof GatewayError && err.status === 401 ? "" : ` (${plainError(err, "no reason given")})`}. Check you copied the ${d.mode === "TEST" ? "test" : "live"} keys, whole.`,
+        error: `${GATEWAY_NAMES[d.provider]} didn't accept those keys${err instanceof GatewayError && err.status === 401 ? "" : ` (${plainError(err, "no reason given")})`}. Check you copied the ${mode === "TEST" ? "test" : "live"} keys, whole.`,
       };
     }
   }
   const others = await db.paymentGateway.count({ where: { active: true, provider: { not: d.provider } } });
   const isDefault = d.isDefault || others === 0;
   const data = {
-    mode: d.mode,
+    mode,
     keyId,
     ...(secret ? { secretEnc: await encryptSecret(secret) } : {}),
     ...(d.webhookSecret ? { webhookSecretEnc: await encryptSecret(d.webhookSecret) } : {}),
@@ -237,7 +253,7 @@ export async function connectGateway(input: unknown): Promise<ActionResult<null>
     action: existing ? "UPDATE" : "CREATE",
     entityType: "PaymentGateway",
     entityId: d.provider,
-    entityLabel: `${GATEWAY_NAMES[d.provider]} ${existing ? "updated" : "connected"} for pay-now links (${d.mode === "TEST" ? "test" : "live"} keys${isDefault ? ", the one new links use" : ""}${internationalNote})`,
+    entityLabel: `${GATEWAY_NAMES[d.provider]} ${existing ? "updated" : "connected"} for pay-now links (${mode === "TEST" ? "test" : "live"} keys${isDefault ? ", the one new links use" : ""}${internationalNote})`,
   });
   revalidatePath("/settings/payment-collection");
   if (internationalWaits) return { ok: false, error: "Saved — but international payments can't be switched on until this workspace finishes updating. Try again in a few minutes." };
@@ -248,7 +264,7 @@ export async function connectGateway(input: unknown): Promise<ActionResult<null>
 export async function disconnectGateway(provider: string): Promise<ActionResult<{ closed: number; notClosed: number }>> {
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
-  if (provider !== "RAZORPAY" && provider !== "CASHFREE") return { ok: false, error: "No such gateway." };
+  if (provider !== "RAZORPAY" && provider !== "CASHFREE" && provider !== "STRIPE") return { ok: false, error: "No such gateway." };
   const gateway = await db.paymentGateway.findUnique({ where: { provider } });
   if (!gateway?.active) return { ok: false, error: "It isn't connected." };
   const open = await db.paymentLink.findMany({ where: { gatewayId: gateway.id, status: "ACTIVE" }, select: { id: true } });

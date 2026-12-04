@@ -179,6 +179,7 @@
     "check:live-demo": "tsx scripts/check-live-demo.ts",
     "check:website-from-email": "tsx scripts/check-website-from-email.ts",
     "check:foreign-pay-links": "tsx scripts/check-foreign-pay-links.ts",
+    "check:stripe": "tsx scripts/check-stripe.ts",
     "check:debit-notes": "tsx scripts/check-debit-notes.ts",
     "check:expense-approvals": "tsx scripts/check-expense-approvals.ts",
     "check:analytics": "tsx scripts/check-analytics.ts",

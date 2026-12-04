@@ -4,6 +4,7 @@ import { confirmLink } from "@/lib/collect/links";
 import { readTextWithin } from "@/lib/http/body";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { refundNoticed } from "@/lib/receivables/refunds";
+import { receiveStripeNotice } from "@/lib/collect/stripe-notice";
 
 /**
  * A gateway saying one of this workspace's pay-now links changed (owner, 23 Oct 2026 — src/lib/collect).
@@ -18,6 +19,9 @@ import { refundNoticed } from "@/lib/receivables/refunds";
  *     And refund.* (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts): the refund is payload.refund.entity.id, asked
  *     about again with the business's keys in the same way.
  *   · Cashfree: given with each link (link_meta.notify_url) — the link is data.link_id, as JSON or form data.
+ *   · Stripe (owner, 4 Dec 2026): set on the business's Stripe dashboard, events checkout.session.completed and
+ *     checkout.session.async_payment_succeeded. Unlike the others, its signature is checked first, and an unsigned or
+ *     stale notice is refused (src/lib/collect/stripe-notice.ts) — then the link is read back all the same.
  */
 
 const ASKED_WITHIN_MS = 30_000;
@@ -57,6 +61,18 @@ function refundIdFrom(raw: string): string | null {
 
 export async function POST(request: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider: segment } = await params;
+  // Stripe (owner, 4 Dec 2026): signed, and checked before anything is read (src/lib/collect/stripe-notice.ts).
+  if (segment === "stripe") {
+    const body = await readTextWithin(request, 200_000);
+    if (body === null) return NextResponse.json({ ok: true, ignored: "too large" });
+    try {
+      const answer = await receiveStripeNotice(body, request.headers.get("stripe-signature"));
+      return NextResponse.json(answer.body, { status: answer.status });
+    } catch (err) {
+      console.error("stripe notice failed", err);
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+  }
   const provider = segment === "razorpay" ? "RAZORPAY" : segment === "cashfree" ? "CASHFREE" : null;
   if (!provider) return NextResponse.json({ ok: false }, { status: 404 });
 

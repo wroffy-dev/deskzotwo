@@ -105,13 +105,14 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
 
   razorpay: () => gateway("RAZORPAY"),
   cashfree: () => gateway("CASHFREE"),
+  stripe: () => gateway("STRIPE"),
 
   "microsoft-365": () => mailboxes("MICROSOFT", "Outlook"),
   "google-workspace": () => mailboxes("GOOGLE", "Gmail"),
   "zoho-workplace": () => mailboxes("ZOHO", "Zoho Mail"),
 };
 
-async function gateway(provider: "RAZORPAY" | "CASHFREE"): Promise<Connection> {
+async function gateway(provider: "RAZORPAY" | "CASHFREE" | "STRIPE"): Promise<Connection> {
   const row = await db.paymentGateway.findUnique({ where: { provider }, select: { active: true, mode: true, keyId: true } });
   if (!row?.active) return NONE;
   return { connected: true, note: row.mode === "TEST" ? "Connected with test keys — links take no real money." : "Connected — pay-now links take real payments." };

@@ -267,6 +267,20 @@ export const INTEGRATIONS: readonly Integration[] = [
     keywords: ["upi", "pay now", "payment link", "gateway", "cards", "netbanking"],
     offEffect: "No new pay-now links are made through Cashfree. A customer paying a link already sent is still recorded against the invoice.",
   },
+  {
+    // Owner, 4 Dec 2026: the business's own Stripe account (src/lib/collect/stripe.ts) — not Deskzo's platform billing.
+    key: "stripe",
+    name: "Stripe",
+    summary: "Pay-now links on invoices through your own Stripe account — cards, wallets and the methods your account offers — with each payment recorded against its invoice.",
+    category: "payments",
+    module: "receivables",
+    settingsHref: "/settings/payment-collection",
+    status: "live",
+    mark: "ST",
+    tone: 4,
+    keywords: ["pay now", "payment link", "gateway", "cards", "international", "apple pay", "google pay"],
+    offEffect: "No new pay-now links are made through Stripe. A customer paying a link already sent is still recorded against the invoice.",
+  },
 
   // ─── Accounting ─────────────────────────────────────────────────────────────────────────────────────────────────
   {

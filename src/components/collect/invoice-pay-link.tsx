@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { useClock } from "@/components/time/clock-provider";
 import { formatMoney } from "@/lib/currency";
+import { GATEWAY_NAMES } from "@/lib/collect/gateway-names";
 
 /**
  * An invoice's pay-now link (owner, 23 Oct 2026 — src/lib/collect/links.ts): the open one, or a button that
@@ -76,7 +77,7 @@ export function InvoicePayLink({
         {link ? (
           <>
             <p className="text-muted">
-              A pay-now link for {formatMoney(link.amount, link.currency)} through {link.provider === "RAZORPAY" ? "Razorpay" : "Cashfree"}
+              A pay-now link for {formatMoney(link.amount, link.currency)} through {GATEWAY_NAMES[link.provider]}
               {link.expiresAt ? `, open until ${clock.date(link.expiresAt)}` : ""}.
               {link.charge > 0 && ` It includes ${formatMoney(link.charge, link.currency)} of gateway charges and GST, raised as a debit note once paid.`}{" "}
               {proforma ? "Paid, it's recorded as this proforma's advance by itself." : "Paid, it's recorded against this invoice by itself."}
