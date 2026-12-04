@@ -29,6 +29,8 @@ export type ApiKeyRow = {
   revokedAt: string | null;
   owner: { id: string; name: string };
   mine: boolean;
+  /** An AI assistant connected through OAuth (src/lib/mcp/oauth.ts) rather than a key somebody made. */
+  connected: boolean;
 };
 
 const EXPIRY_DAYS = [30, 90, 180, API_KEY_MAX_DAYS] as const;
@@ -58,12 +60,13 @@ export async function listApiKeys(): Promise<{ keys: ApiKeyRow[]; everyone: bool
     where: everyone ? {} : { userId: user.id },
     orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { createdAt: "desc" }],
     take: 200,
-    select: { id: true, name: true, keyId: true, scopes: true, createdAt: true, lastUsedAt: true, lastUsedIp: true, useCount: true, expiresAt: true, revokedAt: true, user: { select: { id: true, name: true } } },
+    select: { id: true, name: true, keyId: true, scopes: true, createdAt: true, lastUsedAt: true, lastUsedIp: true, useCount: true, expiresAt: true, revokedAt: true, oauthClientId: true, user: { select: { id: true, name: true } } },
   });
   return {
     everyone,
-    keys: rows.map(({ user: owner, ...k }) => ({
+    keys: rows.map(({ user: owner, oauthClientId, ...k }) => ({
       ...k,
+      connected: oauthClientId !== null,
       createdAt: k.createdAt.toISOString(),
       lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
       // A key from before the cap expires a year after it was made (src/lib/api/handler.ts `keyExpiry`).
