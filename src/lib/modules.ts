@@ -143,6 +143,8 @@ export const COUNTRY_FEATURES = {
   indiamart: ["IN"],
   // SMS through MSG91 (src/lib/msg91): India's DLT-registered templates.
   msg91: ["IN"],
+  // JustDial's listings (src/lib/justdial): an Indian directory's enquiries.
+  justdial: ["IN"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type CountryFeature = keyof typeof COUNTRY_FEATURES;

@@ -112,6 +112,10 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "lusha.ts": "core",
   // SMS through MSG91 (src/lib/msg91): the company's key and which reminders go by SMS — settings, as WhatsApp's are.
   "msg91.ts": "core",
+  // Lead sources' connections — IndiaMART's key and JustDial's address (src/lib/indiamart, src/lib/justdial): settings,
+  // each checking that Leads is in the plan.
+  "indiamart.ts": "core",
+  "justdial.ts": "core",
   "enrich-credits.ts": "core",
   "candidate.ts": ["hr"],
   // Deskzo Cards: issuing cards, templates, My card (src/lib/cards); the card page itself is public.

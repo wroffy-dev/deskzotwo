@@ -698,6 +698,17 @@ export const SETTINGS: SettingsSection[] = [
             countryFeature: "indiamart",
           },
           {
+            // Owner, 4 Dec 2026: enquiries on the company's JustDial listing, into Leads (src/lib/justdial).
+            key: "justdial",
+            label: "JustDial",
+            description: "Connect your JustDial listing: every enquiry on it comes into Leads the moment it's made, assigned and scored as a website enquiry is.",
+            href: "/settings/justdial",
+            icon: Store,
+            permission: "settings.manage",
+            module: "leads",
+            countryFeature: "justdial",
+          },
+          {
             key: "developers",
             label: "Developers & API",
             description: "Keys for the public API that act as you — for Zapier, Make or your own systems — and its documentation.",

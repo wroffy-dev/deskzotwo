@@ -286,6 +286,7 @@
     "check:telephony": "tsx scripts/check-telephony.ts",
     "check:knowlarity": "tsx scripts/check-knowlarity.ts",
     "check:msg91": "tsx scripts/check-msg91.ts",
+    "check:justdial": "tsx scripts/check-justdial.ts",
     "check:lead-assignment": "tsx scripts/check-lead-assignment.ts",
     "check:lead-limits": "tsx scripts/check-lead-limits.ts",
     "check:lead-intake": "tsx scripts/check-lead-intake.ts",

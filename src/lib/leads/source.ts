@@ -16,6 +16,7 @@ export const LEAD_SOURCE_LABELS: Record<LeadSource, string> = {
   WHATSAPP: "WhatsApp",
   LIVE_CHAT: "Website chat",
   INDIAMART: "IndiaMART",
+  JUSTDIAL: "JustDial",
   OTHER: "Other",
   SUPPORT: "Support team",
 };

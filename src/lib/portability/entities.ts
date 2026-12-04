@@ -839,6 +839,8 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   Msg91Connection: { disposition: "excluded", reason: "The company's MSG91 auth key (src/lib/msg91): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   SmsUse: { disposition: "specification", reason: "What SMS is used for and with which MSG91 template (Settings › SMS messages) — configuration rather than records. Specified, not loaded." },
   SmsSend: { disposition: "excluded", reason: "Which SMS reminders already went, to send each once: bookkeeping for the heartbeat. The messages themselves are on the mail log." },
+  JustdialConnection: { disposition: "excluded", reason: "The company's JustDial listing's secret address (src/lib/justdial): a secret encrypted under this installation's keys, never exported — a new system gives JustDial its own." },
+  JustdialEnquiry: { disposition: "excluded", reason: "Which JustDial enquiries were brought in, to keep each one once: bookkeeping for the address. The leads themselves travel, marked JustDial." },
   IntegrationSwitch: { disposition: "specification", reason: "Which integrations the company switched off (Settings › Integrations) — configuration rather than records, as SystemModule is. Specified, not loaded." },
   TablePreference: { disposition: "excluded", reason: "Which table columns somebody likes. A preference, not data." },
   UnmaskEvent: { disposition: "archive", reason: "Immutable history: every attempt to unmask a lead, with the fields concerned and never their values. Kept for the same reason as CredentialReveal, and read only by the super admin (src/actions/unmask-log.ts)." },

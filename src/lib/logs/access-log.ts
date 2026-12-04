@@ -73,7 +73,7 @@ const TOKEN_PATHS: RegExp[] = [
   /^(\/(?:v|id|join|kiosk|portal|review|track|invoice|preview)\/)[^/?#]+/,
   /^(\/preferences\/(?:confirm\/|poll\/)?)[^/?#]+/,
   /^(\/forms\/[^/?#]+\/)[^/?#]+/,
-  /^(\/api\/(?:marketing\/unsubscribe|automate\/hooks|calendar\/feed|signatures\/click|signatures\/photo|telephony\/callerdesk|telephony\/knowlarity|v1\/leads\/elementor)\/)[^/?#]+/,
+  /^(\/api\/(?:marketing\/unsubscribe|automate\/hooks|calendar\/feed|signatures\/click|signatures\/photo|telephony\/callerdesk|telephony\/knowlarity|indiamart\/push|justdial|v1\/leads\/elementor)\/)[^/?#]+/,
 ];
 
 export function redactAccessPath(p: string): string {

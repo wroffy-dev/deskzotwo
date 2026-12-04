@@ -154,8 +154,10 @@ function UseRow({ use, view, onSaved }: { use: SmsUseDefinition; view: SmsSettin
 
   const listed = view.templates ?? [];
   const unlisted = templateId && !listed.some((t) => t.id === templateId);
-  const changed = enabled !== saved.enabled || templateId !== (saved.templateId ?? "") || (use.key === "remind.appointment" && hours.join() !== appointmentHours(saved.options).join());
   const shown = preview && preview.id === templateId ? preview : null;
+  // The same template chosen again after its words changed on MSG91: saving reads them in.
+  const reworded = !!shown && !!saved.text && shown.id === saved.templateId && shown.text !== saved.text;
+  const changed = enabled !== saved.enabled || templateId !== (saved.templateId ?? "") || reworded || (use.key === "remind.appointment" && hours.join() !== appointmentHours(saved.options).join());
   const problem = shown ? smsTemplateProblem(use, shown) : null;
 
   const choose = (id: string) => {
