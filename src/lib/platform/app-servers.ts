@@ -61,7 +61,8 @@ export type AppServerStatus = {
   /** Its containers can reach the CRM's Postgres. */
   relay: boolean;
   error: string | null;
-  workspaces: { id: string; port: number; image: string | null; healthy: boolean; state: string }[];
+  /** `redeploy`: the redeploy its container was made for (agent 1.7.3+; `redeployWorkspaceApp`), or null. */
+  workspaces: { id: string; port: number; image: string | null; healthy: boolean; state: string; redeploy: string | null }[];
   /** Its own HTTPS proxy (agent 1.7.1+): the addresses it serves. */
   gate: { hosts: string[] } | null;
 };
@@ -84,6 +85,12 @@ export type AppServerRow = {
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
 
+/** A redeploy as the agent is told it and says it back: when it was asked, in milliseconds. */
+const REDEPLOY_TOKEN = /^\d{1,16}$/;
+const redeployToken = (at: Date | null) => (at ? String(at.getTime()) : null);
+/** Asked again sooner than this, a redeploy is refused: the last one is still being made. */
+export const REDEPLOY_GAP_MS = 2 * 60_000;
+
 function statusOf(v: unknown): AppServerStatus | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
@@ -94,7 +101,8 @@ function statusOf(v: unknown): AppServerStatus | null {
     error: text(o.error, 400),
     workspaces: (Array.isArray(o.workspaces) ? o.workspaces : []).slice(0, 1000).map((r) => {
       const x = (r ?? {}) as Record<string, unknown>;
-      return { id: text(x.id, 64) ?? "", port: Number.isInteger(x.port) ? Number(x.port) : 0, image: image(x.image), healthy: x.healthy === true, state: text(x.state, 40) ?? "" };
+      const redeploy = typeof x.redeploy === "string" && REDEPLOY_TOKEN.test(x.redeploy) ? x.redeploy : null;
+      return { id: text(x.id, 64) ?? "", port: Number.isInteger(x.port) ? Number(x.port) : 0, image: image(x.image), healthy: x.healthy === true, state: text(x.state, 40) ?? "", redeploy };
     }),
     gate: gateOf(o.gate),
   };
@@ -170,8 +178,10 @@ export async function readyAppServers(): Promise<Map<string, string>> {
  */
 export async function setAppServer(id: string, on: boolean): Promise<{ name: string; back: number }> {
   const db = controlDb();
-  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true } });
+  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true, status: true, host: true, adminServerId: true } });
   if (!row) throw new DbServerRefused("That database server is gone.");
+  // A managed database (db-servers.ts saveManagedDbServer) is no server of ours: nothing there could run the code.
+  if (on && !row.adminServerId) throw new DbServerRefused(`${row.name} is a managed database: it holds databases only, and its workspaces' code runs on the CRM's server.`);
   if (on && (row.status !== "READY" || !row.host || !privateIpv4(row.host))) throw new DbServerRefused(`${row.name} isn't ready as a database server yet: its workspaces' code runs beside their databases.`);
   if (!on) {
     // Its gate goes with it: nobody may be sent there first.
@@ -209,11 +219,13 @@ export type WorkspaceAppView = {
   can: boolean;
   /** Why not, when its database is on another server. */
   blocked: string | null;
+  /** The last redeploy staff asked for, while its code runs there: when, and whether its container has been made for it. */
+  redeploy: { at: Date; done: boolean } | null;
 };
 
 export async function workspaceAppView(tenantId: string): Promise<WorkspaceAppView> {
-  const t = await controlDb().tenant.findUnique({ where: { id: tenantId }, select: { dbServerId: true, appServerId: true, appPort: true } });
-  const none: WorkspaceAppView = { here: null, serving: false, note: null, can: false, blocked: null };
+  const t = await controlDb().tenant.findUnique({ where: { id: tenantId }, select: { dbServerId: true, appServerId: true, appPort: true, appRedeployAt: true } });
+  const none: WorkspaceAppView = { here: null, serving: false, note: null, can: false, blocked: null, redeploy: null };
   if (!t?.dbServerId) return none;
   const server = await controlDb().dbServer.findUnique({ where: { id: t.dbServerId }, select: APP_SELECT });
   if (!server) return none;
@@ -221,7 +233,42 @@ export async function workspaceAppView(tenantId: string): Promise<WorkspaceAppVi
   if (t.appServerId !== t.dbServerId) return { ...none, can: problem === null, blocked: problem };
   const row = statusOf(server.appStatus)?.workspaces.find((w) => w.id === tenantId);
   const serving = problem === null && !!row?.healthy && row.port === t.appPort;
-  return { here: { id: server.id, name: server.name }, serving, note: serving ? null : (problem ?? `Its container there is ${row?.state || "not started yet"}: the CRM's server is serving it meanwhile.`), can: false, blocked: null };
+  const redeploy = t.appRedeployAt ? { at: t.appRedeployAt, done: !!row?.healthy && row.redeploy === redeployToken(t.appRedeployAt) } : null;
+  return {
+    here: { id: server.id, name: server.name },
+    serving,
+    note: serving ? null : (problem ?? `Its container there is ${row?.state || "not started yet"}: the CRM's server is serving it meanwhile.`),
+    can: false,
+    blocked: null,
+    redeploy,
+  };
+}
+
+/**
+ * Its container on the server its code runs on, made again from scratch (owner, 4 Dec 2026: "ek ko redeploy kr ske"):
+ * the same code the CRM runs — there is no other — with its settings read afresh, and nothing else touched. That
+ * server's agent does it at its next look (agent 1.7.3+). Nobody is cut off: the CRM's server serves it until the new
+ * container is healthy. A workspace served by the CRM's own app shares it with every other, so it has none of its own
+ * to make again: a redeploy of the CRM is what updates it.
+ */
+export async function redeployWorkspaceApp(tenantId: string, now = new Date()): Promise<{ name: string }> {
+  const db = controlDb();
+  const t = await db.tenant.findUnique({ where: { id: tenantId }, select: { id: true, status: true, dbServerId: true, appServerId: true, appPort: true, appRedeployAt: true } });
+  if (!t) throw new ConsoleRefused("That workspace no longer exists.");
+  if (t.status === "DEPROVISIONED") throw new ConsoleRefused("It is closed.");
+  if (!t.appServerId || t.appServerId !== t.dbServerId || !t.appPort) {
+    throw new ConsoleRefused("Its code runs in the CRM's own app, together with every other workspace there: redeploying the CRM is what updates it.");
+  }
+  const server = await db.dbServer.findUnique({ where: { id: t.appServerId }, select: APP_SELECT });
+  const problem = server ? problemOf(server, now.getTime()) : "Its server is gone from the CRM.";
+  if (problem) throw new ConsoleRefused(problem);
+  if (t.appRedeployAt && now.getTime() - t.appRedeployAt.getTime() < REDEPLOY_GAP_MS) {
+    throw new ConsoleRefused("A redeploy was asked for under two minutes ago: give that one time to finish.");
+  }
+  // Only while its code is still there: it may have been brought back in the same moment.
+  const set = await db.tenant.updateMany({ where: { id: t.id, appServerId: t.appServerId, appPort: t.appPort }, data: { appRedeployAt: now } });
+  if (!set.count) throw new ConsoleRefused("Its code has moved: look again.");
+  return { name: server!.name };
 }
 
 /**
@@ -235,7 +282,7 @@ export async function setWorkspaceApp(tenantId: string, on: boolean): Promise<{ 
   if (!on) {
     if (!t.appServerId) throw new ConsoleRefused("Its code runs on the CRM's own server already.");
     const was = await db.dbServer.findUnique({ where: { id: t.appServerId }, select: { id: true, name: true } });
-    await db.tenant.update({ where: { id: t.id }, data: { appServerId: null, appPort: null } });
+    await db.tenant.update({ where: { id: t.id }, data: { appServerId: null, appPort: null, appRedeployAt: null } });
     forgetRegistry();
     // Its addresses back to the CRM's server now, not at the next look (the gate sends it to the main app meanwhile).
     if (was) void import("@/lib/platform/app-gate").then((g) => g.syncGate(was.id, null, { force: true })).catch((err: unknown) => console.error("[app-gate] sync failed", err));
@@ -337,8 +384,12 @@ export class AppWorkRefused extends Error {}
 
 export type AppWork = {
   enabled: boolean;
-  /** `hosts`: every address that reaches it, for that server's own HTTPS proxy (agent 1.7+, its "gate"). */
-  workspaces: { id: string; slug: string; port: number; hosts: string[] }[];
+  /**
+   * `hosts`: every address that reaches it, for that server's own HTTPS proxy (agent 1.7+, its "gate"). `redeploy`:
+   * the last redeploy staff asked for (`redeployWorkspaceApp`), when there was one — a new value makes its container
+   * again, once (agent 1.7.3+).
+   */
+  workspaces: { id: string; slug: string; port: number; hosts: string[]; redeploy?: string }[];
   env: Record<string, string>;
   /** Names its containers find at the CRM server's relay. */
   databaseNames: string[];
@@ -377,11 +428,16 @@ export async function appWork(input: { host: string | null; at: string | null; s
   await controlDb().dbServer.update({ where: { id: row.id }, data: { appSeenAt: new Date(now), ...(status ? { appStatus: status } : {}) } });
   gate();
   const open = new Map([...(await activeTenants()), ...(await movingTenants())].map((t) => [t.id, t]));
-  const mine = await controlDb().tenant.findMany({ where: { appServerId: row.id, dbServerId: row.id, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, orderBy: { createdAt: "asc" }, select: { id: true, slug: true, appPort: true } });
+  const mine = await controlDb().tenant.findMany({ where: { appServerId: row.id, dbServerId: row.id, appPort: { not: null }, status: { not: "DEPROVISIONED" } }, orderBy: { createdAt: "asc" }, select: { id: true, slug: true, appPort: true, appRedeployAt: true } });
   const { hostsOf } = await import("@/lib/platform/workspace-hosts");
   return {
     enabled: true,
-    workspaces: mine.filter((t) => open.has(t.id)).map((t) => ({ id: t.id, slug: t.slug, port: t.appPort!, hosts: hostsOf(open.get(t.id)!) })),
+    workspaces: mine
+      .filter((t) => open.has(t.id))
+      .map((t) => {
+        const redeploy = redeployToken(t.appRedeployAt);
+        return { id: t.id, slug: t.slug, port: t.appPort!, hosts: hostsOf(open.get(t.id)!), ...(redeploy ? { redeploy } : {}) };
+      }),
     env: containerEnv(),
     databaseNames: databaseNames(),
     mainOnly: MAIN_ONLY_PATHS,

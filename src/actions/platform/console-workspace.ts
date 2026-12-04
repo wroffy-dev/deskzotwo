@@ -12,7 +12,8 @@ import { ConsoleRefused } from "@/lib/platform/refused";
 import { GST_STATE_CODES } from "@/lib/gst-engine";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 import { requestSupportAccess } from "@/lib/platform/support-request";
-import { sendWorkspaceAdminReset } from "@/lib/platform/admin-reset";
+import { makeWorkspaceAdminResetLink, sendWorkspaceAdminReset } from "@/lib/platform/admin-reset";
+import { confirmStaffCode } from "@/lib/platform/step-up";
 import { PIN_CAP, TIMELINE_KINDS, workspaceTimeline, type TimelineKind, type TimelinePage } from "@/lib/platform/workspace-data";
 import { recordWorkspaceStorage } from "@/lib/storage/quota";
 import { tenantById } from "@/lib/tenancy/registry";
@@ -229,6 +230,19 @@ export async function consoleSendAdminReset(tenantId: string): Promise<ConsoleRe
     const sent = await sendWorkspaceAdminReset(staff, idOf(tenantId, GONE));
     revalidateConsole();
     return sent;
+  });
+}
+
+/**
+ * The same reset link, shown to staff once to pass on themselves (src/lib/platform/admin-reset.ts). Whoever holds it
+ * can set the super admin's password: owners and admins only, with a fresh authenticator code each time.
+ */
+export async function consoleMakeAdminResetLink(tenantId: string, code: string): Promise<ConsoleResult<{ name: string; to: string; url: string; expiresAt: string }>> {
+  return asStaff(MANAGERS, async (staff) => {
+    await confirmStaffCode(staff, code);
+    const made = await makeWorkspaceAdminResetLink(staff, idOf(tenantId, GONE));
+    revalidateConsole();
+    return made;
   });
 }
 

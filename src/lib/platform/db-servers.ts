@@ -251,10 +251,16 @@ export async function probeDbServer(url: string): Promise<{ version: string }> {
   } catch (err) {
     const text = err instanceof Error ? err.message : String(err);
     if (/may not create/.test(text) || /didn't answer/.test(text)) throw err;
+    if (/does not support SSL/i.test(text)) throw new Error(`${u.hostname} doesn't take encrypted connections: switch SSL on there.`);
+    if (/certificate|self[- ]signed|Hostname\/IP|altnames|CERT_|SSL/i.test(text)) {
+      throw new Error(`${u.hostname}'s certificate couldn't be checked (${text.slice(0, 160)}): give its full name as its certificate has it, such as name.postgres.database.azure.com.`);
+    }
     if (/timeout|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ECONNREFUSED|Can't reach|connect/i.test(text)) {
       throw new Error(`Couldn't reach ${u.hostname}:${u.port || 5432} from the CRM's server: is the private network between the servers set up (VNet peering), and does its firewall let port ${u.port || 5432} in from here?`);
     }
-    if (/password authentication failed|authentication/i.test(text)) throw new Error("Postgres there refused the login: enroll it again from the admin console.");
+    if (/password authentication failed|authentication/i.test(text)) {
+      throw new Error(u.searchParams.get("sslmode") ? "Postgres there refused the login: check its admin login and password." : "Postgres there refused the login: enroll it again from the admin console.");
+    }
     throw new Error(text.slice(0, 300));
   } finally {
     await client.$disconnect().catch(() => {});
@@ -313,6 +319,117 @@ export async function enrollDbServer(input: EnrollInput): Promise<{ status: DbSe
   });
   forgetDbServerAddresses();
   return { status, error };
+}
+
+// ─── A managed database (Azure Database for PostgreSQL, and the like) ────────────────────────────
+
+/**
+ * A managed Postgres as a database server (owner, 4 Dec 2026: "postgresql flexible server from azure … move there
+ * workspace database"): no server of ours and no agent — staff type its address and admin login in the admin console,
+ * and the CRM keeps them sealed like an enrolled server's. Its row has no `adminServerId`; that is what makes it one.
+ *
+ *   · Always encrypted, its certificate checked (`sslmode=verify-full`): it may be reached over the internet, so it is
+ *     given by its full name as its certificate has it (name.postgres.database.azure.com), never a bare address.
+ *   · Its name may not lead back into the CRM's own server (loopback, link-local such as the cloud's metadata address).
+ *   · Its admin login must be allowed to create databases and roles (Azure's is). Workspaces' databases and roles are
+ *     made there just as on our own servers (src/lib/platform/provisioner.ts), and moved there the same way.
+ *   · Workspaces' code can't run there (no agent): it stays on the CRM's server (src/lib/platform/app-servers.ts).
+ *
+ * Saving again with its id changes its name or login; an empty password keeps the one it has. Its address can't
+ * change while a workspace's database (or a waiting one, or an old copy) is there: their addresses name it.
+ */
+export type ManagedDbInput = { id?: unknown; name?: unknown; host?: unknown; port?: unknown; user?: unknown; password?: unknown };
+
+const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const MANAGED_USER = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+
+/** How its name is looked up; checks put their own in. */
+export const managedDbHooks: { lookup: (host: string) => Promise<string[]> } = {
+  lookup: async (host) => {
+    const { lookup } = await import("node:dns/promises");
+    return (await lookup(host, { all: true })).map((a) => a.address);
+  },
+};
+
+/** An address the CRM must never be sent to as a database: its own machine, link-local (metadata), nowhere. */
+export function forbiddenDbAddress(ip: string): boolean {
+  const v4 = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/i.exec(ip);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224;
+  }
+  const v6 = ip.toLowerCase();
+  return v6 === "::" || v6 === "::1" || /^fe[89ab]/.test(v6) || v6.startsWith("ff");
+}
+
+/** Whether every address a name has is a private one (10/8, 172.16/12, 192.168/16, fc00::/7). */
+const allPrivate = (ips: string[]) => ips.length > 0 && ips.every((ip) => privateIpv4(ip.replace(/^::ffff:/i, "")) || /^f[cd]/i.test(ip));
+
+export async function saveManagedDbServer(
+  input: ManagedDbInput,
+  by: string,
+): Promise<{ id: string; name: string; status: DbServerState; error: string | null; network: "private" | "internet"; created: boolean }> {
+  const db = controlDb();
+  const id = typeof input.id === "string" && input.id.trim() ? input.id.trim() : null;
+  const name = String(input.name ?? "").trim().slice(0, NAME_MAX) || "Managed database";
+  const host = String(input.host ?? "").trim().toLowerCase().replace(/\.$/, "");
+  const port = input.port === undefined || input.port === null || input.port === "" ? 5432 : Number(input.port);
+  const user = String(input.user ?? "").trim();
+  let password = typeof input.password === "string" ? input.password : "";
+
+  if (!HOSTNAME.test(host)) throw new DbServerRefused("Give its full name, such as deskzo-db.postgres.database.azure.com: a bare address can't be checked against its certificate.");
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new DbServerRefused("Not a port.");
+  if (!MANAGED_USER.test(user)) throw new DbServerRefused("Not a login name: letters, digits and _ only, as Azure shows it under Admin username.");
+  if (/[\u0000-\u001f\u007f]/.test(password) || password.length > 256) throw new DbServerRefused("Not a password.");
+
+  const existing = id ? await db.dbServer.findUnique({ where: { id }, select: { id: true, adminServerId: true, host: true, port: true, provisionerCipher: true } }) : null;
+  if (id && !existing) throw new DbServerRefused("That database server is gone.");
+  if (existing?.adminServerId) throw new DbServerRefused("That one is set up by its server's agent: it can't be changed here.");
+  if (!password) {
+    if (!existing?.provisionerCipher) throw new DbServerRefused("Give its admin password.");
+    password = decodeURIComponent(new URL(openForPlatform("db-server", existing.provisionerCipher)).password);
+  }
+  if (password.length < 8) throw new DbServerRefused("Not a password: Azure's are at least 8 characters.");
+
+  const moved = existing && (existing.host !== host || (existing.port ?? 5432) !== port);
+  if (moved) {
+    const [tenants, warm, copies, moves] = await Promise.all([
+      db.tenant.count({ where: { dbServerId: existing.id, status: { not: "DEPROVISIONED" } } }),
+      db.warmDatabase.count({ where: { dbServerId: existing.id, claimedAt: null } }),
+      db.workspaceMove.count({ where: { dropServerId: existing.id, dropDbName: { not: null }, droppedAt: null } }),
+      db.workspaceMove.count({ where: { status: { in: ["WAITING", "RUNNING"] }, OR: [{ fromServerId: existing.id }, { toServerId: existing.id }] } }),
+    ]);
+    if (tenants + warm + copies + moves > 0) throw new DbServerRefused("Workspaces' databases are there, and their addresses name it: its address can't change now. Its login and password can.");
+  }
+  const twin = await db.dbServer.findFirst({ where: { host, port, ...(existing ? { id: { not: existing.id } } : {}) }, select: { name: true } });
+  if (twin) throw new DbServerRefused(`${twin.name} is that database already.`);
+
+  let ips: string[];
+  try {
+    ips = await managedDbHooks.lookup(host);
+  } catch {
+    throw new DbServerRefused(`${host} can't be found from the CRM's server: check the name (Azure › its server › Overview › Server name).`);
+  }
+  if (!ips.length || ips.some(forbiddenDbAddress)) throw new DbServerRefused(`${host} leads back into the CRM's own server: not a database server.`);
+  const network = allPrivate(ips) ? "private" : "internet";
+
+  const url = `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/postgres?sslmode=verify-full`;
+  let status: DbServerState = "READY";
+  let error: string | null = null;
+  let version: string | null = null;
+  try {
+    version = (await probeDbServer(url)).version;
+  } catch (err) {
+    status = "UNREACHABLE";
+    error = (err instanceof Error ? err.message : String(err)).slice(0, 400);
+  }
+  const now = new Date();
+  const data = { name, host, port, provisionerCipher: sealForPlatform("db-server", url), status, lastError: error, checkedAt: now, ...(version ? { serverVersion: version } : {}) };
+  const row = existing
+    ? await db.dbServer.update({ where: { id: existing.id }, data, select: { id: true } })
+    : await db.dbServer.create({ data: { ...data, enrolledAt: now, createdBy: by }, select: { id: true } });
+  forgetDbServerAddresses();
+  return { id: row.id, name, status, error, network, created: !existing };
 }
 
 /** Connects again and records how it went. */

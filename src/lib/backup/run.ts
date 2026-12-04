@@ -17,6 +17,7 @@ import { trimLocalCopies, type LocalTrim } from "@/lib/offsite/backups";
 import {
   backupFilename,
   parseDatabaseUrl,
+  pgEnv,
   prunable,
   type Connection,
 } from "@/lib/backup/policy";
@@ -319,7 +320,7 @@ export function dump(tool: DumpTool, connection: Connection, target: string, com
 
   return new Promise((resolve, reject) => {
     const child = spawn(tool.command, args, {
-      env: { ...process.env, PGPASSWORD: connection.password },
+      env: pgEnv(connection),
       shell: false,
     });
 
@@ -376,7 +377,7 @@ function dumpArgs(tool: DumpTool, connection: Connection, compress: number): str
  */
 export function dumpStream(tool: DumpTool, connection: Connection, compress = 6): { stream: Readable; done: Promise<void> } {
   const child = spawn(tool.command, dumpArgs(tool, connection, compress), {
-    env: { ...process.env, PGPASSWORD: connection.password },
+    env: pgEnv(connection),
     shell: false,
   });
   let stderr = "";

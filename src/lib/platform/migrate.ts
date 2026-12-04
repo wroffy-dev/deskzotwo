@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { repairKnownFailures } from "@/lib/platform/migration-repairs";
 import { withoutRoleLimits } from "@/lib/platform/provisioner";
+import { forPrismaCli } from "@/lib/tenancy/db-ssl";
 
 /**
  * Running Prisma's migrations against one database — a new workspace's, a warm one, a restored one,
@@ -63,7 +64,7 @@ function deploy(databaseUrl: string, schema: Schema): Promise<string> {
   const cli = path.join(process.cwd(), "node_modules", "prisma", "build", "index.js");
   const args = [cli, "migrate", "deploy", ...(config ? ["--config", config] : [])];
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { shell: false, cwd: process.cwd(), env: { ...process.env, [env]: databaseUrl } });
+    const child = spawn(process.execPath, args, { shell: false, cwd: process.cwd(), env: { ...process.env, [env]: forPrismaCli(databaseUrl) } });
     let output = "";
     child.stdout?.on("data", (c) => (output += String(c)));
     child.stderr?.on("data", (c) => (output += String(c)));

@@ -503,6 +503,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "tenant.move.cancel": "Move to another server stopped",
   "tenant.app.away": "Code runs beside its database",
   "tenant.app.back": "Code back on the CRM's own server",
+  "tenant.app.redeploy": "Its container made again (redeploy)",
   "tenant.move.done": "Moved to another server",
   "tenant.move.failed": "Move to another server failed",
   "tenant.move.cancelled": "Move to another server cancelled",
@@ -936,6 +937,7 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
       return null;
     case "tenant.app.away":
     case "tenant.app.back":
+    case "tenant.app.redeploy":
       return text(d.server) || null;
     case "tenant.move.requested":
     case "tenant.move.done":
@@ -998,7 +1000,8 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
     case "signup.code.resend":
       return text(d.slug);
     case "tenant.admin-reset":
-      return typeof d.to === "string" ? `to ${d.to}` : null;
+      if (typeof d.to !== "string") return null;
+      return d.link === true ? `link made for ${d.to}` : `to ${d.to}`;
     case "mail.account.add":
     case "mail.account.remove":
       return join([text(d.name), mailProviderText(d.provider), action === "mail.account.remove" && Array.isArray(d.streams) && d.streams.length ? `its mail now goes through the default (${d.streams.map(mailStreamText).join(", ")})` : null]);

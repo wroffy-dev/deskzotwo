@@ -36,7 +36,7 @@ import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
-import { parseDatabaseUrl, formatBytes } from "../src/lib/backup/policy";
+import { parseDatabaseUrl, formatBytes, pgEnv } from "../src/lib/backup/policy";
 import { backupFingerprints, keysFor } from "../src/lib/tenancy/keys";
 import { legacyTenant, tenantBySlug } from "../src/lib/tenancy/registry";
 import { runAsTenant } from "../src/lib/tenancy/resolve";
@@ -303,7 +303,7 @@ function restore(
 
   return new Promise((resolve, reject) => {
     const child = spawn(tool.command, args, {
-      env: { ...process.env, PGPASSWORD: connection.password },
+      env: pgEnv(connection),
       shell: false,
     });
 
