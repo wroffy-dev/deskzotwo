@@ -30,6 +30,12 @@ import { PEOPLE_ONLY } from "@/lib/people";
  *
  * Recorded in the platform audit log (`tenant.admin-reset`) and in the workspace's own, under its
  * Automation account, naming the staff member — so the workspace can see it happened.
+ *
+ * Or as a link shown to staff, to pass on themselves — WhatsApp, a call — when the email doesn't reach them (owner,
+ * 3 Dec 2026: "ek link bhi ban jaye taki hum directly use bhej ske"). The same link, once, for 24 hours, replacing
+ * any unused one; but whoever holds it can set the super admin's password, so only owners and admins make one, each
+ * time with a fresh authenticator code (`consoleMakeAdminResetLink`). It is shown once and kept nowhere; the platform
+ * audit log says `link: true`, and the workspace's own log says support made a link rather than sent one.
  */
 
 export const ADMIN_RESET_EVERY_MS = 10 * 60_000;
@@ -41,6 +47,17 @@ export function maskedAddress(address: string): string {
 }
 
 export async function sendWorkspaceAdminReset(staff: Staff, tenantId: string, now = new Date()): Promise<{ name: string; to: string }> {
+  const { name, to } = await adminReset(staff, tenantId, "email", now);
+  return { name, to };
+}
+
+/** The link itself, for staff to pass on: see above. The caller has checked the role and the code. */
+export async function makeWorkspaceAdminResetLink(staff: Staff, tenantId: string, now = new Date()): Promise<{ name: string; to: string; url: string; expiresAt: string }> {
+  const made = await adminReset(staff, tenantId, "link", now);
+  return { name: made.name, to: made.to, url: made.url!, expiresAt: new Date(now.getTime() + ADMIN_RESET_LINK_TTL_MS).toISOString() };
+}
+
+async function adminReset(staff: Staff, tenantId: string, how: "email" | "link", now: Date): Promise<{ name: string; to: string; url: string | null }> {
   const control = controlDb();
   const row = await control.tenant.findUnique({ where: { id: String(tenantId ?? "") }, select: { id: true, slug: true, name: true, status: true } });
   if (!row) throw new ConsoleRefused("That workspace no longer exists.");
@@ -49,7 +66,7 @@ export async function sendWorkspaceAdminReset(staff: Staff, tenantId: string, no
     where: { tenantId: row.id, action: "tenant.admin-reset", at: { gt: new Date(now.getTime() - ADMIN_RESET_EVERY_MS) } },
     select: { id: true },
   });
-  if (recent) throw new ConsoleRefused("A reset link went to its super admin a few minutes ago. Give it ten minutes to arrive before sending another.");
+  if (recent) throw new ConsoleRefused("A reset link was made for its super admin a few minutes ago. Give it ten minutes before making another — a new one stops the last from working.");
   const tenant = await tenantById(row.id);
   if (!tenant) throw new ConsoleRefused("That workspace no longer exists.");
 
@@ -80,6 +97,20 @@ export async function sendWorkspaceAdminReset(staff: Staff, tenantId: string, no
       await tx.passwordResetToken.create({ data: { tokenHash: createHash("sha256").update(token).digest("hex"), userId: admin.id, expiresAt: new Date(now.getTime() + ADMIN_RESET_LINK_TTL_MS) } });
     });
     const url = `${await credentialLinkOrigin(tenant)}/reset-password?t=${encodeURIComponent(token)}`;
+    if (how === "link") {
+      await db.auditLog
+        .create({
+          data: {
+            userId: await automationUserId(),
+            action: "UPDATE",
+            entityType: "User",
+            entityId: admin.id,
+            entityLabel: `${admin.name} — a password reset link made by ${COMPANY_NAME} support (${who || "staff"}) to pass on`,
+          },
+        })
+        .catch(() => {});
+      return { name: admin.name, to: address, url };
+    }
     try {
       await sendPlatformMail({
         type: "ACCOUNT",
@@ -102,9 +133,11 @@ export async function sendWorkspaceAdminReset(staff: Staff, tenantId: string, no
         },
       })
       .catch(() => {});
-    return { name: admin.name, to: address };
+    return { name: admin.name, to: address, url: null as string | null };
   });
 
-  await control.platformAuditLog.create({ data: { actorKind: "STAFF", actor: staff.id, action: "tenant.admin-reset", tenantId: row.id, detail: { to: maskedAddress(sent.to) } } });
-  return { name: sent.name, to: maskedAddress(sent.to) };
+  await control.platformAuditLog.create({
+    data: { actorKind: "STAFF", actor: staff.id, action: "tenant.admin-reset", tenantId: row.id, detail: { to: maskedAddress(sent.to), ...(how === "link" ? { link: true } : {}) } },
+  });
+  return { name: sent.name, to: maskedAddress(sent.to), url: sent.url };
 }

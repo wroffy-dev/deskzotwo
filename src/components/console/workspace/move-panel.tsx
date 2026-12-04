@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, ArrowRightLeft, Trash2 } from "lucide-react";
-import { consoleCancelWorkspaceMove, consoleMoveWorkspace, consoleRemoveOldWorkspaceCopy, consoleSetWorkspaceApp } from "@/actions/platform/console-workspace-move";
+import { ArrowRight, ArrowRightLeft, RotateCw, Trash2 } from "lucide-react";
+import { consoleCancelWorkspaceMove, consoleMoveWorkspace, consoleRedeployWorkspaceApp, consoleRemoveOldWorkspaceCopy, consoleSetWorkspaceApp } from "@/actions/platform/console-workspace-move";
 import { ActionButton } from "@/components/console/kit/action-button";
 import { ConfirmBody } from "@/components/console/kit/confirm-dialog";
 import { ImpactList } from "@/components/console/kit/impact";
@@ -70,9 +70,74 @@ function AppLine({ tenant, view, manage }: { tenant: { id: string; name: string 
           {app.here && <StatusPill tone={app.serving ? "success" : "warning"}>{app.serving ? "Serving" : "Not serving yet"}</StatusPill>}
         </p>
         {(app.note ?? app.blocked) && <p className="max-w-xl text-xs break-words text-muted">{app.note ?? app.blocked}</p>}
+        {app.here && app.redeploy && (
+          <p className="text-xs text-muted">
+            {app.redeploy.done ? "Redeployed — its container was made again " : "Redeploy asked for "}
+            <RelativeTime at={app.redeploy.at} />
+            {app.redeploy.done ? "." : ": its container there is made again within a minute or two (needs agent 1.7.3 or later on that server)."}
+          </p>
+        )}
       </div>
-      {manage && (app.here || app.can) && <AppButton tenant={tenant} view={view} />}
+      {manage && (app.here || app.can) && (
+        <div className="flex flex-wrap gap-2">
+          {app.here && <RedeployButton tenant={tenant} server={app.here.name} />}
+          <AppButton tenant={tenant} view={view} />
+        </div>
+      )}
+      {app.here && app.redeploy && !app.redeploy.done && <AutoRefresh seconds={15} />}
     </div>
+  );
+}
+
+/**
+ * Its container on that server made again from scratch (src/lib/platform/app-servers.ts, redeployWorkspaceApp): only
+ * this workspace, the same code the CRM runs. Nobody is cut off, so no authenticator code.
+ */
+function RedeployButton({ tenant, server }: { tenant: { id: string; name: string }; server: string }) {
+  const { pending, error, run, reset } = useConsoleAction<{ name: string }>();
+  const [open, setOpen] = useState(false);
+
+  function dismiss() {
+    if (pending) return;
+    setOpen(false);
+    reset();
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        onClick={() => {
+          reset();
+          setOpen(true);
+        }}
+      >
+        <RotateCw aria-hidden="true" className="h-4 w-4" />
+        Redeploy
+      </Button>
+      <Dialog open={open} onClose={dismiss} title={`Redeploy ${tenant.name}`}>
+        <ConfirmBody
+          confirmLabel="Redeploy"
+          pending={pending}
+          error={error}
+          onCancel={dismiss}
+          onConfirm={() => run(() => consoleRedeployWorkspaceApp(tenant.id), { success: `Its container on ${server} is being made again.`, onDone: () => setOpen(false) })}
+        >
+          <ImpactList
+            items={[
+              { label: "What happens", value: `Its container on ${server} is removed and made again, within a minute or two` },
+              { label: "Its code", value: "The same version the CRM runs — every workspace runs that one" },
+              { label: "Its people", value: "Not cut off: the CRM’s own server serves them until the new container is ready" },
+              { label: "Its data and files", value: "Untouched" },
+              { label: "Other workspaces", value: "Untouched" },
+            ]}
+          />
+          <p>For when it is stuck or slow, or to pick up changed settings. New code reaches it when the CRM is redeployed.</p>
+        </ConfirmBody>
+      </Dialog>
+    </>
   );
 }
 

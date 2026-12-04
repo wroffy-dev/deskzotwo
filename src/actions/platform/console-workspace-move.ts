@@ -6,12 +6,13 @@ import { DbServerRefused } from "@/lib/platform/db-servers";
 import { ConsoleRefused } from "@/lib/platform/refused";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 import { confirmStaffCode } from "@/lib/platform/step-up";
-import { setWorkspaceApp } from "@/lib/platform/app-servers";
+import { redeployWorkspaceApp, setWorkspaceApp } from "@/lib/platform/app-servers";
 import { dropOldCopyNow, requestCancel, requestMove } from "@/lib/platform/workspace-move";
 
 /**
  * Workspace 360 › Operations › Move to another server (src/lib/platform/workspace-move.ts): asking for a move,
- * stopping one, and removing the old copy before its time is up. Owners and admins; moving and removing ask for a
+ * stopping one, and removing the old copy before its time is up — and, for code on another server, making its
+ * container there again (Redeploy). Owners and admins; moving and removing ask for a
  * fresh authenticator code. Every change is in the audit log.
  */
 
@@ -63,6 +64,20 @@ export async function consoleSetWorkspaceApp(tenantId: string, on: boolean, code
     await confirmStaffCode(staff, code);
     const done = await setWorkspaceApp(id, on === true);
     await consoleAudit(staff, on === true ? "tenant.app.away" : "tenant.app.back", { server: done.name }, id);
+    revalidateConsole();
+    return done;
+  });
+}
+
+/**
+ * Its container on the server its code runs on, made again (src/lib/platform/app-servers.ts, redeployWorkspaceApp).
+ * Nobody is cut off and nothing is lost, so no authenticator code: only owners and admins, and audited.
+ */
+export async function consoleRedeployWorkspaceApp(tenantId: string): Promise<ConsoleResult<{ name: string }>> {
+  return run(async (staff) => {
+    const id = idOf(tenantId, GONE);
+    const done = await redeployWorkspaceApp(id);
+    await consoleAudit(staff, "tenant.app.redeploy", { server: done.name }, id);
     revalidateConsole();
     return done;
   });

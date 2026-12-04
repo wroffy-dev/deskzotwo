@@ -78,6 +78,9 @@ model Tenant {
   /// container's port there; null: the CRM's own server. Never a server its database isn't on.
   appServerId String?
   appPort     Int?
+  /// When staff last asked for its container there to be made again (Operations › Redeploy; owner, 4 Dec 2026). Sent
+  /// to that server's agent, which makes it again once for each new value (agent 1.7.3+).
+  appRedeployAt DateTime?
 
   /// The workspace's keys (stored secrets, fingerprints, links, render passes, cookies, sessions),
   /// sealed under the platform key with the tenant id as associated data — see src/lib/tenancy/keys.ts.

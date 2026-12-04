@@ -12,10 +12,14 @@
  *     workspace's own reset makes, recorded in both audit logs; refused for a switched-off or
  *     never-set-up super admin, a closed workspace, a second within ten minutes, or a failed send (the
  *     token is withdrawn then); owners, admins and support only;
+ *   · or the same link shown once to owners and admins, to pass on themselves (owner, 3 Dec 2026): a fresh
+ *     authenticator code each time, never for support, no email sent, a link that sets the password, the last one
+ *     stopped, recorded in both logs as a link made;
  *   · the console: both buttons where they belong and for whom, and the audit log in words.
  */
 import "dotenv/config";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { authenticator } from "otplib";
 import { execSync } from "node:child_process";
 import Module from "node:module";
 import path from "node:path";
@@ -276,6 +280,34 @@ async function main() {
     await staff("ADMIN");
     ok("console admins may send one too", (await workspace.consoleSendAdminReset(tenantId)).ok);
 
+    section("Workspace 360 › Make a password reset link to pass on");
+    const { sealForPlatform } = require("../src/lib/platform/kek") as typeof import("../src/lib/platform/kek");
+    await clearLimit();
+    mail.length = 0;
+    await staff("SUPPORT");
+    ok("support can't make one", !(await workspace.consoleMakeAdminResetLink(tenantId, "000000")).ok && (await control.platformAuditLog.count({ where: { action: "tenant.admin-reset" } })) === 0);
+    const manager = await staff("ADMIN");
+    ok("an admin with no authenticator: refused, nothing made", !(await workspace.consoleMakeAdminResetLink(tenantId, "")).ok && (await control.platformAuditLog.count({ where: { action: "tenant.admin-reset" } })) === 0);
+    const otp = authenticator.generateSecret();
+    await control.platformUser.update({ where: { id: manager.id }, data: { totpSecretCipher: sealForPlatform("staff-totp", otp), totpEnabledAt: new Date() } });
+    const wrong = await workspace.consoleMakeAdminResetLink(tenantId, authenticator.generate(otp) === "123456" ? "654321" : "123456");
+    ok("a wrong code: refused, nothing made", !wrong.ok && /code/.test(wrong.error) && (await control.platformAuditLog.count({ where: { action: "tenant.admin-reset" } })) === 0, wrong.ok ? "" : wrong.error);
+    const before = await ws.passwordResetToken.findFirst({ where: { userId: superAdmin.id, usedAt: null } });
+    const linkMade = await workspace.consoleMakeAdminResetLink(tenantId, authenticator.generate(otp));
+    const shown = linkMade.ok ? linkMade.data : null;
+    const shownToken = decodeURIComponent(/reset-password\?t=([^&\s]+)/.exec(shown?.url ?? "")?.[1] ?? "");
+    ok("with a right code: the link, shown to the admin", !!shown && shown.url.includes(`://zzassist.${PLATFORM_DOMAIN}`) && shown.url.includes("/reset-password?t=") && shown.name === "Zz Owner" && shown.to === "O•••@zzassist.example", JSON.stringify(linkMade));
+    ok("  no email sent", mail.length === 0);
+    const live = await ws.passwordResetToken.findMany({ where: { userId: superAdmin.id, usedAt: null } });
+    ok("  one live token, the link's — the last one no longer works", !!before && live.length === 1 && live[0]!.tokenHash === sha256(shownToken) && live[0]!.tokenHash !== before.tokenHash);
+    ok("  for 24 hours, as it says", !!shown && Math.abs(new Date(shown.expiresAt).getTime() - (Date.now() + 24 * 60 * 60_000)) < 60_000 && Math.abs(live[0]!.expiresAt.getTime() - new Date(shown!.expiresAt).getTime()) < 5_000);
+    const linkAudit = await control.platformAuditLog.findFirstOrThrow({ where: { action: "tenant.admin-reset" } });
+    ok("  in the platform's audit log as a link, by whom — never the link", linkAudit.actor === manager.id && (linkAudit.detail as { link?: boolean }).link === true && !JSON.stringify(linkAudit.detail).includes(shownToken));
+    const wsLinkAudit = await ws.auditLog.findFirst({ where: { entityId: superAdmin.id, entityLabel: { contains: "link made" } } });
+    ok("  and in the workspace's own: support made a link, naming the admin", !!wsLinkAudit && /link made by .+ support \(Zz Admin\) to pass on/.test(wsLinkAudit.entityLabel), wsLinkAudit?.entityLabel);
+    ok("  the audit log says a link was made", labels.auditSummary("tenant.admin-reset", { to: "O•••@x.example", link: true }, indiaClock) === "link made for O•••@x.example");
+    ok("not again within ten minutes, by email or link", !(await workspace.consoleSendAdminReset(tenantId)).ok && mail.length === 0);
+
     section("The console");
     ok(
       "the audit log in words",
@@ -295,7 +327,10 @@ async function main() {
     const signupsView = textOf(await renderPage(SignupsPage, {}, { stage: "never-verified" }));
     ok("Signups: a stuck signup offers a new code; one past its day says to sign up again", signupsView.includes("Send a new code") && signupsView.includes("Their signup page has run out"));
     const supportTab = textOf(await renderPage(WorkspacePage, { slug: "zzassist" }, { tab: "support" }));
-    ok("Workspace 360 › Support: sign-in help for support staff", supportTab.includes("Sign-in help") && supportTab.includes("Send a password reset"));
+    ok("Workspace 360 › Support: sign-in help for support staff", supportTab.includes("Sign-in help") && supportTab.includes("Send a password reset") && supportTab.includes("never to you"));
+    await staff("ADMIN");
+    const adminTab = textOf(await renderPage(WorkspacePage, { slug: "zzassist" }, { tab: "support" }));
+    ok("  admins are told they can make one to send", adminTab.includes("or made here for you to send them"));
     await staff("BILLING");
     const billingTab = textOf(await renderPage(WorkspacePage, { slug: "zzassist" }, { tab: "support" }).catch((e: Error) => e.message));
     ok("  not for billing staff", !billingTab.includes("Send a password reset"));

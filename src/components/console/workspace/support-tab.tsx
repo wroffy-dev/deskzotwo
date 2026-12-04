@@ -73,8 +73,12 @@ export function SupportTab({ header, support, caps }: { header: WorkspaceHeader;
       <SupportAccessCard header={header} support={support} caps={caps} />
 
       {caps.enter && header.tenant.status === "ACTIVE" && (
-        <Panel title="Sign-in help" description="When its super admin can't get in: a link to choose a new password, sent to their own address in the workspace — never to you.">
-          <AdminReset tenantId={header.tenant.id} workspace={header.tenant.name} />
+        <Panel title="Sign-in help" description={
+            caps.manage
+              ? "When its super admin can't get in: a link to choose a new password, sent to their own address in the workspace — or made here for you to send them."
+              : "When its super admin can't get in: a link to choose a new password, sent to their own address in the workspace — never to you."
+          }>
+          <AdminReset tenantId={header.tenant.id} workspace={header.tenant.name} canMakeLink={caps.manage} />
         </Panel>
       )}
 

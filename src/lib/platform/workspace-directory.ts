@@ -72,6 +72,8 @@ export type DirectoryRow = {
   grant: { level: "READONLY" | "ADMIN"; expiresAt: Date } | null;
   tags: string[];
   domains: number;
+  /** Where its database and its code run: a database server's name, or null for the CRM's own server. */
+  place: { database: string | null; code: string | null };
 };
 
 export type DirectoryPage = {
@@ -312,7 +314,7 @@ async function directoryRows(
   if (!ids.length) return [];
   const control = controlDb();
   const latest = latestOf(names);
-  const [tenants, standings, usage, grants, items, active] = await Promise.all([
+  const [tenants, standings, usage, grants, items, active, servers] = await Promise.all([
     control.tenant.findMany({
       where: { id: { in: ids } },
       select: {
@@ -331,6 +333,8 @@ async function directoryRows(
         entitlements: true,
         storageUsedBytes: true,
         storageMeasuredAt: true,
+        dbServerId: true,
+        appServerId: true,
         // The address links use: a primary that is live (one waiting or stopped is not served).
         domains: { where: { isPrimary: true, status: "ACTIVE" }, select: { host: true }, orderBy: { createdAt: "asc" } },
         _count: { select: { domains: true } },
@@ -348,7 +352,10 @@ async function directoryRows(
       select: { quantity: true, subscription: { select: { tenantId: true } }, plan: { select: { key: true, name: true } } },
     }),
     activeThisWeek(ids, now),
+    control.dbServer.findMany({ select: { id: true, name: true } }),
   ]);
+  const serverName = new Map(servers.map((s) => [s.id, s.name]));
+  const placeOf = (id: string | null) => (id === null ? null : (serverName.get(id) ?? "A server the CRM no longer knows"));
 
   // One grant is live at a time; should two overlap, the newest is the one that counts.
   const grantOf = new Map<string, DirectoryRow["grant"]>();
@@ -398,6 +405,7 @@ async function directoryRows(
         grant: grantOf.get(id) ?? null,
         tags: t.tags,
         domains: t._count.domains,
+        place: { database: placeOf(t.dbServerId), code: placeOf(t.appServerId) },
       },
     ];
   });

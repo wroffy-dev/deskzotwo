@@ -191,12 +191,42 @@ async function main() {
     // As the agent makes them (src/agent/agent.py `app_mac`), checked there against the same two.
     ok("signed the way the agent signs", apps.imageTokenOf("check") === "bkzGxl-d0LeF8MyacTKHB77_FncYUJfdaoHAksShUQ0" && apps.signWork("check", "1764600000", "10.2.0.4", '{"status": null}') === "KRpG04ncdK9h7JcuL2OMhp2yUeKK97QE3D50_ljnes8");
 
+    section("Redeploying one workspace's container");
+    ok("not one whose code runs in the CRM's own app", /redeploying the CRM is what updates it/.test(await refusal(() => apps.redeployWorkspaceApp(own))));
+    ok("none asked for yet: none shown, none told", (await apps.workspaceAppView(acme)).redeploy === null && (await say(up())).workspaces.every((w) => !("redeploy" in w)));
+    await say({ ...up(), error: "The CRM's Postgres doesn't answer." });
+    ok("not while its server has a problem", /doesn't answer/.test(await refusal(() => apps.redeployWorkspaceApp(acme))));
+    await say(up());
+    const asked = new Date();
+    const token = String(asked.getTime());
+    ok("asked for: says on which server", (await apps.redeployWorkspaceApp(acme, asked)).name === "US DB");
+    const toldAgain = await say(up());
+    ok("its agent is told, for that workspace only", toldAgain.workspaces.find((w) => w.id === acme)?.redeploy === token && toldAgain.workspaces.find((w) => w.id === beta)?.redeploy === undefined, toldAgain.workspaces);
+    ok("shown as under way until its container says it was made for it", (await apps.workspaceAppView(acme)).redeploy?.done === false);
+    ok("not again within two minutes", /under two minutes ago/.test(await refusal(() => apps.redeployWorkspaceApp(acme, new Date(asked.getTime() + 60_000)))));
+    await say(up({ redeploy: "12345" }));
+    ok("a container made for an older one isn't it", (await apps.workspaceAppView(acme)).redeploy?.done === false);
+    await say(up({ redeploy: token, healthy: false }));
+    ok("nor one not healthy yet", (await apps.workspaceAppView(acme)).redeploy?.done === false);
+    await say(up({ redeploy: "1; rm -rf /" }));
+    ok("a malformed one said back is not believed", (await apps.workspaceAppView(acme)).redeploy?.done === false);
+    await say(up({ redeploy: token }));
+    const redone = await apps.workspaceAppView(acme);
+    ok("done once it says so, healthy, and still serving", redone.redeploy?.done === true && redone.serving && redone.redeploy.at.getTime() === asked.getTime(), redone);
+    const later = new Date(asked.getTime() + 150_000);
+    await apps.redeployWorkspaceApp(acme, later);
+    ok("another after two minutes: the agent is told the new one", (await say(up({ redeploy: token }))).workspaces.find((w) => w.id === acme)?.redeploy === String(later.getTime()));
+    await control.tenant.update({ where: { id: beta }, data: { appServerId: null, appPort: null } });
+    ok("not once its code has come back", /redeploying the CRM/.test(await refusal(() => apps.redeployWorkspaceApp(beta))));
+    await control.tenant.update({ where: { id: beta }, data: { appServerId: us, appPort: b.appPort } });
+
     section("Restores, and back");
     ok("a restore of it is refused", /code runs on another server/.test((await apps.appElsewhere(acme)) ?? ""));
     ok("and one of everything", /code runs on another server/.test((await apps.appElsewhere(null)) ?? ""));
     ok("not of one that is here", (await apps.appElsewhere(own)) === null);
     await apps.setWorkspaceApp(acme, false);
     ok("brought back", (await row(acme)).appServerId === null && (await remote()) === undefined && (await apps.appElsewhere(acme)) === null);
+    ok("its last redeploy forgotten with it", (await control.tenant.findUniqueOrThrow({ where: { id: acme }, select: { appRedeployAt: true } })).appRedeployAt === null);
     ok("not twice", /already/.test(await refusal(() => apps.setWorkspaceApp(acme, false))));
     await apps.setWorkspaceApp(acme, true);
     ok("its port is given again", (await row(acme)).appPort === a.appPort);
