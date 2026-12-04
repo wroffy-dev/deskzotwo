@@ -2136,6 +2136,45 @@ model IndiamartEnquiry {
   @@map("indiamart_enquiries")
 }
 
+/// The company's JustDial listing (owner, 4 Dec 2026 — src/lib/justdial): the secret address JustDial sends each
+/// enquiry to, which its account manager sets up. JustDial has no key to give and signs nothing, so the address is the
+/// whole of it. One a workspace.
+model JustdialConnection {
+  id            String    @id @default("default")
+  active        Boolean   @default(true)
+  /// The address's secret: its digest, to find the connection; encrypted, to show the address again.
+  pushTokenHash String    @unique
+  pushTokenEnc  String
+  /// Who new enquiries go to. Null: the lead assignment rules, as a website's do.
+  ownerUserId   String?
+  lastPushAt    DateTime?
+  /// What went wrong with the last enquiry JustDial sent, in words, until one goes right.
+  lastError     String?
+  connectedById String?
+  connectedAt   DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("justdial_connections")
+}
+
+/// Each JustDial enquiry brought in, once — by JustDial's leadid — so one sent twice makes one lead. Written with the
+/// lead it made, in one transaction.
+model JustdialEnquiry {
+  /// JustDial's leadid.
+  jdLeadId   String   @id
+  /// What they looked for — JustDial's category.
+  category   String?
+  /// created, duplicate, reseller, contact (no leads in the plan), refused or skipped (nothing to reach them by).
+  outcome    String
+  leadId     String?
+  contactId  String?
+  note       String?
+  receivedAt DateTime @default(now())
+
+  @@index([receivedAt])
+  @@map("justdial_enquiries")
+}
+
 /// The company's 99acres account (owner, 4 Dec 2026 — src/lib/99acres): the sign-in 99acres' lead API asks for, the
 /// password kept encrypted with the workspace's key, read every fifteen minutes for new enquiries. One a workspace.
 model NinetyNineAcresConnection {
@@ -17533,6 +17572,8 @@ enum LeadSource {
   LIVE_CHAT
   /// A buyer's enquiry from the company's IndiaMART Lead Manager (src/lib/indiamart).
   INDIAMART
+  /// Somebody who found the company's JustDial listing and asked (src/lib/justdial).
+  JUSTDIAL
   /// A property enquiry from the company's 99acres listings (src/lib/99acres).
   NINETY_NINE_ACRES
   /// A property enquiry from the company's MagicBricks listings (src/lib/magicbricks).

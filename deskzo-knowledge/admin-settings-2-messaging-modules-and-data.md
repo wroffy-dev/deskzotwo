@@ -27,6 +27,7 @@ A: The Leads group has:
 - **Lead assignment** — who a new lead goes to: round robin, fewest open leads, or by brand, designation, source or state.
 - **Lead capture API** — keys for your websites to send enquiries in as leads.
 - **IndiaMART** — connect your IndiaMART Lead Manager so every buyer enquiry comes into Leads on its own (India only).
+- **JustDial** — connect your JustDial listing so every enquiry on it comes into Leads the moment it's made (India only).
 - **Developers & API** — keys for the public API, for Zapier, Make or your own systems.
 The Leads guide covers the pipeline and lead assignment in detail.
 
@@ -41,6 +42,16 @@ A: Connect IndiaMART first. Then copy the push address from Settings → IndiaMA
 
 ## Q: IndiaMART says "no longer accepts the key". What do I do?
 A: IndiaMART expires a key that goes unused for seven days, and the old key when a new one is made. Generate the current key in Lead Manager → Import/Export Leads → Pull API and paste it in Settings → IndiaMART. Deskzo then reads in the enquiries from the time the key wasn't working, so none are missed.
+
+## Q: How do I bring JustDial enquiries into Deskzo?
+A: JustDial has no key to paste. It sends each enquiry on your listing to an address you give it.
+1. In Deskzo, go to Settings › JustDial and click **Make the address**.
+2. Click **Copy an email to JustDial** and send it to your JustDial account manager. The email has the address and asks them to switch on lead delivery for your listing. JustDial's lead delivery is part of its paid listings.
+3. Choose who enquiries go to: the lead assignment rules, as a website's enquiries do, or one person.
+Once JustDial sets it up, each enquiry comes into Leads the moment it's made, marked with the source **JustDial**. The lead has the person's name and mobile, what they looked for, and where. It is matched, assigned and scored as a website enquiry is. An enquiry JustDial sends twice still becomes only one lead. Settings › JustDial shows when the last one arrived. Opening the address in a browser answers NO LEADID, which shows the address is working. You need the **Change organisation settings** permission.
+
+## Q: Someone else has our JustDial address. What do I do?
+A: Anybody with the address can send leads in. Go to Settings › JustDial and click **Make a new address**. The old address stops working at once. Send the new one to your JustDial account manager; no enquiry comes in until they change it.
 
 ## Q: How do I connect Knowlarity for cloud calling?
 A: Deskzo works with one cloud calling account at a time: CallerDesk or Knowlarity. To move from one to the other, disconnect the first. The calls it already logged stay.

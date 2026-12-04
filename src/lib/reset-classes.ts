@@ -68,6 +68,8 @@ export const SETUP_MODELS = {
     // The company's IndiaMART Lead Manager key and push address (src/lib/indiamart). Where its reads had got to stays,
     // so old enquiries don't come back as new leads.
     "IndiamartConnection",
+    // The company's JustDial listing's secret address (src/lib/justdial) — kept, so what JustDial was given stays right.
+    "JustdialConnection",
     // The company's 99acres sign-in (src/lib/99acres). Where its reads had got to stays, so old enquiries don't come back.
     "NinetyNineAcresConnection",
     // The company's MagicBricks Pull API key and push address (src/lib/magicbricks). Where its reads had got to stays,
@@ -267,6 +269,8 @@ export const RECORD_MODELS = [
   "WebsiteEnquiry",
   // Which IndiaMART enquiries were brought in (src/lib/indiamart): with the leads they made.
   "IndiamartEnquiry",
+  // Which JustDial enquiries were brought in (src/lib/justdial): with the leads they made.
+  "JustdialEnquiry",
   // Which 99acres enquiries were brought in (src/lib/99acres): with the leads they made.
   "NinetyNineAcresEnquiry",
   // Which MagicBricks enquiries were brought in (src/lib/magicbricks): with the leads they made.

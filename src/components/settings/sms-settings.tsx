@@ -228,10 +228,12 @@ function UseRow({ use, view, onSaved }: { use: SmsUseDefinition; view: SmsSettin
   const listed = view.templates ?? [];
   const unlisted = templateId && !listed.some((t) => t.id === templateId);
   const hoursChanged = use.key === "remind.appointment" && hours.join() !== appointmentHours(saved.options).join();
+  const shown = !twilio && preview && preview.id === templateId ? preview : null;
+  // The same template chosen again after its words changed on MSG91: saving reads them in.
+  const reworded = !!shown && !!saved.text && shown.id === saved.templateId && shown.text !== saved.text;
   const changed = twilio
     ? enabled !== saved.enabled || words.trim() !== (saved.twilioText ?? "") || hoursChanged
-    : enabled !== saved.enabled || templateId !== (saved.templateId ?? "") || hoursChanged;
-  const shown = !twilio && preview && preview.id === templateId ? preview : null;
+    : enabled !== saved.enabled || templateId !== (saved.templateId ?? "") || reworded || hoursChanged;
   const problem = twilio ? (enabled || words.trim() ? twilioWordsProblem(use, words) : null) : shown ? smsTemplateProblem(use, shown) : null;
   const wordVariables = twilio ? [...new Set([...words.matchAll(/##([A-Za-z0-9_]+)##/g)].map((m) => m[1]))] : [];
 
