@@ -432,6 +432,22 @@ export async function saveManagedDbServer(
   return { id: row.id, name, status, error, network, created: !existing };
 }
 
+/**
+ * A database server's name, as the console and the workspaces' pages show it (owner, 4 Dec 2026: "server wgaera ka naam
+ * bhi change kr paye"). Only the name: workspaces find it by its id, never by its name.
+ */
+export async function renameDbServer(id: string, name: unknown): Promise<{ name: string; was: string }> {
+  const clean = String(name ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, NAME_MAX);
+  if (clean.length < 2) throw new DbServerRefused("Give it a name of two letters or more.");
+  const db = controlDb();
+  const row = await db.dbServer.findUnique({ where: { id: String(id ?? "") }, select: { id: true, name: true } });
+  if (!row) throw new DbServerRefused("That database server is gone.");
+  const twin = await db.dbServer.findFirst({ where: { name: clean, id: { not: row.id } }, select: { id: true } });
+  if (twin) throw new DbServerRefused(`Another database server is called ${clean} already.`);
+  await db.dbServer.update({ where: { id: row.id }, data: { name: clean } });
+  return { name: clean, was: row.name };
+}
+
 /** Connects again and records how it went. */
 export async function checkDbServer(id: string): Promise<DbServerRow> {
   forgetDbServerAddresses();

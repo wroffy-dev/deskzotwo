@@ -132,6 +132,11 @@ async function main() {
     check("its address can't change with a workspace there", /can't change now/.test(await refusal(() => save({ id: first1.id, host: "deskzo-in3.check.test", password: "" }))));
     const renamed = await save({ id: first1.id, host: "deskzo-in2.check.test", name: "Azure Mumbai", password: "" });
     check("but its name and login can", renamed.name === "Azure Mumbai");
+    const named = await dbs.renameDbServer(first1.id, "  Azure Pune  ");
+    check("renamed alone, trimmed, saying what it was", named.name === "Azure Pune" && named.was === "Azure Mumbai");
+    check("a name another one has is refused", /called Agent's already/.test(await refusal(() => dbs.renameDbServer(first1.id, "Agent's"))));
+    check("a one-letter name is refused", /two letters/.test(await refusal(() => dbs.renameDbServer(first1.id, "x"))));
+    check("its address untouched by a rename", decodeURIComponent(new URL(openForPlatform("db-server", (await control.dbServer.findUniqueOrThrow({ where: { id: first1.id } })).provisionerCipher!)).password) === PASS);
     await control.dbServer.update({ where: { id: first1.id }, data: { status: "READY" } });
     check("workspaces' code can't run on it", /managed database: it holds databases only/.test(await refusal(() => apps.setAppServer(first1.id, true))));
     await control.tenant.delete({ where: { id: "t_managed" } });

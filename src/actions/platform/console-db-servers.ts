@@ -3,7 +3,7 @@
 import type { ConsoleResult } from "@/actions/platform/console";
 import { MANAGERS, consoleAudit, consoleRefusal } from "@/lib/platform/console-guard";
 import { appWorkUrl, listAppServers, setAppServer, type AppServerRow } from "@/lib/platform/app-servers";
-import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, saveManagedDbServer, setDbServerPlacement, type DbServerRow, type DbServerState } from "@/lib/platform/db-servers";
+import { DbServerRefused, addDbServer, checkDbServer, listDbServers, removeDbServer, renameDbServer, saveManagedDbServer, setDbServerPlacement, type DbServerRow, type DbServerState } from "@/lib/platform/db-servers";
 import { StaffRefused, requireStaff, type Staff } from "@/lib/platform/staff-session";
 
 /**
@@ -67,6 +67,15 @@ export async function consoleSaveManagedDbServer(input: {
       ...(typeof input?.password === "string" && input.password ? { passwordSet: true } : {}),
     });
     return { id: saved.id, status: saved.status, error: saved.error, network: saved.network };
+  });
+}
+
+/** A database server's name (ours or managed). Audited. */
+export async function consoleRenameDbServer(id: string, name: string): Promise<ConsoleResult<{ name: string }>> {
+  return run(async (staff) => {
+    const r = await renameDbServer(String(id ?? ""), name);
+    await consoleAudit(staff, "dbServer.rename", { id: String(id ?? ""), name: r.name, was: r.was });
+    return { name: r.name };
   });
 }
 
