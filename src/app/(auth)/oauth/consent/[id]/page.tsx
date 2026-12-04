@@ -72,11 +72,11 @@ export default async function ConsentPage({ params }: { params: Promise<{ id: st
             <>
               <dl className="space-y-1.5 rounded-lg border border-line bg-surface-sunken px-3.5 py-3 text-sm">
                 <div className="flex gap-2">
-                  <dt className="w-28 shrink-0 text-muted">App</dt>
+                  <dt className="w-36 shrink-0 text-muted">App</dt>
                   <dd className="min-w-0 break-words text-text">{request.client.name}{request.client.uri ? ` · ${request.client.uri}` : ""}</dd>
                 </div>
                 <div className="flex gap-2">
-                  <dt className="w-28 shrink-0 text-muted">Sends you back to</dt>
+                  <dt className="w-36 shrink-0 text-muted">Sends you back to</dt>
                   <dd className="min-w-0 break-all font-mono text-xs text-text">{backHost}</dd>
                 </div>
               </dl>
