@@ -187,8 +187,8 @@ export function RenewalsTable({
         )}
       </BulkBar>
 
-      {/* Below xl (owner, 29 Nov 2026), a card a subscription: who, how long is left, what, when, worth, whose, where it's got to — and the four things to do. */}
-      <Card className="divide-y divide-line p-0 xl:hidden">
+      {/* Below lg (owner, 29 Nov 2026), a card a subscription: who, how long is left, what, when, worth, whose, where it's got to — and the four things to do. */}
+      <Card className="divide-y divide-line p-0 lg:hidden">
         {renewals.map((r) => {
           const left = r.endDate ? daysUntil(new Date(r.endDate)) : null;
           const leftTone = r.renewedBy ? "bg-success-bg text-success" : left === null ? "bg-surface-sunken text-muted" : left <= 7 ? "bg-danger-bg text-danger" : left <= 30 ? "bg-warning-bg text-warning" : "bg-surface-sunken text-muted";
@@ -245,7 +245,7 @@ export function RenewalsTable({
         {renewals.length === 0 && <p className="px-4 py-8 text-center text-sm text-subtle">No subscriptions with an expiry date match this filter.</p>}
       </Card>
 
-      <Card className="max-xl:hidden">
+      <Card className="max-lg:hidden">
         <div className="overflow-x-auto">
           <ColumnsTable columns={cols} className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">

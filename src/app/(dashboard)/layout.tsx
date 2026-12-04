@@ -536,11 +536,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </div>
 
       {/*
-        Hidden below `xl`. On a laptop the content column is already the narrow part, and taking
-        another twenty rem out of it to hold a calculator would make every table worse in exchange
-        for a convenience. The tools it offers all have pages of their own.
+        Hidden below `lg`, where the pages list cards rather than tables. From `lg` it shows with the
+        tables (owner, 5 Dec 2026): it used to wait for `xl`, but a laptop at 125% zoom or display
+        scaling, or with Edge's sidebar open, is narrower than that, and the whole workspace fell back
+        to its tablet layout there — cards for tables, no Columns picker, no rail. Shut, it is a strip
+        of icons; an open panel takes twenty rem, and the tables scroll sideways when that leaves them short.
       */}
-      <div className="hidden xl:block">
+      <div className="hidden lg:block">
         <SideRail
           copilot={!!copilot}
           unreadUpdates={unreadUpdates.company}
@@ -566,7 +568,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
       </div>
 
-      {/* The Contact Support dialog; its button is on the tool rail from xl, and at the foot of the sidebar below it. */}
+      {/* The Contact Support dialog; its button is on the tool rail from lg, and at the foot of the sidebar below it. */}
       {supportLauncher && <SupportLauncher state={supportLauncher} />}
 
       {/* A chat that @mentions this person opens in the corner, on any page (src/components/chat/chat-mention-windows.tsx). */}

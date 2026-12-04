@@ -184,7 +184,7 @@ export function DocumentRows({
         On a phone (owner, 29 Nov 2026: "optimize these mobile view"), a card a document: its number and status, who it's
         for, the date and the amount — the table showed three columns of eight and scrolled sideways for the rest.
       */}
-      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:hidden">
         {documents.map((doc) => {
           const needsSignOff = (approvalRequiredIds ? approvalRequiredIds.includes(doc.id) : approvalEnabled) && doc.approvalStatus && doc.approvalStatus !== "APPROVED";
           return (
@@ -210,7 +210,7 @@ export function DocumentRows({
         {documents.length === 0 && <li className="px-4 py-10 text-center text-subtle">Nothing here yet.</li>}
       </ul>
 
-      <div className="hidden overflow-x-auto rounded-xl border border-line bg-surface xl:block">
+      <div className="hidden overflow-x-auto rounded-xl border border-line bg-surface lg:block">
         <ColumnsTable columns={cols} className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>{cols.arrange(<>

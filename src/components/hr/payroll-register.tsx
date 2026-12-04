@@ -159,16 +159,16 @@ export function PayrollRegister({
           <span className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              <span className="max-xl:hidden">{withWarnings} payslip(s) have something worth reading before you lock the month — hover the ⚠ on the row.</span>
-              <span className="xl:hidden">{withWarnings} payslip(s) need a look before you lock the month. Tap one to see why.</span>
+              <span className="max-lg:hidden">{withWarnings} payslip(s) have something worth reading before you lock the month — hover the ⚠ on the row.</span>
+              <span className="lg:hidden">{withWarnings} payslip(s) need a look before you lock the month. Tap one to see why.</span>
             </span>
           </span>
         </Card>
       )}
 
       <Card className="overflow-hidden p-0">
-        {/* Below xl (owner, 29 Nov 2026), a row a payslip with net on the right; a tap shows every figure. */}
-        <ul className="divide-y divide-line xl:hidden">
+        {/* Below lg (owner, 29 Nov 2026), a row a payslip with net on the right; a tap shows every figure. */}
+        <ul className="divide-y divide-line lg:hidden">
           {run.payslips.map((s) => {
             const deductions = num(s.grossEarnings) - num(s.netPay);
             return (
@@ -197,7 +197,7 @@ export function PayrollRegister({
           })}
           {run.payslips.length === 0 && <li className="px-4 py-8 text-center text-sm text-subtle">Nothing calculated for this month yet.</li>}
         </ul>
-        <div className="overflow-x-auto max-xl:hidden">
+        <div className="overflow-x-auto max-lg:hidden">
           <table className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
               <tr>

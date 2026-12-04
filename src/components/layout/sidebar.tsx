@@ -202,7 +202,7 @@ export function Sidebar({
   /** Controls the header has no room for on a phone (the theme), shown at the foot of the menu drawer. */
   drawerExtras?: React.ReactNode;
   /**
-   * Whether to offer "Contact Support" at the foot of the menu, below xl (the tool rail has it from xl) —
+   * Whether to offer "Contact Support" at the foot of the menu, below lg (the tool rail has it from lg) —
    * the layout's answer from `supportLauncherState()`. The dialog itself is the layout's
    * (src/components/support/support-launcher.tsx).
    */
@@ -318,7 +318,7 @@ export function Sidebar({
 
   /**
    * "Contact Support", at the foot of the menu: the platform's help desk, not a page of this workspace.
-   * From xl the tool rail on the right has it as an icon, so the rail's copy of the menu hides it there.
+   * From lg the tool rail on the right has it as an icon, so the rail's copy of the menu hides it there.
    */
   function supportButton(isCollapsed: boolean, beforeOpen?: () => void, className?: string) {
     return (
@@ -640,7 +640,7 @@ export function Sidebar({
           </button>
         </div>
         {renderNav(collapsed, "side")}
-        {support && <div className="border-t border-line p-2 xl:hidden">{supportButton(collapsed)}</div>}
+        {support && <div className="border-t border-line p-2 lg:hidden">{supportButton(collapsed)}</div>}
       </aside>
 
       {mobileOpen && (

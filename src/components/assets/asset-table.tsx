@@ -17,8 +17,8 @@ type Asset = Awaited<ReturnType<typeof listAssets>>[number];
 export function AssetTable({ assets, emptyHint }: { assets: Asset[]; emptyHint?: string }) {
   return (
     <Card className="overflow-hidden p-0">
-      {/* Below xl (owner, 29 Nov 2026), a card an asset: tag and type, status, name, whose, who has it, and cover when it runs short. */}
-      <ul className="divide-y divide-line xl:hidden">
+      {/* Below lg (owner, 29 Nov 2026), a card an asset: tag and type, status, name, whose, who has it, and cover when it runs short. */}
+      <ul className="divide-y divide-line lg:hidden">
         {assets.map((a) => {
           const cover = coverState(a);
           const short = cover.key === "EXPIRED" || (cover.daysLeft !== null && cover.daysLeft >= 0 && cover.daysLeft <= 30);
@@ -50,7 +50,7 @@ export function AssetTable({ assets, emptyHint }: { assets: Asset[]; emptyHint?:
         })}
         {assets.length === 0 && <li className="px-4 py-10 text-center text-sm text-subtle">{emptyHint ?? "Nothing here yet."}</li>}
       </ul>
-      <div className="overflow-x-auto max-xl:hidden">
+      <div className="overflow-x-auto max-lg:hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>
