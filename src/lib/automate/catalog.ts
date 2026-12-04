@@ -8,6 +8,8 @@ import { FIELD_HINTS, humanize, type FieldKind, type RecordKind } from "@/lib/au
 import type { ActionRisk } from "@/lib/automate/action-types";
 import { connectorLevelOf, connectorRefusal } from "@/lib/automate/limits";
 import { limitsHere } from "@/lib/automate/usage";
+import { getModuleDefinition } from "@/lib/modules";
+import { switchedOn } from "@/lib/modules-access";
 
 /**
  * Everything the builder offers (Deskzo Automate, Phase 3), as plain data for the browser: the
@@ -34,7 +36,11 @@ export type FieldSpec = {
 };
 
 export type ActionSpec = { key: string; label: string; description: string; module: string; risk: ActionRisk; available: boolean; why: string | null; fields: FieldSpec[]; outputs: string[]; liveInTest: boolean };
-export type TriggerSpec = { type: string; label: string; group: string; event: boolean; paths: { ref: string; label: string }[] };
+/**
+ * `offered: false` — its module waits to be installed and isn't (src/lib/automate/triggers.ts `module`): kept in the
+ * catalogue so a workflow already using it still reads its fields, left out of the pickers for anything new.
+ */
+export type TriggerSpec = { type: string; label: string; group: string; event: boolean; paths: { ref: string; label: string }[]; offered?: false };
 export type Catalog = {
   triggers: TriggerSpec[];
   actions: ActionSpec[];
@@ -53,6 +59,15 @@ export type Catalog = {
 const GROUPS: Record<string, string> = { schedule: "Time", manual: "Time", webhook: "Outside apps", lead: "Leads", ticket: "Tickets", document: "Money", invoice: "Money", payment: "Money", order: "Orders", renewal: "Orders", form: "Forms and bookings", booking: "Forms and bookings", task: "Tasks", person: "People", website: "Leads", smartlist: "Smart Lists" };
 
 type JsonProp = { type?: string; enum?: string[]; default?: unknown; minimum?: number; maximum?: number; maxLength?: number; format?: string; items?: JsonProp };
+
+/** The triggers whose module waits to be installed from Settings › Marketplace and isn't (`offUntilInstalled`). */
+export async function triggersWaitingToInstall(): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const t of TRIGGERS) {
+    if (t.module && getModuleDefinition(t.module)?.offUntilInstalled && !(await switchedOn(t.module))) out.add(t.type);
+  }
+  return out;
+}
 
 /** An action's fields, from its input schema and the builder's hints. */
 export function fieldsOf(key: string, input: z.ZodType): FieldSpec[] {
@@ -108,6 +123,7 @@ export async function builderCatalog(ownerId: string): Promise<Catalog> {
     db.productFamily.findMany({ orderBy: [{ brand: { name: "asc" } }, { name: "asc" }], select: { name: true, brand: { select: { name: true } } } }).catch(() => []),
   ]);
   const limits = await limitsHere();
+  const waiting = await triggersWaitingToInstall();
   const actions: ActionSpec[] = [];
   for (const action of ACTIONS) {
     // The least the action needs: a webhook call to an address is level 0 whatever a saved connection would need.
@@ -126,7 +142,14 @@ export async function builderCatalog(ownerId: string): Promise<Catalog> {
     });
   }
   return {
-    triggers: TRIGGERS.map((t) => ({ type: t.type, label: t.label, group: GROUPS[t.type.split(".")[0]!] ?? "Other", event: t.event, paths: triggerPaths(t.type) })),
+    triggers: TRIGGERS.map((t) => ({
+      type: t.type,
+      label: t.label,
+      group: GROUPS[t.type.split(".")[0]!] ?? "Other",
+      event: t.event,
+      paths: triggerPaths(t.type),
+      ...(waiting.has(t.type) ? { offered: false as const } : {}),
+    })),
     actions,
     people,
     connections,

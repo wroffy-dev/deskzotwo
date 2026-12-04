@@ -3,6 +3,7 @@ import { clearWorkspaceValues, splitProblems, type Cleared } from "@/lib/automat
 import { validateDefinition, type DefinitionProblem } from "@/lib/automate/validate";
 import { ACTIONS, actorRefusal } from "@/lib/automate/registry";
 import { draftingSystemPrompt, PROPOSE_WORKFLOW } from "@/lib/automate/ai/prompt";
+import { triggersWaitingToInstall } from "@/lib/automate/catalog";
 import { draftingTurn, DraftingRefusal, type DraftingOutcome } from "@/lib/automate/ai/model";
 import type { ToolCall, Turn } from "@/lib/copilot/types";
 
@@ -103,7 +104,7 @@ export async function draftWithAI(input: { userId: string; description: string; 
   if (description.length < 10) throw new DraftingRefusal("Say a little more about what should happen — what starts it, and what it does.");
   if (description.length > MAX_DESCRIPTION) throw new DraftingRefusal(`Keep the description under ${MAX_DESCRIPTION.toLocaleString("en-IN")} characters.`);
 
-  const system = draftingSystemPrompt(await availableActions(input.userId));
+  const system = draftingSystemPrompt(await availableActions(input.userId), await triggersWaitingToInstall());
   const history: Turn[] = [{ role: "user", text: description }];
   // For whoever shows the job as it goes (src/lib/ai/teammate-work.ts): 1 — drafting; 2 — a draft came back, being checked.
   await input.onStage?.(1);

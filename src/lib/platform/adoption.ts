@@ -1,7 +1,7 @@
 import type { Prisma } from "@deskzo/control-client";
 import { db } from "@/lib/db";
 import { entitledModuleKeys } from "@/lib/entitlements";
-import { getModuleDefinition } from "@/lib/modules";
+import { switchedOnFrom } from "@/lib/modules";
 import { PEOPLE_ONLY } from "@/lib/people";
 import { areaOf } from "@/lib/platform/adoption-areas";
 import { controlDb } from "@/lib/platform/control-db";
@@ -34,8 +34,8 @@ const addDays = (key: string, n: number) => keyOf(new Date(dateOf(key).getTime()
 
 /** The modules in its plan and not switched off by the company. */
 async function modulesOn(tenant: Tenant): Promise<string[]> {
-  const off = new Set((await db.systemModule.findMany({ where: { enabled: false }, select: { key: true } })).map((r) => r.key));
-  return entitledModuleKeys(tenant.entitlements, tenant.country).filter((key) => getModuleDefinition(key)?.core || !off.has(key));
+  const switches = new Map((await db.systemModule.findMany({ select: { key: true, enabled: true } })).map((r) => [r.key, r.enabled]));
+  return entitledModuleKeys(tenant.entitlements, tenant.country).filter((key) => switchedOnFrom(key, switches));
 }
 
 /** Runs with the workspace's database current (inside `forEachTenant`). */

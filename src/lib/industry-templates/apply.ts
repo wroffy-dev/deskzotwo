@@ -5,6 +5,7 @@ import { keyFromLabel, type CustomFieldOption } from "@/lib/custom-fields/rules"
 import { CUSTOM_FIELD_ENTITY_MODULES } from "@/lib/custom-fields/rules";
 import { planTemplate, type CurrentState, type TemplatePlan } from "@/lib/industry-templates/plan";
 import type { IndustryTemplate } from "@/lib/industry-templates/catalogue";
+import { switchedOnFrom } from "@/lib/modules";
 
 /**
  * Reading a workspace for a template, and carrying a plan out — through whichever client is given: the
@@ -38,7 +39,8 @@ export async function readCurrent(client: PrismaClient, template: IndustryTempla
     seen.add(s.status);
     firstOfStatus.add(s.id);
   }
-  const on = (key: string) => switches.find((m) => m.key === key)?.enabled ?? true;
+  const switchRows = new Map(switches.map((m) => [m.key, m.enabled]));
+  const on = (key: string) => switchedOnFrom(key, switchRows);
   const available = (key: string) => entitled(key) && on(key);
   return {
     stages: stages.map((s) => ({
