@@ -20,7 +20,16 @@ const FONTS: Record<string, string> = {
   rounded: "ui-rounded, 'SF Pro Rounded', ui-sans-serif, system-ui, sans-serif",
 };
 
-type Ctx = { accent: string };
+type Ctx = { accent: string; base: string };
+
+/**
+ * A link on the site, as rendered: the site's own paths under `base` when the site is shown somewhere other than its
+ * own address (a design's preview on deskzo.com/sites/<design>), so its menu and buttons stay inside the preview.
+ */
+function at(href: string, ctx: Ctx): string {
+  if (!ctx.base || !href.startsWith("/") || href.startsWith("//")) return href;
+  return href === "/" ? ctx.base : `${ctx.base}${href}`;
+}
 
 function external(href: string): boolean {
   return /^https?:/i.test(href);
@@ -28,8 +37,9 @@ function external(href: string): boolean {
 
 function Action({ action, ctx, quiet }: { action: SiteAction | undefined; ctx: Ctx; quiet?: boolean }) {
   if (!action || action.kind !== "link" || !action.label) return null;
-  const href = safeHref(action.href);
-  if (!href) return null;
+  const safe = safeHref(action.href);
+  if (!safe) return null;
+  const href = at(safe, ctx);
   const style: CSSProperties = quiet ? { borderColor: ctx.accent, color: ctx.accent } : { background: ctx.accent, color: "#fff" };
   return (
     <a href={href} {...(external(href) ? { rel: "nofollow noopener noreferrer" } : {})} className={`inline-flex min-h-11 items-center rounded-lg px-5 text-[15px] font-semibold ${quiet ? "border-2" : ""}`} style={style}>
@@ -38,7 +48,7 @@ function Action({ action, ctx, quiet }: { action: SiteAction | undefined; ctx: C
   );
 }
 
-function Inline({ value }: { value: RichInline }) {
+function Inline({ value, ctx }: { value: RichInline; ctx: Ctx }) {
   if (typeof value === "string") return <>{value}</>;
   return (
     <>
@@ -46,7 +56,8 @@ function Inline({ value }: { value: RichInline }) {
         let node: ReactNode = span.text;
         if (span.strong) node = <strong>{node}</strong>;
         if (span.em) node = <em>{node}</em>;
-        const href = span.href ? safeHref(span.href) : null;
+        const safe = span.href ? safeHref(span.href) : null;
+        const href = safe ? at(safe, ctx) : null;
         return href ? (
           <a key={i} href={href} className="underline" {...(external(href) ? { rel: "nofollow noopener noreferrer" } : {})}>
             {node}
@@ -59,7 +70,7 @@ function Inline({ value }: { value: RichInline }) {
   );
 }
 
-function Rich({ nodes }: { nodes: RichNode[] }) {
+function Rich({ nodes, ctx }: { nodes: RichNode[]; ctx: Ctx }) {
   return (
     <div className="space-y-4 text-[17px] leading-relaxed text-neutral-700">
       {nodes.map((n, i) => {
@@ -67,9 +78,9 @@ function Rich({ nodes }: { nodes: RichNode[] }) {
           case "heading":
             return n.level === 2 ? <h2 key={i} className="text-2xl font-semibold text-neutral-900">{n.text}</h2> : <h3 key={i} className="text-xl font-semibold text-neutral-900">{n.text}</h3>;
           case "paragraph":
-            return <p key={i}><Inline value={n.text} /></p>;
+            return <p key={i}><Inline ctx={ctx} value={n.text} /></p>;
           case "list": {
-            const items = n.items.map((it, j) => <li key={j}><Inline value={it} /></li>);
+            const items = n.items.map((it, j) => <li key={j}><Inline ctx={ctx} value={it} /></li>);
             return n.ordered ? <ol key={i} className="list-decimal space-y-1 pl-6">{items}</ol> : <ul key={i} className="list-disc space-y-1 pl-6">{items}</ul>;
           }
           case "table":
@@ -77,12 +88,12 @@ function Rich({ nodes }: { nodes: RichNode[] }) {
               <div key={i} className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-[15px]">
                   <thead><tr>{n.columns.map((c, j) => <th key={j} className="border-b p-2 font-semibold">{c}</th>)}</tr></thead>
-                  <tbody>{n.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="border-b p-2"><Inline value={c} /></td>)}</tr>)}</tbody>
+                  <tbody>{n.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} className="border-b p-2"><Inline ctx={ctx} value={c} /></td>)}</tr>)}</tbody>
                 </table>
               </div>
             );
           case "note":
-            return <p key={i} className="rounded-lg bg-neutral-100 p-4"><Inline value={n.text} /></p>;
+            return <p key={i} className="rounded-lg bg-neutral-100 p-4"><Inline ctx={ctx} value={n.text} /></p>;
           default:
             return null;
         }
@@ -161,7 +172,7 @@ function Block({ block, ctx, first }: { block: SiteBlock; ctx: Ctx; first: boole
         <Section ctx={ctx} id={block.props.anchor}>
           <div className="max-w-3xl space-y-5">
             {block.props.heading && (level === 1 ? <h1 className="text-4xl font-bold text-neutral-900">{block.props.heading}</h1> : <h2 className="text-3xl font-bold text-neutral-900">{block.props.heading}</h2>)}
-            <Rich nodes={block.props.content} />
+            <Rich nodes={block.props.content} ctx={ctx} />
           </div>
         </Section>
       );
@@ -218,7 +229,7 @@ function Block({ block, ctx, first }: { block: SiteBlock; ctx: Ctx; first: boole
             <h2 className="text-3xl font-bold">{block.props.heading}</h2>
             {block.props.body && <p className="text-lg opacity-90">{block.props.body}</p>}
             {block.props.primary?.kind === "link" && safeHref(block.props.primary.href) && (
-              <a href={safeHref(block.props.primary.href)!} className="inline-flex min-h-11 items-center rounded-lg bg-white px-5 font-semibold" style={{ color: ctx.accent }}>
+              <a href={at(safeHref(block.props.primary.href)!, ctx)} className="inline-flex min-h-11 items-center rounded-lg bg-white px-5 font-semibold" style={{ color: ctx.accent }}>
                 {block.props.primary.label}
               </a>
             )}
@@ -240,20 +251,19 @@ function Block({ block, ctx, first }: { block: SiteBlock; ctx: Ctx; first: boole
   }
 }
 
-export function SiteView({ spec, page, banner }: { spec: WebsiteSpec; page: SitePage; banner?: ReactNode }) {
-  const ctx: Ctx = { accent: spec.theme.accent };
+export function SiteView({ spec, page, banner, base = "" }: { spec: WebsiteSpec; page: SitePage; banner?: ReactNode; base?: string }) {
+  const ctx: Ctx = { accent: spec.theme.accent, base };
   const nav = navOf(spec);
   return (
-    <div className="min-h-screen bg-white text-neutral-900" style={{ fontFamily: FONTS[spec.theme.font] ?? FONTS.inter }}>
+    <div className={`${base ? "" : "min-h-screen "}bg-white text-neutral-900`} style={{ fontFamily: FONTS[spec.theme.font] ?? FONTS.inter }}>
       {banner}
       <header className="border-b border-neutral-200">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-4">
-          {/* A customer's site is its own website on its own address, not a page of this app: a plain link, no client router. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/" className="text-xl font-bold" style={{ color: ctx.accent }}>{spec.name}</a>
+          {/* A customer's site is its own website on its own address, not a page of this app: plain links, no client router. */}
+          <a href={at("/", ctx)} className="text-xl font-bold" style={{ color: ctx.accent }}>{spec.name}</a>
           <nav aria-label="Main" className="flex flex-wrap gap-5 text-[15px] text-neutral-700">
             {nav.map((n) => (
-              <a key={n.href} href={n.href} aria-current={(n.href === "/" ? "home" : n.href.slice(1)) === page.slug ? "page" : undefined}>
+              <a key={n.href} href={at(n.href, ctx)} aria-current={(n.href === "/" ? "home" : n.href.slice(1)) === page.slug ? "page" : undefined}>
                 {n.label}
               </a>
             ))}

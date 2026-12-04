@@ -199,6 +199,10 @@ async function main(): Promise<void> {
     ok("a template in a category off sale can't be newly bought", (await thrown(() => cat.templateForNewSite(control, "nova-dental"))).includes("no longer available"));
     await control.siteTemplateCategory.update({ where: { id: category.id }, data: { active: true } });
     ok("an address that isn't a template key is refused before any query", (await thrown(() => cat.templateForNewSite(control, "x'; drop table"))).includes("no longer available"));
+    const cards = await cat.catalogueCards(control);
+    const card = cards[0]?.templates[0];
+    ok("the marketplace card is drawn from the design itself: its colour, heading, button and first cards", card?.accent === "#0369a1" && card.headline === "Version two's heading" && card.action === "Book an appointment" && card.highlights.join() === "Check-ups,Aligners,Kids' dentistry" && card.pages === 3);
+    ok("\"Use this design\" signs up for Sites with that design", cat.designSignupHref("nova-dental") === "/signup?product=sites&design=nova-dental");
     const listed = await cat.offeredCatalogue(control);
     ok("the catalogue lists the template at its newest version", listed[0]?.templates[0]?.key === "nova-dental" && listed[0]?.templates[0]?.version === 2);
 

@@ -31,7 +31,8 @@ export type ProductKey =
   | "vault"
   | "cards"
   | "signatures"
-  | "inbox";
+  | "inbox"
+  | "sites";
 
 export type Product = {
   key: ProductKey;
@@ -174,6 +175,16 @@ export const PRODUCTS: readonly Product[] = [
     path: "/inbox",
     tagline: "WhatsApp and website chat in one team inbox, with a bot, templates and broadcasts",
     modules: ["companies", "contacts_library", "inbox", "marketing"],
+    group: "sell",
+  },
+  {
+    // A website for the business, made from a design for its industry (owner, 4 Dec 2026 — docs/notes/sites-plan-review.md):
+    // a product of its own, "site only" — the website, its bookings and enquiries, nothing of the CRM's sales pipeline.
+    key: "sites",
+    name: "Deskzo Sites",
+    path: "/sites",
+    tagline: "A website for your business, made from a design for your industry",
+    modules: ["site"],
     group: "sell",
   },
   {

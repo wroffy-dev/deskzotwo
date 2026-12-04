@@ -18,6 +18,9 @@ import type { CmsIssue } from "@/lib/cms/types";
 
 export const TEMPLATE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** Where "Use this design" goes: signing up for Deskzo Sites with that design (src/actions/platform/signup.ts checks it). */
+export const designSignupHref = (key: string) => `/signup?product=sites&design=${encodeURIComponent(key)}`;
+
 export type OfferedTemplate = {
   versionId: string;
   templateId: string;
@@ -154,4 +157,66 @@ export async function publishVersion(control: ControlClient, versionId: string):
     await tx.siteTemplateVersion.update({ where: { id: v.id }, data: { status: "PUBLISHED", publishedAt: new Date(), spec: checked.value as unknown as Prisma.InputJsonValue } });
   });
   return { ok: true };
+}
+
+export type CatalogueCard = {
+  key: string;
+  name: string;
+  summary: string;
+  tier: "FREE" | "PREMIUM";
+  version: number;
+  /** Drawn from the design itself, for its thumbnail: its colour, its front page's heading and main button. */
+  accent: string;
+  headline: string;
+  action: string | null;
+  /** The titles of its front page's first cards ("Check-ups", "Aligners"…) and how many pages it has. */
+  highlights: string[];
+  pages: number;
+};
+
+/**
+ * The catalogue as deskzo.com/sites shows it: categories on sale with their templates on sale, each at its newest
+ * published version, with what a card needs to draw it. A version whose website no longer passes its checks is left
+ * out rather than shown broken.
+ */
+export async function catalogueCards(control: ControlClient): Promise<{ key: string; name: string; templates: CatalogueCard[] }[]> {
+  const categories = await control.siteTemplateCategory.findMany({
+    where: { active: true },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    include: {
+      templates: {
+        where: { active: true },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        include: { versions: { where: { status: "PUBLISHED" }, orderBy: { version: "desc" }, take: 1 } },
+      },
+    },
+  });
+  return categories.map((c) => ({
+    key: c.key,
+    name: c.name,
+    templates: c.templates.flatMap((t): CatalogueCard[] => {
+      const v = t.versions[0];
+      const checked = v ? checkWebsiteSpec(v.spec, "publish") : null;
+      if (!v || !checked?.ok) return [];
+      const spec = checked.value;
+      const home = spec.pages.find((p) => p.slug === "home");
+      const hero = home?.doc.blocks.find((b) => b.type === "hero");
+      const grid = home?.doc.blocks.find((b) => b.type === "featureGrid");
+      const heroProps = hero?.type === "hero" ? hero.props : null;
+      return [
+        {
+          key: t.key,
+          name: t.name,
+          summary: t.summary,
+          tier: t.tier,
+          version: v.version,
+          accent: spec.theme.accent,
+          headline: heroProps?.heading || home?.doc.title || t.name,
+          action: heroProps?.primary?.kind === "link" ? heroProps.primary.label : null,
+          highlights: grid?.type === "featureGrid" ? grid.props.items.slice(0, 3).map((i) => i.title) : [],
+          pages: spec.pages.length,
+        },
+      ];
+    }),
+  }));
 }
