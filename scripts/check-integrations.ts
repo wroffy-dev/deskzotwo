@@ -233,7 +233,8 @@ async function run(scratchUrl: string) {
     const first = await actions.getIntegrationCards();
     const card = (key: string) => first.find((c) => c.key === key);
     ok("nothing switched yet: every built one is on — CallerDesk not set up, Apollo not set up", card("callerdesk")?.state === "ready" && card("apollo")?.state === "ready" && (await switches.integrationSwitchedOn("callerdesk")));
-    ok("the ones on the way say so, and have no switch", card("justdial")?.state === "soon");
+    ok("JustDial is built: ready, with its own settings", card("justdial")?.state === "ready" && card("justdial")?.settingsHref === "/settings/justdial");
+    ok("Housing.com is built: ready, with its own settings", card("housing")?.state === "ready" && card("housing")?.settingsHref === "/settings/housing");
     ok("Knowlarity is built: ready, with Cloud calling for its settings", card("knowlarity")?.state === "ready" && card("knowlarity")?.settingsHref === "/settings/telephony");
     ok("MSG91 is built: ready, with SMS messages for its settings", card("msg91")?.state === "ready" && card("msg91")?.settingsHref === "/settings/sms-messages");
     ok("Twilio is built: ready, with Settings › Twilio for its settings", card("twilio")?.state === "ready" && card("twilio")?.settingsHref === "/settings/twilio");
@@ -251,8 +252,8 @@ async function run(scratchUrl: string) {
     const repTry = await actions.setIntegrationEnabled("callerdesk", false);
     ok("a rep may not", !repTry.ok && (await switches.integrationSwitchedOn("callerdesk")), repTry);
     actor = owner;
-    ok("one on the way can't be switched", !(await actions.setIntegrationEnabled("justdial", true)).ok);
-    ok("nor one that doesn't exist", !(await actions.setIntegrationEnabled("nope", true)).ok);
+    // Every integration in the catalogue is built now; none is "on the way" to try switching.
+    ok("one that doesn't exist can't be switched", !(await actions.setIntegrationEnabled("nope", true)).ok);
 
     section("Switched off");
     const off = await actions.setIntegrationEnabled("callerdesk", false);

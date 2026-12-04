@@ -848,6 +848,8 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   Msg91Connection: { disposition: "excluded", reason: "The company's MSG91 auth key (src/lib/msg91): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   SmsUse: { disposition: "specification", reason: "What SMS is used for and with which MSG91 template (Settings › SMS messages) — configuration rather than records. Specified, not loaded." },
   SmsSend: { disposition: "excluded", reason: "Which SMS reminders already went, to send each once: bookkeeping for the heartbeat. The messages themselves are on the mail log." },
+  JustdialConnection: { disposition: "excluded", reason: "The company's JustDial listing's secret address (src/lib/justdial): a secret encrypted under this installation's keys, never exported — a new system gives JustDial its own." },
+  JustdialEnquiry: { disposition: "excluded", reason: "Which JustDial enquiries were brought in, to keep each one once: bookkeeping for the address. The leads themselves travel, marked JustDial." },
   SmsSettings: { disposition: "specification", reason: "Which account SMS goes through, MSG91 or Twilio (Settings › SMS messages) — configuration rather than records. Specified, not loaded." },
   TwilioConnection: { disposition: "excluded", reason: "The company's Twilio Auth Token (src/lib/twilio): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   TwilioMessage: { disposition: "excluded", reason: "Each SMS Twilio accepted and the statuses it posted back: bookkeeping for the delivery reports. The messages themselves are on the mail log." },

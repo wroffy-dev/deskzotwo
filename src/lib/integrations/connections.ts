@@ -79,6 +79,15 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
     return { connected: true, note: on ? `${plural(on, "reminder")} going by SMS.` : "Connected — no reminder is switched on for SMS yet." };
   },
 
+  async justdial() {
+    const row = await db.justdialConnection.findUnique({ where: { id: "default" }, select: { active: true, lastPushAt: true, lastError: true } });
+    if (!row?.active) return NONE;
+    if (row.lastError) return { connected: true, note: "Connected, but the last enquiry JustDial sent couldn't be brought in — open its settings." };
+    if (!row.lastPushAt) return { connected: true, note: "Waiting for JustDial to send the first enquiry." };
+    const recent = await db.justdialEnquiry.count({ where: { outcome: { in: ["created", "contact"] }, receivedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } });
+    return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
+  },
+
   async twilio() {
     const [row, settings] = await Promise.all([
       db.twilioConnection.findUnique({ where: { id: "default" }, select: { active: true, lastError: true, fromNumber: true, messagingServiceSid: true, senderName: true } }),

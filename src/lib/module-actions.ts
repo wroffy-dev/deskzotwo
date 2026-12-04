@@ -112,6 +112,12 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "lusha.ts": "core",
   // SMS through MSG91 (src/lib/msg91): the company's key and which reminders go by SMS — settings, as WhatsApp's are.
   "msg91.ts": "core",
+  // Lead sources' connections — IndiaMART's key, JustDial's address, 99acres' sign-in and MagicBricks' (src/lib/indiamart,
+  // src/lib/justdial, src/lib/99acres, src/lib/magicbricks): settings, each checking that Leads is in the plan.
+  "indiamart.ts": "core",
+  "justdial.ts": "core",
+  "99acres.ts": "core",
+  "magicbricks.ts": "core",
   // SMS through Twilio (src/lib/twilio): the company's account and a test SMS — settings, as MSG91's are.
   "twilio.ts": "core",
   "enrich-credits.ts": "core",
