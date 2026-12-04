@@ -142,7 +142,7 @@ async function main(): Promise<void> {
     // The operation table is read as source, as check:internal-api reads it: loading it loads every console module.
     const ops = src("src/lib/internal-api/ops.ts");
     const actions = [...src("src/actions/platform/console-sites.ts").matchAll(/^export async function (\w+)/gm)].map((m) => m[1]);
-    ok("every Sites action is in the internal API, as an action", actions.length === 10 && /import \* as act_console_sites from "@\/actions\/platform\/console-sites";/.test(ops) && /\.\.\.actionsOf\("console-sites", act_console_sites\),/.test(ops), actions);
+    ok("every Sites action is in the internal API, as an action", actions.length === 11 && /import \* as act_console_sites from "@\/actions\/platform\/console-sites";/.test(ops) && /\.\.\.actionsOf\("console-sites", act_console_sites\),/.test(ops), actions);
     ok(
       "its three loaders are, with the page's roles (every staff member)",
       /import \* as lib_sites_console_data from "@\/lib\/sites\/console-data";/.test(ops) &&
@@ -151,7 +151,7 @@ async function main(): Promise<void> {
     const loaderModule = require("../src/lib/sites/console-data") as Record<string, unknown>;
     ok("  and each of them is a function the module exports", ["sitesCatalogueBoard", "siteDesignDetail", "siteVersionView"].every((n) => typeof loaderModule[n] === "function"));
     const exported = [...src("src/actions/platform/console-sites.ts").matchAll(/export async function (\w+)\([\s\S]*?\{\n\s*return asStaff\((\w+)/g)].map((m) => m[2]);
-    ok("every action checks for owners and admins first", exported.length === 10 && exported.every((r) => r === "MANAGERS"), exported);
+    ok("every action checks for owners and admins first", exported.length === 11 && exported.every((r) => r === "MANAGERS"), exported);
     ok("the action file is classified (check:module-guards)", /"platform\/console-sites\.ts": "platform"/.test(src("src/lib/module-actions.ts")));
 
     const shared = require("../src/lib/console-shared/sites") as typeof import("../src/lib/console-shared/sites");
@@ -162,7 +162,7 @@ async function main(): Promise<void> {
     ok("where a design stands", shared.designStateOf({ active: false, categoryActive: true, offeredVersion: 2 }) === "off-sale" && shared.designStateOf({ active: true, categoryActive: false, offeredVersion: 2 }) === "category-off-sale" && shared.designStateOf({ active: true, categoryActive: true, offeredVersion: null }) === "no-version" && shared.designStateOf({ active: true, categoryActive: true, offeredVersion: 1 }) === "on-offer");
 
     const labels = require("../src/lib/console-shared/labels") as typeof import("../src/lib/console-shared/labels");
-    const kinds = ["sites.category.add", "sites.category.update", "sites.category.sale", "sites.design.add", "sites.design.update", "sites.design.sale", "sites.version.add", "sites.version.replace", "sites.version.delete", "sites.version.publish"];
+    const kinds = ["sites.category.add", "sites.category.update", "sites.category.sale", "sites.design.add", "sites.design.update", "sites.design.sale", "sites.design.price", "sites.version.add", "sites.version.replace", "sites.version.delete", "sites.version.publish"];
     ok("every sites.* entry has its own title in the audit log", kinds.every((k) => labels.auditLabel(k, {}).title !== k));
     ok("  under Console", kinds.every((k) => labels.categoryOf(k) === "console"));
     ok("  on sale and off sale read differently", labels.auditLabel("sites.design.sale", { onSale: true }).title === "Sites design put on sale" && labels.auditLabel("sites.design.sale", { onSale: false }).title === "Sites design taken off sale");
@@ -239,12 +239,13 @@ async function main(): Promise<void> {
           act.consoleAddSiteDesign({ key: "zz-nope", name: "Nope", categoryId: seeded.id, tier: "FREE" }),
           act.consoleUpdateSiteDesign({ id: tpl.id, name: "Changed", categoryId: seeded.id, tier: "PREMIUM" }),
           act.consoleSetSiteDesignOnSale({ id: tpl.id, onSale: false }),
+          act.consoleSetSiteDesignPrice({ id: tpl.id, rupees: "999" }),
           act.consoleAddSiteVersion({ designId: tpl.id, json: NOVA }),
           act.consoleReplaceSiteDraft({ versionId: draft.versionId, json: NOVA }),
           act.consolePublishSiteVersion(draft.versionId),
           act.consoleDeleteSiteDraft(draft.versionId),
         ]);
-        ok(`${role}: all ten refused`, tries.every((t) => !t.ok), tries.map(why));
+        ok(`${role}: all eleven refused`, tries.every((t) => !t.ok), tries.map(why));
       }
       const after = await control.siteTemplateVersion.findMany({ where: { templateId: tpl.id } });
       const cat2 = await control.siteTemplateCategory.findUnique({ where: { id: seeded.id } });

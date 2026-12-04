@@ -611,6 +611,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "sites.design.add": "Sites design added",
   "sites.design.update": "Sites design changed",
   "sites.design.sale": "Sites design taken off sale",
+  "sites.design.price": "Sites design priced",
   "sites.version.add": "Sites design version drafted",
   "sites.version.replace": "Sites draft replaced",
   "sites.version.delete": "Sites draft deleted",
@@ -1139,6 +1140,12 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
       return join([text(d.key), text(d.name), text(d.category) ? `to ${text(d.category)}` : null, d.tier === "PREMIUM" ? "now premium" : d.tier === "FREE" ? "now free" : null, d.summary === true ? "summary changed" : null]);
     case "sites.design.sale":
       return text(d.key);
+    case "sites.design.price":
+      return join([
+        text(d.key),
+        typeof d.amount === "number" ? formatMoney(d.amount, "INR") : "priced on request",
+        typeof d.was === "number" ? `was ${formatMoney(d.was, "INR")}` : null,
+      ]);
     case "sites.version.add":
       return join([text(d.key), typeof d.version === "number" ? `version ${d.version}` : null, typeof d.from === "number" ? `from version ${d.from}` : d.from === "json" ? "pasted" : null]);
     case "sites.version.replace":

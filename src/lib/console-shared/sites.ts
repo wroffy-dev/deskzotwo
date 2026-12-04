@@ -19,6 +19,9 @@ export const VERSION_NOTE_MAX = 300;
 /** The website of one version, as JSON text: far more than a five-page design needs. */
 export const SITE_JSON_MAX = 1_000_000;
 
+/** Design keys the public site's own pages use (deskzo.com/sites/configure/…, /sites/quote/…): never a design's. */
+export const RESERVED_DESIGN_KEYS = ["configure", "quote"] as const;
+
 /** What is wrong with a key as typed, or null. */
 export function siteKeyProblem(key: string, max: number): string | null {
   if (!key) return "Type a key.";
@@ -53,4 +56,16 @@ export const VERSION_STATUS: Record<"DRAFT" | "PUBLISHED" | "RETIRED", { label: 
 export const TIER_LABEL: Record<"FREE" | "PREMIUM", string> = { FREE: "Free", PREMIUM: "Premium" };
 
 /** What a premium design means today, said wherever a tier is chosen. */
-export const PREMIUM_NOTE = "A premium design is listed with “Ask about this design”, which goes to sales: buying one at signup isn't built yet, so signup refuses it.";
+export const PREMIUM_NOTE =
+  "A premium design is listed with “Get an estimate”: its price, set here, is a one-off line on the estimate (without one, it is priced on request). Buying one at signup isn't built yet, so its estimate goes to sales.";
+
+/** The most a design may cost, in rupees: a typing slip, not a price, beyond it. */
+export const DESIGN_PRICE_MAX_RUPEES = 10_00_000;
+
+/** A price typed in rupees ("4999", "4,999.50"), in paise; null when it isn't one. */
+export function paiseOf(input: string): number | null {
+  const typed = input.replace(/[,\s₹]/g, "");
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(typed)) return null;
+  const paise = Math.round(Number(typed) * 100);
+  return paise > 0 && paise <= DESIGN_PRICE_MAX_RUPEES * 100 ? paise : null;
+}

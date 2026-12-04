@@ -6,7 +6,8 @@ import { EmptyState } from "@/components/console/kit/empty-state";
 import { PageHeader } from "@/components/console/kit/page-header";
 import { DefinitionList, Panel } from "@/components/console/kit/panel";
 import { StatusPill } from "@/components/console/kit/status";
-import { DesignSaleButton, EditDesignButton, NewVersionButton, VersionTable } from "@/components/console/sites/sites-panels";
+import { DesignPriceButton, DesignSaleButton, EditDesignButton, NewVersionButton, VersionTable } from "@/components/console/sites/sites-panels";
+import { formatMoney } from "@/lib/billing/money";
 import { PAGE_ROLES } from "@/lib/console-shared/nav";
 import { capsFor } from "@/lib/console-shared/roles";
 import { DESIGN_STATE, PREMIUM_NOTE, TIER_LABEL } from "@/lib/console-shared/sites";
@@ -49,6 +50,7 @@ export default async function ConsoleSiteDesignPage({ params }: PageProps<"/plat
           caps.manage ? (
             <>
               <EditDesignButton design={design} categories={categories} />
+              <DesignPriceButton design={design} />
               <DesignSaleButton design={design} />
             </>
           ) : undefined
@@ -68,6 +70,9 @@ export default async function ConsoleSiteDesignPage({ params }: PageProps<"/plat
               { term: "Category", value: `${design.category.name}${design.category.active ? "" : " (off sale)"}` },
               { term: "Summary", value: design.summary || "—", wide: true },
               { term: "Tier", value: TIER_LABEL[design.tier] },
+              ...(design.tier === "PREMIUM"
+                ? [{ term: "Price", value: design.price !== null ? `${formatMoney(design.price, "INR")} once, before GST` : "None: priced on request" }]
+                : []),
               { term: "Place in its category", value: String(design.sortOrder) },
             ]}
           />

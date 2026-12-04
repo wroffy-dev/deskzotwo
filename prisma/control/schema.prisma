@@ -600,6 +600,9 @@ model PendingSignup {
   /// (site_template_versions.id), pinned — checked again when the code is entered, and made into the workspace's
   /// website as it is set up (src/lib/sites/catalogue.ts, src/lib/platform/provisioning.ts).
   siteTemplateVersionId String?
+  /// The Deskzo Sites estimate the visitor came with (site_quotes.id): its design is the one above, and it is
+  /// bound to the workspace once the code is entered.
+  siteQuoteId String?
 
   @@index([email])
   @@index([slug])
@@ -3513,7 +3516,9 @@ model SiteTemplate {
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
 
-  versions SiteTemplateVersion[]
+  versions     SiteTemplateVersion[]
+  prices       SiteTemplatePrice[]
+  configDrafts SiteConfigDraft[]
 
   @@index([categoryId, active])
   @@map("site_templates")
@@ -3548,4 +3553,131 @@ model SiteTemplateVersion {
   @@unique([templateId, version])
   @@index([templateId, status])
   @@map("site_template_versions")
+}
+
+/// What a premium design costs, once, before tax (owner, 4 Dec 2026: "a one-off fee"). Replaced, never
+/// edited: a new price retires the one before, and an estimate keeps the price it was made with. At most
+/// one active price for each design and currency (a partial unique index).
+model SiteTemplatePrice {
+  id         String       @id @default(cuid())
+  templateId String
+  template   SiteTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  /// ISO 4217, upper case. "INR" while Sites is sold in India only.
+  currency   String
+  /// In the currency's smallest unit (paise), before tax.
+  amount     Int
+  active     Boolean      @default(true)
+  /// "staff:<id>" or "script:<name>".
+  createdBy  String
+  createdAt  DateTime     @default(now())
+  retiredAt  DateTime?
+
+  @@index([templateId, active])
+  @@map("site_template_prices")
+}
+
+/// Where the website will answer, as chosen in the configurator.
+enum SiteAddressChoice {
+  /// <name>.deskzo.site, included.
+  DESKZO
+  /// A domain the customer already has, pointed at the site later (no DNS change is needed to choose it).
+  OWN
+}
+
+/// A visitor's choices for a new website, saved as they go through the configurator on
+/// deskzo.com/sites/configure/<design> (src/lib/sites/quote.ts): nothing priced and nothing bought. One for each
+/// design in each browser, so back, refresh and signing in keep them.
+model SiteConfigDraft {
+  id                String            @id @default(cuid())
+  /// SHA-256 of the configurator cookie's secret: only the browser holding it sees and changes this.
+  browserHash       String
+  templateId        String
+  template          SiteTemplate      @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  /// The version the visitor saw; the estimate says so when a newer one has been published since.
+  templateVersionId String
+  businessName      String            @default("")
+  interval          BillingInterval   @default(MONTH)
+  /// Add-on plans chosen (plans.id), each checked again whenever the choices are priced.
+  addOnPlanIds      String[]          @default([])
+  address           SiteAddressChoice @default(DESKZO)
+  /// With OWN: the domain, as typed and checked ("example.in").
+  ownDomain         String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([browserHash, templateId])
+  @@index([updatedAt])
+  @@map("site_config_drafts")
+}
+
+enum SiteQuoteLineKind {
+  /// The Deskzo Sites plan.
+  EDITION
+  /// An add-on plan chosen with it.
+  ADDON
+  /// A premium design's one-off fee.
+  DESIGN
+}
+
+/// An estimate locked from a configurator draft (B08 in docs/notes/sites-flow-map.md): every line priced on the
+/// server from the prices on sale at that moment, with an expiry. Never changed afterwards — a changed choice, or
+/// an expired estimate, is a new quote. Carried into signup by its reference, and bound to the workspace once.
+model SiteQuote {
+  id                String            @id @default(cuid())
+  /// "SQ-" and 12 letters and digits: what the visitor carries and quotes, unguessable enough to be the key to it.
+  reference         String            @unique
+  /// The configurator browser that made it.
+  browserHash       String
+  /// The draft it was made from (site_config_drafts.id; not a foreign key: a draft is cleared long before a quote).
+  draftId           String?
+  /// The design, as it was then (site_templates, site_template_versions; not foreign keys, like a signup's).
+  templateId        String
+  templateKey       String
+  templateName      String
+  templateVersionId String
+  templateVersion   Int
+  businessName      String
+  interval          BillingInterval
+  address           SiteAddressChoice
+  ownDomain         String?
+  currency          String
+  /// Before tax, in the smallest unit: the first payment (the first month or year of every plan, and every
+  /// one-off line), and each renewal after it.
+  firstPayment      Int
+  renewal           Int
+  /// The GST rate the totals with tax were worked out at (src/lib/billing/platform-gst.ts).
+  gstPercent        Int
+  expiresAt         DateTime
+  /// The workspace signed up with it (src/actions/platform/signup.ts) — set once.
+  tenantId          String?
+  boundAt           DateTime?
+  createdAt         DateTime          @default(now())
+
+  lines SiteQuoteLine[]
+
+  @@index([browserHash])
+  @@index([createdAt])
+  @@index([tenantId])
+  @@map("site_quotes")
+}
+
+model SiteQuoteLine {
+  id            String            @id @default(cuid())
+  quoteId       String
+  quote         SiteQuote         @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  /// 1, 2, 3… in the order the estimate lists them.
+  position      Int
+  kind          SiteQuoteLineKind
+  name          String
+  /// The price it was made from: a plan's (plans.id, plan_prices.id) or a design's (site_template_prices.id).
+  planId        String?
+  planPriceId   String?
+  designPriceId String?
+  /// MONTH or YEAR for a plan; null: once.
+  interval      BillingInterval?
+  /// Before tax, in the smallest unit.
+  amount        Int
+
+  @@unique([quoteId, position])
+  @@map("site_quote_lines")
 }

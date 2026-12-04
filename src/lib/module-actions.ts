@@ -453,6 +453,7 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "platform/partner-site.ts": "platform",
   "platform/signup.ts": "platform",
   "platform/site.ts": "platform",
+  "platform/sites-configure.ts": "platform",
   "platform/staff-auth.ts": "platform",
   // The website CMS (cms.<domain>): its own accounts, and only the control plane's site tables.
   "cms/auth.ts": "platform",

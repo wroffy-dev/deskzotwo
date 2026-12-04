@@ -11,6 +11,7 @@ import {
   consoleReplaceSiteDraft,
   consoleSetSiteCategoryOnSale,
   consoleSetSiteDesignOnSale,
+  consoleSetSiteDesignPrice,
   consoleUpdateSiteCategory,
   consoleUpdateSiteDesign,
 } from "@/actions/platform/console-sites";
@@ -24,17 +25,21 @@ import { ActionNoticeRegion } from "@/components/ui/action-notice";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { formatMoney } from "@/lib/billing/money";
 import { plural } from "@/lib/console-shared/format";
 import {
   CATEGORY_KEY_MAX,
   DESIGN_KEY_MAX,
+  DESIGN_PRICE_MAX_RUPEES,
   DESIGN_STATE,
   DESIGN_SUMMARY_MAX,
   PREMIUM_NOTE,
+  RESERVED_DESIGN_KEYS,
   SITE_NAME_MAX,
   TIER_LABEL,
   VERSION_NOTE_MAX,
   VERSION_STATUS,
+  paiseOf,
   siteKeyProblem,
 } from "@/lib/console-shared/sites";
 import type { SiteCategoryRow, SiteDesignRow, SiteVersionRow } from "@/lib/sites/console-data";
@@ -266,7 +271,11 @@ function DesignForm({ design, categories, onClose }: { design?: SiteDesignRow; c
   const [tier, setTier] = useState<"FREE" | "PREMIUM">(design?.tier ?? "FREE");
   const [order, setOrder] = useState(String(design?.sortOrder ?? 0));
   const cleanKey = key.trim().toLowerCase();
-  const keyProblem = design ? null : cleanKey ? siteKeyProblem(cleanKey, DESIGN_KEY_MAX) : null;
+  const keyProblem = design
+    ? null
+    : cleanKey
+      ? (siteKeyProblem(cleanKey, DESIGN_KEY_MAX) ?? ((RESERVED_DESIGN_KEYS as readonly string[]).includes(cleanKey) ? "deskzo.com/sites uses this address itself. Choose another." : null))
+      : null;
   const ready = !!(design || (cleanKey && !keyProblem)) && name.trim().length >= 2 && !!categoryId;
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -351,6 +360,7 @@ export function DesignTable({ rows, manage }: { rows: SiteDesignRow[]; manage: b
               <Td muted>{d.category.name}</Td>
               <Td nowrap>
                 <StatusPill tone={d.tier === "PREMIUM" ? "brand" : "neutral"}>{TIER_LABEL[d.tier]}</StatusPill>
+                {d.tier === "PREMIUM" && <span className="ml-2 text-xs text-muted">{d.price !== null ? formatMoney(d.price, "INR") : "No price"}</span>}
               </Td>
               <Td nowrap>
                 <span title={DESIGN_STATE[d.state].meaning}>
@@ -377,6 +387,57 @@ export function DesignTable({ rows, manage }: { rows: SiteDesignRow[]; manage: b
       </DataTable>
       {manage && <DesignSaleDialog design={selling} onClose={() => setSelling(null)} />}
     </>
+  );
+}
+
+/** "Set price": a premium design's one-off price in rupees, before GST — or none, so it is priced on request. */
+export function DesignPriceButton({ design }: { design: SiteDesignRow }) {
+  const [open, setOpen] = useState(false);
+  if (design.tier !== "PREMIUM") return null;
+  return (
+    <>
+      <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        {design.price !== null ? "Change price" : "Set price"}
+      </Button>
+      <Dialog open={open} onClose={() => setOpen(false)} title={`${design.name}: its price`}>
+        {open && <DesignPriceForm design={design} onClose={() => setOpen(false)} />}
+      </Dialog>
+    </>
+  );
+}
+
+function DesignPriceForm({ design, onClose }: { design: SiteDesignRow; onClose: () => void }) {
+  const id = useId();
+  const action = useConsoleAction<{ amount: number | null }>();
+  const [rupees, setRupees] = useState(design.price !== null ? String(design.price / 100) : "");
+  const typed = rupees.trim();
+  const amount = typed ? paiseOf(typed) : null;
+  const problem = typed && amount === null ? `Rupees, like 4999: more than nothing, at most ₹${DESIGN_PRICE_MAX_RUPEES.toLocaleString("en-IN")}.` : null;
+  const ready = !problem && amount !== design.price;
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!ready) return;
+    action.run(() => consoleSetSiteDesignPrice({ id: design.id, rupees: typed }), {
+      success: amount === null ? `${design.name} is priced on request now.` : `${design.name} costs ${formatMoney(amount, "INR")} now.`,
+      onDone: onClose,
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4 p-0.5" noValidate>
+      <Field
+        id={`${id}-price`}
+        label="Price in rupees, before GST, once"
+        problem={problem}
+        hint={design.price !== null ? `Now ${formatMoney(design.price, "INR")}. Leave it empty to price it on request.` : "Leave it empty to price it on request."}
+      >
+        <Input id={`${id}-price`} value={rupees} onChange={(e) => setRupees(e.target.value)} inputMode="decimal" readOnly={action.pending} className="w-48" autoComplete="off" />
+      </Field>
+      <p className="text-xs text-muted">The price before is retired, not changed: an estimate already locked keeps the price it was made with.</p>
+      <ActionNoticeRegion notice={action.error ? { tone: "error", message: action.error } : null} />
+      <Footer pending={action.pending} ready={ready} label="Save price" onCancel={onClose} />
+    </form>
   );
 }
 

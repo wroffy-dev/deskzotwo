@@ -39,6 +39,8 @@ export type SiteDesignRow = {
   drafts: number;
   versions: number;
   state: DesignState;
+  /** A premium design's one-off price in paise, before GST (site_template_prices); null: none set. */
+  price: number | null;
   updatedAt: Date;
 };
 
@@ -51,6 +53,7 @@ export type SitesCatalogueBoard = {
 const DESIGN_INCLUDE = {
   category: { select: { id: true, key: true, name: true, active: true } },
   versions: { select: { version: true, status: true }, orderBy: { version: "desc" } },
+  prices: { where: { active: true, currency: "INR" }, select: { amount: true } },
 } as const;
 
 type DesignWithVersions = {
@@ -64,6 +67,7 @@ type DesignWithVersions = {
   updatedAt: Date;
   category: { id: string; key: string; name: string; active: boolean };
   versions: { version: number; status: SiteTemplateVersionStatus }[];
+  prices: { amount: number }[];
 };
 
 function designRow(t: DesignWithVersions): SiteDesignRow {
@@ -81,6 +85,7 @@ function designRow(t: DesignWithVersions): SiteDesignRow {
     drafts: t.versions.filter((v) => v.status === "DRAFT").length,
     versions: t.versions.length,
     state: designStateOf({ active: t.active, categoryActive: t.category.active, offeredVersion }),
+    price: t.prices[0]?.amount ?? null,
     updatedAt: t.updatedAt,
   };
 }

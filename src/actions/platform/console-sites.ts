@@ -3,7 +3,18 @@
 import { Prisma, type StaffRole } from "@deskzo/control-client";
 import type { ConsoleResult } from "@/actions/platform/console";
 import type { CmsIssue } from "@/lib/cms/types";
-import { CATEGORY_KEY_MAX, DESIGN_KEY_MAX, DESIGN_SUMMARY_MAX, SITE_JSON_MAX, SITE_NAME_MAX, VERSION_NOTE_MAX, siteKeyProblem } from "@/lib/console-shared/sites";
+import {
+  CATEGORY_KEY_MAX,
+  DESIGN_KEY_MAX,
+  DESIGN_PRICE_MAX_RUPEES,
+  DESIGN_SUMMARY_MAX,
+  RESERVED_DESIGN_KEYS,
+  SITE_JSON_MAX,
+  SITE_NAME_MAX,
+  VERSION_NOTE_MAX,
+  paiseOf,
+  siteKeyProblem,
+} from "@/lib/console-shared/sites";
 import { MANAGERS, clampInt, cleanText, consoleAudit, consoleRefusal, revalidateConsole } from "@/lib/platform/console-guard";
 import { controlDb } from "@/lib/platform/control-db";
 import { ConsoleRefused } from "@/lib/platform/refused";
@@ -21,6 +32,7 @@ import { checkWebsiteSpec } from "@/lib/sites/spec";
  *   consoleAddSiteDesign          managers  a new design in a category, free or premium, with no version yet
  *   consoleUpdateSiteDesign       managers  its name, summary, category, tier and place
  *   consoleSetSiteDesignOnSale    managers  take it off sale or put it back
+ *   consoleSetSiteDesignPrice     managers  a premium design's one-off price, or none (priced on request)
  *   consoleAddSiteVersion         managers  a new draft: a copy of an earlier version, or a website pasted as JSON
  *   consoleReplaceSiteDraft       managers  a draft's website, replaced
  *   consoleDeleteSiteDraft        managers  a draft that will never be published
@@ -174,6 +186,7 @@ async function designFields(input: DesignInput) {
 export async function consoleAddSiteDesign(input: DesignInput & { key: string }): Promise<ConsoleResult<{ id: string; key: string }>> {
   return asStaff(MANAGERS, async (staff) => {
     const key = keyOf(input?.key, DESIGN_KEY_MAX);
+    if ((RESERVED_DESIGN_KEYS as readonly string[]).includes(key)) throw new ConsoleRefused(`Key: ${key} is an address deskzo.com/sites uses itself. Choose another.`);
     const f = await designFields(input);
     try {
       const made = await controlDb().siteTemplate.create({
@@ -225,6 +238,35 @@ export async function consoleSetSiteDesignOnSale(input: { id: string; onSale: bo
     await consoleAudit(staff, "sites.design.sale", { key: design.key, onSale });
     done();
     return null;
+  });
+}
+
+/**
+ * Managers: a premium design's one-off price, in rupees before GST — or none (`rupees` left empty), when it is priced
+ * on request. Replaced, never edited: the price before is retired, and an estimate already locked keeps its own.
+ */
+export async function consoleSetSiteDesignPrice(input: { id: string; rupees: string }): Promise<ConsoleResult<{ amount: number | null }>> {
+  return asStaff(MANAGERS, async (staff) => {
+    const id = idOf(input?.id);
+    const typed = cleanText(input?.rupees, 20);
+    const amount = typed ? paiseOf(typed) : null;
+    if (typed && amount === null) throw new ConsoleRefused(`Type the price in rupees, like 4999: more than nothing, and at most ₹${DESIGN_PRICE_MAX_RUPEES.toLocaleString("en-IN")}.`);
+    const control = controlDb();
+    const design = await control.siteTemplate.findUnique({
+      where: { id },
+      select: { key: true, tier: true, prices: { where: { active: true, currency: "INR" }, select: { amount: true } } },
+    });
+    if (!design) throw new ConsoleRefused(GONE);
+    if (design.tier !== "PREMIUM") throw new ConsoleRefused("A free design has no price. Make it premium first.");
+    const was = design.prices[0]?.amount ?? null;
+    if (was === amount) return { amount };
+    await control.$transaction(async (tx) => {
+      await tx.siteTemplatePrice.updateMany({ where: { templateId: id, currency: "INR", active: true }, data: { active: false, retiredAt: new Date() } });
+      if (amount !== null) await tx.siteTemplatePrice.create({ data: { templateId: id, currency: "INR", amount, createdBy: `staff:${staff.id}` } });
+    });
+    await consoleAudit(staff, "sites.design.price", { key: design.key, amount, was });
+    done();
+    return { amount };
   });
 }
 

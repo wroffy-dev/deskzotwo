@@ -29,8 +29,8 @@ Status words:
 | B02 Discovery | Part | Industry filter (`?category=`). | Search, feature filters, a result count, a starting price on each card. |
 | B03 Guided creation | Not built | — | Planned as the "AI draft" slice (`sites.generate`). |
 | B04 Live preview | Part | `deskzo.com/sites/<design>/<page>`: the newest published version, drawn by the customer-site renderer (`src/components/sites/render.tsx`), links kept inside. "Use this design" starts signup; a premium design shows "Ask about this design". | Device switch, "what's included", a demo form or booking (sites have no form or booking blocks yet), Deskzo sales chat. |
-| B05–B08 Configurator and estimate | Not built | Prices that are replaced, never edited: `Plan`, `PlanPrice`, `src/lib/platform/price-book.ts`. | A server-priced quote with an expiry (`Quote`/`QuoteLine` in the review; the workspace's `QuoteRequest` models are the CRM's own sales quotes, not this). |
-| B09 Identify | Part | Signup carries `product=sites&design=` and pins the design's version (`PendingSignup.siteTemplateVersionId`, `src/actions/platform/signup.ts`). | Buying for a workspace that already exists; resuming a quote after sign-in. |
+| B05–B08 Configurator and estimate | Built (branch `claude/sites-console`) | `deskzo.com/sites/configure/<design>`: four steps (the site and how it is paid for, add-ons, the address, the estimate). Choices are kept per browser (`SiteConfigDraft`) and priced on the server from `Plan`/`PlanPrice` and a premium design's `SiteTemplatePrice`. Locking makes a `SiteQuote` with its lines, valid for 7 days, at `/sites/quote/<reference>` (`src/lib/sites/estimate.ts`, `quote.ts`, `src/actions/platform/sites-configure.ts`; `npm run check:sites-quote`). | Buying a new domain and business email are shown as "coming later". |
+| B09 Identify | Part | Signup carries `product=sites&design=` and pins the design's version (`PendingSignup.siteTemplateVersionId`, `src/actions/platform/signup.ts`). A quote travels with it (`&quote=`): it is checked, kept as `siteQuoteId`, and bound to the new workspace once. | Buying for a workspace that already exists. A premium design's quote goes to sales. |
 | B10 Checkout review | Part | The CRM's checkout (`src/lib/billing/checkout.ts`), Razorpay, Cashfree and Stripe, GST tax invoices with the buyer's GSTIN. | A Sites path with no trial; one-off lines (premium design, domain); the domain no-refund tick-box. |
 | B11 Payment result | Part | Webhooks deduplicated by event id (`BillingEvent`), a daily reconcile. | A Sites order page with pending, paid and failed states. |
 | B12 Site preparation | Part | Provisioning jobs copy the pinned design into the new workspace's site (`src/lib/platform/provisioning.ts`). | A status screen ("Payment received", "Preparing your site", "Draft ready"). |
@@ -69,20 +69,49 @@ Status words:
 | ID | Status | What serves it today |
 |---|---|---|
 | A01 Release a template | Built (this branch) | Console **Sites catalogue**: categories and designs (add, edit, tier, place, on and off sale), versions (a draft pasted as JSON or copied, replaced, deleted, published), any version drawn as a website. Audited; registered in `ops.ts`. A published version never changes, and sites keep the version they were made from. Missing: a peer-review step before publishing. |
-| A02 Release a price or module | Part | Console plans and prices (`Plan`, `PlanPrice`). No price per design yet (difference 3). |
+| A02 Release a price or module | Part | Console plans and prices (`Plan`, `PlanPrice`). A premium design's one-off price is set on its console page. It is replaced, never edited, and audited. |
 | A03 Payment exception | Part | Console billing pages and the daily reconcile. No Sites order view. |
 | A04 Hosting and domain exception | Part | A workspace's domains on its console page, for the CRM's domains. |
 | A05 Merchant incident | Not built | Scoped, time-limited access to a workspace's content. |
 | A06 Plugin demand | Part | Console support requests. |
 | A07 Data and account closure | Part | Console Privacy requests (a copy of one's data, erasure), and closing a workspace. |
 
-## 6. What to build next
+## 6. The e-commerce companion brief (Hostinger SNKS walkthrough, v2)
+
+"Deskzo_Sites_Hostinger_SNKS_Complete_Flow_for_Claude_v2.md" (4 Dec 2026) adds an online-store journey. It overlaps with the flow brief and adds the following.
+
+**What it adds or changes:**
+
+| # | The companion brief | Where the code and the owner stand | Needs |
+|---|---|---|---|
+| 1 | Its first public slice is a shop: an original "DROP/01" storefront with products, sizes, a bag and a simulated shopper checkout. | Sites has no commerce at all. The owner's pilot is dental. This is difference 2 above, made larger. | Owner: whether a shop design comes before the dental pilot. |
+| 2 | A signed-in visitor starts a private draft with sample data **before paying**. Publishing and paid modules are gated; "Configure & buy" stays as a second path. | The owner chose the "middle path" by default, with staff able to switch the flow (`sites-plan-review.md`, third round). Its "Build first" flow is this one. | Nothing new: it is one of the flows staff can choose, once that slice is built. |
+| 3 | Platform checkout and shopper checkout are two separate journeys, never one cart. | Agreed. Only platform checkout exists today, for Deskzo's own plans. | Nothing. |
+| 4 | Routes `/sites/templates`, `/sites/start`, `/sites/configure`, `/sites/checkout`, `/sites/setup/:id`. | Built under `/sites`, `/sites/<design>`, `/sites/configure/<design>` and `/sites/quote/<reference>`. The brief says to keep existing routes where they are equivalent. | Nothing. |
+| 5 | Choosing a hosting region in the configurator. | India only. | Nothing: no region picker. |
+| 6 | A launch checklist built from the template's capabilities: a dentist gets a test booking, a shop gets a test order. | Not built (O01 above). | Nothing: it fits the launch-home slice. |
+
+**What the configurator already meets.** The brief's configure step asks for these, and the configurator built on 4 Dec 2026 does all of them:
+- today's total and the renewal shown separately;
+- one-off and recurring lines told apart;
+- GST shown;
+- choices kept across back, refresh and sign-in;
+- a locked estimate that can be kept and shared by its link.
+
+It does not offer a download of the estimate.
+
+## 7. What to build next
 
 The flow brief's first connected slice is B01–B12, O01–O08, C01 and A03. Today the editor, publishing, rollback, the live address and template releases exist. Most of what is missing sits between the preview and the draft:
 1. The configurator and server-priced quote (B05–B08).
 2. Checkout and the order page (B10–B12).
 
-That is also the slice the review says the pilot needs before its first customer. It waits on differences 1 and 3.
+That is also the slice the review says the pilot needs before its first customer.
+
+**Built (4 Dec 2026): the configurator and quote (B05–B08)**, on the owner's word "build the configurator and quote next".
+- It sits before sign-in, as the flow brief has it.
+- A premium design's price is a one-off price set in the console. The review's "one-off fee" answer settles difference 3.
+- Checkout (B10–B12) is next. It charges a bound quote.
 
 Two pieces need no decision and can be built first:
 - **C01:** a form block on a site, creating a CRM lead.
