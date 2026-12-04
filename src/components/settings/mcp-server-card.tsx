@@ -24,7 +24,7 @@ export function McpServerCard({ origin, on }: { origin: string; on: boolean }) {
             </p>
             <p className="text-xs font-medium text-text">Claude Code</p>
             <pre className="overflow-x-auto rounded-base border border-line bg-surface-sunken p-3 font-mono text-xs text-text">{claudeCode}</pre>
-            <p className="text-xs font-medium text-text">Cursor, Claude Desktop and others that take a JSON file</p>
+            <p className="text-xs font-medium text-text">Cursor, VS Code and others whose MCP settings take an address and headers</p>
             <pre className="overflow-x-auto rounded-base border border-line bg-surface-sunken p-3 font-mono text-xs text-text">{json}</pre>
             <p className="text-xs text-muted">What an assistant changes is in the audit log as “an AI assistant (MCP) with API key …”. Revoke the key to cut it off.</p>
           </>
