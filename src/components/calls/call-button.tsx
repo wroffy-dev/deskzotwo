@@ -140,7 +140,8 @@ export function CallButton({
   );
 }
 
-function CallDialog({
+/** The call dialog itself — the Call button's, and the dialer's (owner, 3 Dec 2026 — src/components/calls/rail-dialer.tsx). */
+export function CallDialog({
   companyId,
   companyName,
   leadId,
@@ -149,7 +150,10 @@ function CallDialog({
   presetContact,
   preferContact,
   onClose,
+  onLogged,
 }: {
+  /** Told once the call is on record, whichever way it was placed — the dialer moves its queue on. */
+  onLogged?: (callId: string | null) => void;
   companyId: string;
   companyName: string;
   leadId?: string;
@@ -326,6 +330,7 @@ function CallDialog({
 
   /** The call is on record: offer the follow-up message to whoever may send one, else close. */
   async function logged(callId: string | null) {
+    onLogged?.(callId);
     router.refresh();
     if (await canMessage()) setFollowUp({ moment: "AFTER_CALL", companyId, leadId: leadId ?? null, contactId: contactId || null, phone: contactId ? null : phoneNumber || null, outcome, callId });
     else onClose();

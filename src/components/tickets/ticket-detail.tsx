@@ -89,7 +89,10 @@ export async function TicketDetail({ id }: { id: string }) {
   ]);
   const replyTo = thread && thread.mayReply && thread.canReply ? thread.replyTo : null;
 
-  const callButton = (
+  // Calling the customer about a ticket is its agent's, and anybody's given "Call the customer from any ticket"
+  // (owner, 3 Dec 2026).
+  const mayCall = ticket.assignedTo?.id === userId || (await hasEffectivePermission(userId, "tickets.callAny"));
+  const callButton = mayCall && (
     <CallButton
       companyId={ticket.company.id}
       companyName={ticket.company.name}

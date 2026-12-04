@@ -73,9 +73,10 @@ export function decode(value: unknown): unknown {
     const form = new FormData();
     for (const pair of (value as { $form: unknown[] }).$form) {
       if (!Array.isArray(pair) || typeof pair[0] !== "string") continue;
+      // A file's value decodes to a File already (the "$file" tag, below): appended as the file it is, never as its
+      // text ("[object File]"), which is what an upload from the admin app arrived as before.
       const v = decode(pair[1]);
-      const file = fileOf(v);
-      if (file) form.append(pair[0], file);
+      if (typeof Blob !== "undefined" && v instanceof Blob) form.append(pair[0], v);
       else form.append(pair[0], typeof v === "string" ? v : String(v ?? ""));
     }
     return form;

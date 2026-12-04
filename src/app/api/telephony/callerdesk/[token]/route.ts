@@ -7,6 +7,7 @@ import { moduleAvailableForTenant } from "@/lib/modules-access";
 import { parseWebhookCall } from "@/lib/telephony/callerdesk";
 import { recordCall } from "@/lib/telephony/ingest";
 import { confirmFromList } from "@/lib/telephony/sync";
+import { announceCall } from "@/lib/telephony/live";
 
 /**
  * CallerDesk's webhook (owner, 26 Oct 2026 — src/lib/telephony): a Live Call as a call starts, a Call Report
@@ -46,6 +47,8 @@ async function handle(request: Request, token: string) {
     const call = parseWebhookCall(await fieldsOf(request));
     if (!call) return NextResponse.json({ ok: true, ignored: "not a call" });
     const kept = await recordCall(connection.id, call, "webhook");
+    // Ringing, or over: shown to whoever it rings at once (src/lib/telephony/live.ts) — never holding up the answer.
+    await announceCall(kept.id);
     // Over: ask CallerDesk's list for it now, so it's logged while the caller is still at their desk.
     const logged = call.live ? null : await confirmFromList(connection.id, call).catch((err) => {
       console.error("callerdesk confirm failed", err);

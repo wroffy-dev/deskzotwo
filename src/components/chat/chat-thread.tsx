@@ -303,7 +303,7 @@ export function ChatThread({
           const el = e.currentTarget;
           stuckToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
-        className="chat-doodle min-h-0 flex-1 overflow-y-auto bg-surface-sunken/40 px-3 py-3 md:px-5"
+        className="chat-doodle min-h-0 flex-1 overflow-y-auto px-3 py-3 md:px-5"
       >
         {thread.hasMore && (
           <div className="mb-3 text-center">
@@ -379,6 +379,7 @@ export function ChatThread({
 
       {canWrite ? (
         <Composer
+          compact={compact}
           chat={chat}
           filesAllowed={boot.attachmentsAllowed}
           emojiAllowed={boot.emojiAllowed}
@@ -487,7 +488,7 @@ function MessageBubble({
             // WhatsApp's reading size (owner, 2 Dec 2026: "ours is small fonts! match it"): 15px on a computer, 16px on a
             // phone, in a rounded bubble with a corner towards its sender.
             "rounded-xl px-3 py-1.5 text-[15px] leading-snug shadow-sm max-md:rounded-2xl max-md:py-2 max-md:text-base",
-            mine ? "bg-brand-subtle text-text rounded-tr-sm" : "bg-surface text-text rounded-tl-sm",
+            mine ? "chat-mine text-text rounded-tr-sm" : "bg-surface text-text rounded-tl-sm",
             mentionsMe && !mine && "ring-1 ring-brand/40",
             priority && "ring-1 ring-danger/50",
             highlighted && "animate-pulse ring-2 ring-brand",
@@ -767,6 +768,7 @@ const EMOJI = ["😀", "😂", "😊", "😍", "🙂", "😉", "😎", "🤔", "
 const TYPING_EVERY_MS = 3000;
 
 function Composer({
+  compact = false,
   chat,
   filesAllowed,
   emojiAllowed,
@@ -780,6 +782,8 @@ function Composer({
   onSent,
   onEdited,
 }: {
+  /** In a small window (Messaging's, owner 3 Dec 2026), the box is as narrow as a phone's. */
+  compact?: boolean;
   chat: ChatSummary;
   /** Off in Settings › Chat: no attach button, and a pasted file is turned away. */
   filesAllowed: boolean;
@@ -912,7 +916,7 @@ function Composer({
   };
 
   return (
-    <div className="relative shrink-0 border-t border-line bg-surface p-2">
+    <div className="chat-footer relative shrink-0 px-3 py-2">
       {(replyTo || editing) && (
         <div className="mb-2 flex items-start gap-2 rounded-base border-l-2 border-brand bg-surface-sunken px-2 py-1.5 text-xs">
           <span className="min-w-0 flex-1">
@@ -991,7 +995,7 @@ function Composer({
             maxLength={MAX_BODY}
             placeholder={
               // A phone's box is 16px: the long hint wraps there, so it just says "Message" (owner, 2 Dec 2026).
-              narrow
+              narrow || compact
                 ? "Message"
                 : chat.kind === "GROUP"
                 ? `Message the group — @ to mention${importantAllowed ? ", ! first for important" : ""}`
@@ -1021,7 +1025,7 @@ function Composer({
                 void submit();
               }
             }}
-            className="block max-h-40 w-full resize-none rounded-lg border border-line bg-surface-sunken px-3 py-2.5 text-[15px] leading-6 text-text placeholder:text-subtle focus:border-brand focus:outline-none"
+            className="block max-h-40 w-full resize-none rounded-3xl border-0 bg-surface px-4 py-2.5 text-[15px] leading-6 text-text shadow-sm placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-brand/30"
           />
         </label>
         <button
@@ -1030,7 +1034,7 @@ function Composer({
           disabled={busy || (!text.trim() && files.length === 0)}
           aria-label={editing ? "Save" : "Send"}
           title={editing ? "Save" : "Send"}
-          className="mb-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-brand-contrast transition-[filter] hover:brightness-110 disabled:opacity-40"
+          className="mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-brand-contrast transition-[filter] hover:brightness-110 disabled:opacity-40"
         >
           {editing ? <Check className="h-4 w-4" /> : <SendHorizontal className="h-4 w-4" />}
         </button>

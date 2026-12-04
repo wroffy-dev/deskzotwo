@@ -163,6 +163,8 @@
     "check:notes": "tsx scripts/check-notes.ts",
     "check:notifications": "tsx scripts/check-notifications.ts",
     "check:notification-emails": "tsx scripts/check-notification-emails.ts",
+    "check:call-popup": "tsx scripts/check-call-popup.ts",
+    "check:dialer": "tsx scripts/check-dialer.ts",
     "check:email-contact-companies": "tsx scripts/check-email-contact-companies.ts",
     "check:biometric-status": "tsx scripts/check-biometric-status.ts",
     "check:customer-emails": "tsx scripts/check-customer-emails.ts",

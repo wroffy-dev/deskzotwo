@@ -1,5 +1,6 @@
 "use server";
 
+import { tenantAfter } from "@/lib/tenancy/after";
 import { Prisma } from "@prisma/client";
 import { plainError } from "@/lib/plain-error";
 import { db } from "@/lib/db";
@@ -134,7 +135,8 @@ export type ChatBootstrap = {
 /** Everything the chat screen needs to draw itself. */
 export async function chatBootstrap(): Promise<ChatBootstrap> {
   const user = await chatUser();
-  const [chats, peopleRows, departments, myTeam, settings, tenantId] = await Promise.all([
+  // All at once, last-seen times included (owner, 3 Dec 2026: chat's load time) — it used to wait for the rest.
+  const [chats, peopleRows, departments, myTeam, settings, tenantId, seen] = await Promise.all([
     summariesFor(user.id),
     db.user.findMany({
       where: { id: { not: user.id }, ...PEOPLE_ONLY },
@@ -145,6 +147,7 @@ export async function chatBootstrap(): Promise<ChatBootstrap> {
     getDownlineUserIds(user.id),
     chatSettings(),
     tenantKey(),
+    lastSeenOf(null),
   ]);
   const people: ChatPerson[] = peopleRows.map((p) => ({
     id: p.id,
@@ -161,7 +164,8 @@ export async function chatBootstrap(): Promise<ChatBootstrap> {
     departments: departments.map((d) => ({ id: d.id, name: d.name, memberIds: d.members.map((m) => m.id).filter((id) => id !== user.id) })),
     myTeam: myTeam.filter((id) => id !== user.id),
     online,
-    lastSeen: await lastSeenOf(people.map((p) => p.id).filter((id) => !online.includes(id))),
+    // Those not online now, among the people listed.
+    lastSeen: Object.fromEntries(people.filter((p) => !online.includes(p.id) && seen[p.id]).map((p) => [p.id, seen[p.id]!])),
     attachmentsAllowed: settings.attachmentsAllowed,
     emojiAllowed: settings.emojiAllowed,
     reactionsAllowed: settings.reactionsAllowed,
@@ -346,10 +350,12 @@ export async function sendChatMessage(form: FormData): Promise<ActionResult<Chat
   );
   await deliverToListening(chatId, members.map((m) => m.userId), user.id);
 
-  // Who and where, never what: the message stays in the chat.
-  for (const mentioned of mentionIds) {
-    await notifyUser({ userId: mentioned, type: "CHAT_MENTION", title: `${user.name} mentioned you in ${member.chat.name ?? "a group"}`, link: `/chat?c=${chatId}` });
-  }
+  // Who and where, never what: the message stays in the chat. All at once, not one after another (owner, 3 Dec 2026).
+  await Promise.all(
+    mentionIds.map((mentioned) =>
+      notifyUser({ userId: mentioned, type: "CHAT_MENTION", title: `${user.name} mentioned you in ${member.chat.name ?? "a group"}`, link: `/chat?c=${chatId}` }),
+    ),
+  );
   // And on the others' phones, the app's way (src/lib/app/push.ts): who and where — and what, only on the phones of
   // whoever turned message previews on — not to whoever muted the chat unless it's an important message, nor to
   // somebody just mentioned, whose bell already rang. Never fails the message.
@@ -358,7 +364,10 @@ export async function sendChatMessage(form: FormData): Promise<ActionResult<Chat
     member.chat.kind === "GROUP"
       ? `${priority ? "Important: " : ""}${user.name} in ${member.chat.name ?? "a group"}`
       : `${priority ? "Important message" : "New message"} from ${user.name}`;
-  await pushChatToPhones(phones, { id: chatId, title: pushTitle, preview: chatPreviewText(body, typed.length) }).catch((err) => console.error("[chat] push failed", err));
+  // After the reply (owner, 3 Dec 2026: chat felt slow): the sender sees the message sent without waiting on the
+  // phones' push service; everybody with Deskzo open already has it from the live line above.
+  const preview = chatPreviewText(body, typed.length);
+  await tenantAfter(() => pushChatToPhones(phones, { id: chatId, title: pushTitle, preview }).catch((err) => console.error("[chat] push failed", err)));
   return { ok: true, data: message };
 }
 

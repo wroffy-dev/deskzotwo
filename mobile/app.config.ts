@@ -62,7 +62,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: "light",
   android: {
     package: "com.deskzo.app",
-    versionCode: 8,
+    versionCode: 9,
     // The official icon (owner, 23 Oct 2026): the blue D on white — scripts/brand-assets.js draws the images.
     adaptiveIcon: {
       backgroundColor: "#FFFFFF",

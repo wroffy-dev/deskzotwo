@@ -134,11 +134,21 @@ export const contactsExporter: Exporter = async (scope) => {
   // importer reads it back as "leave alone" (src/lib/portability/importers/contacts.ts) — by its stars, so a value the
   // export alone masks (owner, 5 Nov 2026 — audit H.4.4: `contactsForExport`) goes out masked too; one left out, blank.
   const rows = await contactsForExport(scope.userId, stored.map((c) => redactContactDetails(c, { restricted: isResellerManaged(c.company), canViewRestricted })));
+  // The title from the designation list where a contact has one (owner, 3 Dec 2026) — what the import reads back onto the
+  // list; the type where it hasn't. Read by name: `designationId` is in NOT_YET_EVERYWHERE.
+  const titles = new Map<string, string>();
+  try {
+    for (const t of await db.contact.findMany({ where: { id: { in: rows.map((c) => c.id) }, designationId: { not: null } }, select: { id: true, designationRef: { select: { name: true } } } })) {
+      if (t.designationRef?.name) titles.set(t.id, t.designationRef.name);
+    }
+  } catch {
+    // A workspace without the list yet: the types, as before.
+  }
   const base = rows.map((c) => ({
     Key: formatContactId(c.contactSeq),
     Name: c.name,
     Company: c.company.name,
-    Designation: c.designation,
+    Designation: titles.get(c.id) ?? c.designation,
     Email: c.email ?? "",
     Phone: c.phone ?? "",
     // Read back by the import (owner, 3 Dec 2026); left blank where the person's details are withheld from whoever exports.

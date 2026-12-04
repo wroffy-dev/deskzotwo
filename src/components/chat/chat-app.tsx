@@ -24,17 +24,29 @@ const STALE = "stale";
  * stream reconnects after a gap, the list and the open chat are read again, so nothing that happened
  * in between is missed.
  */
+/**
+ * What chat last loaded in this browser tab (owner, 3 Dec 2026: "optimize the load time of chats"): the list and the
+ * chats opened, shown at once when chat opens again — the page, or Messaging in the corner — and refreshed from the
+ * server behind it. Only in the browser (a module on the server is shared by everybody), and only for the person it
+ * was loaded for.
+ */
+const memory: { meId: string | null; boot: ChatBootstrap | null; threads: Record<string, ThreadState> } = { meId: null, boot: null, threads: {} };
+const remembered = (meId: string | undefined) => (typeof window !== "undefined" && meId && memory.meId === meId ? memory : null);
+
 export function ChatApp({
   initialChatId = null,
   initialMessageId = null,
   compact = false,
   controls,
+  bareList = false,
 }: {
   initialChatId?: string | null;
   initialMessageId?: string | null;
   compact?: boolean;
   /** One chat in a window: no list, and these buttons where the way back to it would be. */
   controls?: React.ReactNode;
+  /** The list without its own "Chats" header: the Messaging window has its own (owner, 3 Dec 2026). */
+  bareList?: boolean;
 }) {
   const live = useChatLive();
   // The chat page filling the whole browser window (owner, 2 Dec 2026); Esc, or the same button, brings the menus back.
@@ -48,18 +60,27 @@ export function ChatApp({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [full]);
-  const [boot, setBoot] = useState<ChatBootstrap | null>(null);
+  const kept = remembered(live?.meId);
+  const [boot, setBoot] = useState<ChatBootstrap | null>(kept?.boot ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [chats, setChats] = useState<ChatSummary[]>(kept?.boot?.chats ?? []);
   const [activeId, setActiveId] = useState<string | null>(initialChatId);
-  const [threads, setThreads] = useState<Record<string, ThreadState>>({});
+  const [threads, setThreads] = useState<Record<string, ThreadState>>(kept?.threads ?? {});
   const [typing, setTyping] = useState<Record<string, { userId: string; name: string; until: number }[]>>({});
   const activeRef = useRef(activeId);
   const threadsRef = useRef(threads);
   useEffect(() => {
     activeRef.current = activeId;
     threadsRef.current = threads;
+    // Kept for the next time chat opens in this tab.
+    if (live && boot) {
+      memory.meId = live.meId;
+      memory.boot = { ...boot, chats };
+      memory.threads = threads;
+    }
   });
+  // Chats shown from memory are asked for again once, so what's on screen catches up with what happened meanwhile.
+  const refreshed = useRef(new Set<string>());
 
   // Without the live connection (viewing as somebody) there is nothing to ask the server for: it would refuse.
   const hasLive = !!live;
@@ -88,9 +109,10 @@ export function ChatApp({
     setChats((list) => mergeRows(list, [opened.summary]));
   }, []);
 
-  // The chat on screen: loaded once, then kept current by events.
+  // The chat on screen: loaded once — at once from memory where there is a copy, then fresh — and kept current by events.
   useEffect(() => {
-    if (!activeId || threadsRef.current[activeId]) return;
+    if (!activeId || refreshed.current.has(activeId)) return;
+    refreshed.current.add(activeId);
     void loadThread(activeId, activeId === initialChatId ? initialMessageId : null);
   }, [activeId, loadThread, initialChatId, initialMessageId]);
 
@@ -330,6 +352,7 @@ export function ChatApp({
               open(id);
             }}
             fullScreen={compact ? undefined : { on: full, toggle: () => setFull((f) => !f) }}
+            bare={bareList}
           />
         </div>
       )}

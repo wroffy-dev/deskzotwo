@@ -75,6 +75,7 @@ import { ChatLiveProvider } from "@/components/chat/chat-live";
 import { desktopChoicesOf } from "@/lib/notifications/desktop";
 import { ChatButton } from "@/components/chat/chat-button";
 import { ChatMentionWindows } from "@/components/chat/chat-mention-windows";
+import { IncomingCallPopup } from "@/components/calls/incoming-call";
 import { unreadTotal } from "@/lib/chat/server";
 import { chatChimes, parseReminderSounds } from "@/lib/reminder-sounds";
 import { wizardAutoOpens, wizardMounted } from "@/lib/help/onboarding";
@@ -557,6 +558,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
           support={!!supportLauncher}
           supportAccess={supportAccess ? { inside: !!supportAccess.grant } : null}
           chat={chatShown}
+          // The dialer: wherever calls may be logged (src/components/calls/rail-dialer.tsx).
+          dialer={openModules.includes("calls")}
         />
       </div>
 
@@ -565,6 +568,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
       {/* A chat that @mentions this person opens in the corner, on any page (src/components/chat/chat-mention-windows.tsx). */}
       {chatOn && <ChatMentionWindows />}
+      {/* A customer's call ringing on the business line (src/lib/telephony/live.ts) — over chat's live connection. */}
+      {chatOn && openModules.includes("calls") && <IncomingCallPopup />}
     </div>
     </ChatGate>
     </CompanyLinksProvider>
