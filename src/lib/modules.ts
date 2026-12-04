@@ -149,6 +149,8 @@ export const COUNTRY_FEATURES = {
   msg91: ["IN"],
   // JustDial's listings (src/lib/justdial): an Indian directory's enquiries.
   justdial: ["IN"],
+  // SMS through Twilio (src/lib/twilio), in place of MSG91: where Settings › SMS messages is — India's, for now.
+  twilio: ["IN"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type CountryFeature = keyof typeof COUNTRY_FEATURES;

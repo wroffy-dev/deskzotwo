@@ -88,6 +88,19 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
     return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
   },
 
+  async twilio() {
+    const [row, settings] = await Promise.all([
+      db.twilioConnection.findUnique({ where: { id: "default" }, select: { active: true, lastError: true, fromNumber: true, messagingServiceSid: true, senderName: true } }),
+      db.smsSettings.findUnique({ where: { id: "default" }, select: { provider: true } }),
+    ]);
+    if (!row?.active) return NONE;
+    if (row.lastError) return { connected: true, note: "Connected, but Twilio last refused the account — open its settings." };
+    const from = row.messagingServiceSid ? (row.senderName ?? "a Messaging Service") : row.fromNumber;
+    if (settings?.provider !== "TWILIO") return { connected: true, note: `Connected, from ${from} — SMS still goes through MSG91.` };
+    const on = await db.smsUse.count({ where: { enabled: true } });
+    return { connected: true, note: on ? `${plural(on, "reminder")} going by SMS, from ${from}.` : `Connected, from ${from} — no reminder is switched on for SMS yet.` };
+  },
+
   async indiamart() {
     const row = await db.indiamartConnection.findUnique({ where: { id: "default" }, select: { active: true, apiKeyEnc: true, lastError: true } });
     if (!row?.active || !row.apiKeyEnc) return NONE;

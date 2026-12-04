@@ -118,6 +118,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "justdial.ts": "core",
   "99acres.ts": "core",
   "magicbricks.ts": "core",
+  // SMS through Twilio (src/lib/twilio): the company's account and a test SMS — settings, as MSG91's are.
+  "twilio.ts": "core",
   "enrich-credits.ts": "core",
   "candidate.ts": ["hr"],
   // Deskzo Cards: issuing cards, templates, My card (src/lib/cards); the card page itself is public.

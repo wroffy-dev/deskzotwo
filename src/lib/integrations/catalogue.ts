@@ -110,6 +110,20 @@ export const INTEGRATIONS: readonly Integration[] = [
     keywords: ["sms", "text message", "dlt", "templates", "reminders", "sender id"],
     offEffect: "No SMS goes from Deskzo — renewal, payment or appointment reminders. Their emails and WhatsApps still go, and the MSG91 key is kept.",
   },
+  {
+    key: "twilio",
+    name: "Twilio",
+    summary: "SMS through your own Twilio account instead of MSG91 — renewal, payment and appointment reminders from your Twilio number, with delivery reports.",
+    category: "messaging",
+    module: null,
+    settingsHref: "/settings/twilio",
+    status: "live",
+    countries: ["IN"],
+    mark: "TW",
+    tone: 5,
+    keywords: ["sms", "text message", "messaging service", "delivery report", "reminders", "sender"],
+    offEffect: "No SMS goes through Twilio — while Twilio is the one chosen for SMS, no reminder goes by SMS — and Twilio's delivery reports aren't kept. Their emails and WhatsApps still go, and the account is kept.",
+  },
 
   {
     key: "whatsapp",
