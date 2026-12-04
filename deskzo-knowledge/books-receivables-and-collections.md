@@ -73,7 +73,7 @@ A: To set a credit limit by hand in Deskzo:
 **Use the suggested limit instead** goes back to the rating's figure. You need the **Override credit terms & limits** permission. Each decision is listed under **Credit decisions** on the Credit tab, with the reason.
 
 ## Q: How do I get paid online with a pay-now link?
-A: In Deskzo an admin first connects your Razorpay or Cashfree account in **Settings → Payment collection** (try test keys first; no real money moves on test keys). Then open an issued invoice. Its **Pay online** card makes a pay-now link for the amount left; select **Copy** to send it. When the customer pays, the payment is recorded on the invoice by itself.
+A: In Deskzo an admin first connects your Razorpay, Cashfree or Stripe account in **Settings → Payment collection** (try test keys first; no real money moves on test keys). For Stripe, also add the webhook address shown there in Stripe and paste its signing secret. Then open an issued invoice. Its **Pay online** card makes a pay-now link for the amount left; select **Copy** to send it. When the customer pays, the payment is recorded on the invoice by itself.
 
 ## Q: How do I switch on automatic payment reminders?
 A: To send payment reminders from Deskzo:

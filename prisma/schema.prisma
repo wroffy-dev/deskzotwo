@@ -4838,6 +4838,11 @@ model PaymentFollowUp {
 enum PaymentGatewayProvider {
   RAZORPAY
   CASHFREE
+  /**
+   * The business's own Stripe account (owner, 4 Dec 2026 — src/lib/collect/stripe.ts). Not Deskzo's platform billing,
+   * which charges Deskzo's customers through Deskzo's own Stripe account.
+   */
+  STRIPE
 }
 
 enum PaymentGatewayMode {
@@ -4853,15 +4858,17 @@ model PaymentGateway {
   provider          PaymentGatewayProvider @unique
   mode              PaymentGatewayMode     @default(TEST)
   /**
-   * Razorpay's key id or Cashfree's client id — not a secret; shown so the keys can be told apart.
+   * Razorpay's key id or Cashfree's client id — not a secret; shown so the keys can be told apart. Stripe has no key id:
+   * its secret key's prefix and last four characters, as Stripe's dashboard shows them (sk_live_…4242).
    */
   keyId             String
   /**
-   * The key secret or client secret, encrypted with the workspace's own key (src/lib/crypto.ts).
+   * The key secret, client secret or Stripe secret key, encrypted with the workspace's own key (src/lib/crypto.ts).
    */
   secretEnc         String
   /**
-   * Razorpay's webhook secret, encrypted. Cashfree signs its notices with the client secret.
+   * Razorpay's webhook secret, or Stripe's webhook signing secret (whsec_…), encrypted. Cashfree signs its notices with
+   * the client secret.
    */
   webhookSecretEnc  String?
   /**
@@ -4911,7 +4918,7 @@ model PaymentLink {
   document          TradeDocument     @relation("InvoicePaymentLinks", fields: [documentId], references: [id], onDelete: Cascade)
   companyId         String
   /**
-   * The gateway's id for it: Razorpay's plink_…, or the link_id we give Cashfree.
+   * The gateway's id for it: Razorpay's plink_…, the link_id we give Cashfree, or Stripe's Payment Link plink_….
    */
   providerLinkId    String
   url               String

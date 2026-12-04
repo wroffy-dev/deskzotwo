@@ -107,7 +107,7 @@ export const PERMISSION_REGISTRY = [
     key: "payments.makeLink",
     label: "Make pay-now links",
     description:
-      "Make a Razorpay or Cashfree pay-now link for an invoice's or a proforma's balance, and send one in a new WhatsApp or chase email. Without it, a person can only share a link somebody here has already made.",
+      "Make a Razorpay, Cashfree or Stripe pay-now link for an invoice's or a proforma's balance, and send one in a new WhatsApp or chase email. Without it, a person can only share a link somebody here has already made.",
     defaultRoles: ["ACCOUNTS", "MANAGEMENT"],
   },
   {
