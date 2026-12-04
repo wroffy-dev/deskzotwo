@@ -46,6 +46,8 @@ export type DbServerRow = {
   enrollExpiresAt: Date | null;
   /** Countries whose new workspaces are made here; "*": every country no server names. */
   placeCountries: string[];
+  /** A managed database's partner: the server of ours that runs its workspaces' code (app-servers.ts `setDbCodeServer`). */
+  codeServerId: string | null;
   createdAt: Date;
   /** Open workspaces whose database is here, and empty databases waiting here for new ones. */
   workspaces: number;
@@ -71,6 +73,20 @@ export function privateIpv4(host: string): boolean {
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
+/**
+ * Where workspaces whose database is on this server may run their code, other than the CRM's own server: on itself
+ * when it is a server of ours, on its partner when it is a managed database (null: nowhere else).
+ */
+export function codeHomeOf(row: { id: string; adminServerId: string | null; codeServerId: string | null }): string | null {
+  return row.adminServerId ? row.id : row.codeServerId;
+}
+
+/** The database servers whose workspaces' code a server of ours runs: itself, and the managed databases paired with it. */
+export async function dbServersServedBy(serverId: string): Promise<string[]> {
+  const paired = await controlDb().dbServer.findMany({ where: { codeServerId: serverId, adminServerId: null }, select: { id: true } });
+  return [serverId, ...paired.map((p) => p.id)];
+}
+
 /** Where the agent enrolls: the public site's own address (www. where it has one), which src/proxy.ts lets this path through on. */
 export function enrollUrl(): string {
   const u = new URL(siteOrigin());
@@ -93,6 +109,7 @@ const SELECT = {
   enrolledAt: true,
   enrollExpiresAt: true,
   placeCountries: true,
+  codeServerId: true,
   createdAt: true,
 } as const;
 
@@ -504,6 +521,10 @@ export async function removeDbServer(id: string): Promise<{ name: string }> {
   }
   const moves = await db.workspaceMove.count({ where: { status: { in: ["WAITING", "RUNNING"] }, OR: [{ fromServerId: row.id }, { toServerId: row.id }] } });
   if (moves) throw new DbServerRefused(`A workspace is being moved to or from ${row.name}: wait for that to finish.`);
+  const running = await db.tenant.count({ where: { appServerId: row.id, status: { not: "DEPROVISIONED" } } });
+  if (running) {
+    throw new DbServerRefused(`${running} workspace${running === 1 ? "'s code runs" : "s' code runs"} on ${row.name}: bring ${running === 1 ? "it" : "them"} back first (switch its code off, or pair their managed database with another server).`);
+  }
   const copies = await db.workspaceMove.count({ where: { dropServerId: row.id, dropDbName: { not: null }, droppedAt: null } });
   if (copies) {
     throw new DbServerRefused(`${copies} old ${copies === 1 ? "copy of a workspace that was moved is" : "copies of workspaces that were moved are"} still on ${row.name}: remove ${copies === 1 ? "it" : "them"} on the workspace's Operations tab first.`);
@@ -514,7 +535,11 @@ export async function removeDbServer(id: string): Promise<{ name: string }> {
     for (const w of warm) await dropWorkspaceDatabase(w.dbName, w.dbRole, row.id).catch(() => {});
     await db.warmDatabase.deleteMany({ where: { id: { in: warm.map((w) => w.id) } } });
   }
-  await db.dbServer.delete({ where: { id: row.id } });
+  // A managed database paired with it is left as it was, its workspaces' code on the CRM's server.
+  await db.$transaction(async (tx) => {
+    await tx.dbServer.updateMany({ where: { codeServerId: row.id }, data: { codeServerId: null } });
+    await tx.dbServer.delete({ where: { id: row.id } });
+  });
   forgetDbServerAddresses();
   return { name: row.name };
 }

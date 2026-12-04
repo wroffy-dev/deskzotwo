@@ -386,6 +386,10 @@ model DbServer {
   appEnabled        Boolean        @default(false)
   appSeenAt         DateTime?
   appStatus         Json?
+  /// A managed database's (no `adminServerId`) partner (owner, 4 Dec 2026: "code INDeskzo par, DB Azure par"): the
+  /// database server of ours whose agent runs its workspaces' code, beside it on the same network. Null: their code
+  /// runs on the CRM's own server. Always null on a server of ours, whose code runs on itself.
+  codeServerId      String?
   /// Its own HTTPS proxy (src/lib/platform/app-gate.ts): the public address it proved itself at, when, when it was
   /// last checked, and its workspaces' DNS records on Cloudflare ({ pointed, note, at }).
   gateIp            String?
