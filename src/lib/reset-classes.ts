@@ -70,6 +70,9 @@ export const SETUP_MODELS = {
     "IndiamartConnection",
     // The company's 99acres sign-in (src/lib/99acres). Where its reads had got to stays, so old enquiries don't come back.
     "NinetyNineAcresConnection",
+    // The company's MagicBricks Pull API key and push address (src/lib/magicbricks). Where its reads had got to stays,
+    // so old enquiries don't come back.
+    "MagicbricksConnection",
     // The company's MSG91 auth key (src/lib/msg91).
     "Msg91Connection",
     // The company's Twilio account (src/lib/twilio).
@@ -264,6 +267,8 @@ export const RECORD_MODELS = [
   "IndiamartEnquiry",
   // Which 99acres enquiries were brought in (src/lib/99acres): with the leads they made.
   "NinetyNineAcresEnquiry",
+  // Which MagicBricks enquiries were brought in (src/lib/magicbricks): with the leads they made.
+  "MagicbricksEnquiry",
   // Lookups made with Apollo.io (src/lib/apollo).
   "EnrichmentLookup",
   // Owner, 18 Nov 2026 — tables added since, each with what it belongs to: a vendor's MSME details (with VendorTds); a

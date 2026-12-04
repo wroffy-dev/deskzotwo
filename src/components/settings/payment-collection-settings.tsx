@@ -20,6 +20,7 @@ import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { useClock } from "@/components/time/clock-provider";
 import { confirmAction } from "@/components/ui/confirm";
+import { GATEWAY_NAMES } from "@/lib/collect/gateway-names";
 import Link from "next/link";
 
 /**
@@ -76,10 +77,10 @@ function GatewaysCard({ view }: { view: PaymentCollectionView }) {
       <CardHeader className="text-sm font-medium text-text">Online payments</CardHeader>
       <CardContent className="space-y-6">
         <p className="text-sm text-muted">
-          Connect your own Razorpay or Cashfree account and every invoice can carry a pay-now link — on the invoice, in each reminder and in the customer portal. The money goes straight
+          Connect your own Razorpay, Cashfree or Stripe account and every invoice can carry a pay-now link — on the invoice, in each reminder and in the customer portal. The money goes straight
           to your account; when a customer pays, the payment is recorded against the invoice by itself.
         </p>
-        {(["RAZORPAY", "CASHFREE"] as const).map((provider) => (
+        {(["RAZORPAY", "CASHFREE", "STRIPE"] as const).map((provider) => (
           <GatewayForm key={provider} provider={provider} view={view} current={view.gateways.find((g) => g.provider === provider && g.active) ?? null} />
         ))}
       </CardContent>
@@ -87,10 +88,12 @@ function GatewaysCard({ view }: { view: PaymentCollectionView }) {
   );
 }
 
-function GatewayForm({ provider, view, current }: { provider: "RAZORPAY" | "CASHFREE"; view: PaymentCollectionView; current: GatewayView | null }) {
+function GatewayForm({ provider, view, current }: { provider: "RAZORPAY" | "CASHFREE" | "STRIPE"; view: PaymentCollectionView; current: GatewayView | null }) {
   const clock = useClock();
   const { pending, run, messages } = useSave();
-  const name = provider === "RAZORPAY" ? "Razorpay" : "Cashfree";
+  const name = GATEWAY_NAMES[provider];
+  // Stripe (owner, 4 Dec 2026): a secret key, whose prefix says test or live, and the webhook's signing secret.
+  const stripe = provider === "STRIPE";
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState(current?.mode ?? "TEST");
   const [keyId, setKeyId] = useState("");
@@ -152,20 +155,32 @@ function GatewayForm({ provider, view, current }: { provider: "RAZORPAY" | "CASH
       )}
       {open && (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {!stripe && (
+            <div className="space-y-1.5">
+              <Label htmlFor={id("mode")}>Keys</Label>
+              <Select id={id("mode")} value={mode} onChange={(e) => setMode(e.target.value as "TEST" | "LIVE")}>
+                <option value="TEST">Test keys — no real money</option>
+                <option value="LIVE">Live keys</option>
+              </Select>
+            </div>
+          )}
+          {!stripe && (
+            <div className="space-y-1.5">
+              <Label htmlFor={id("key")}>{provider === "RAZORPAY" ? "Key id" : "Client id (App id)"}</Label>
+              <Input id={id("key")} value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder={current ? `Unchanged (${current.keyHint})` : provider === "RAZORPAY" ? "rzp_test_…" : ""} autoComplete="off" />
+            </div>
+          )}
           <div className="space-y-1.5">
-            <Label htmlFor={id("mode")}>Keys</Label>
-            <Select id={id("mode")} value={mode} onChange={(e) => setMode(e.target.value as "TEST" | "LIVE")}>
-              <option value="TEST">Test keys — no real money</option>
-              <option value="LIVE">Live keys</option>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={id("key")}>{provider === "RAZORPAY" ? "Key id" : "Client id (App id)"}</Label>
-            <Input id={id("key")} value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder={current ? `Unchanged (${current.keyHint})` : provider === "RAZORPAY" ? "rzp_test_…" : ""} autoComplete="off" />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={id("secret")}>{provider === "RAZORPAY" ? "Key secret" : "Client secret"}</Label>
-            <Input id={id("secret")} type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={current ? "Unchanged" : ""} autoComplete="new-password" />
+            <Label htmlFor={id("secret")}>{stripe ? "Secret key" : provider === "RAZORPAY" ? "Key secret" : "Client secret"}</Label>
+            <Input
+              id={id("secret")}
+              type="password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder={current ? (stripe ? `Unchanged (${current.keyHint})` : "Unchanged") : stripe ? "sk_test_… or sk_live_…" : ""}
+              autoComplete="new-password"
+            />
+            {stripe && <p className="text-xs text-muted">From Stripe&apos;s Developers › API keys. A test key (sk_test_…) makes links that take no real money.</p>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={id("bank")}>Record payments in</Label>
@@ -189,6 +204,17 @@ function GatewayForm({ provider, view, current }: { provider: "RAZORPAY" | "CASH
               </p>
             </div>
           )}
+          {stripe && (
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor={id("webhook")}>Webhook signing secret</Label>
+              <Input id={id("webhook")} type="password" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} placeholder={current?.hasWebhookSecret ? "Unchanged" : "whsec_…"} autoComplete="new-password" />
+              <p className="text-xs text-muted">
+                In Stripe&apos;s Developers › Webhooks, add an endpoint at <span className="break-all font-mono text-text">{view.notices.stripe}</span> with the events{" "}
+                <span className="font-mono">checkout.session.completed</span> and <span className="font-mono">checkout.session.async_payment_succeeded</span>, then copy its signing
+                secret here. Payments show within a minute; notices that aren&apos;t signed with it are refused. If a notice is missed, the payment still shows within about ten minutes.
+              </p>
+            </div>
+          )}
           {provider === "CASHFREE" && (
             <p className="text-xs text-muted sm:col-span-2">
               Cashfree is told where to say a link was paid with each link it makes — nothing to set up on its dashboard. Cashfree asks for the customer&apos;s phone, so their contact
@@ -205,17 +231,24 @@ function GatewayForm({ provider, view, current }: { provider: "RAZORPAY" | "CASH
               <input type="checkbox" className="h-4 w-4" checked={internationalOn} onChange={(e) => setInternationalOn(e.target.checked)} />
               International payments are switched on at {name}
             </label>
-            <p className="pl-6 text-xs text-muted">
-              Lets an invoice in another currency — dollars, euros, yen — get a pay-now link in that currency. {name} must first enable international payments on your
-              account; check with {name} which currencies your account accepts. {name} settles to you in rupees, so these payments are recorded in a rupee bank account, at
-              the day&apos;s exchange rate.
-            </p>
+            {stripe ? (
+              <p className="pl-6 text-xs text-muted">
+                Lets an invoice in another currency — dollars, euros, yen — get a pay-now link in that currency. Check in Stripe which currencies and payment methods your
+                account accepts. As with the other gateways, these payments are recorded in a rupee bank account, at the day&apos;s exchange rate.
+              </p>
+            ) : (
+              <p className="pl-6 text-xs text-muted">
+                Lets an invoice in another currency — dollars, euros, yen — get a pay-now link in that currency. {name} must first enable international payments on your
+                account; check with {name} which currencies your account accepts. {name} settles to you in rupees, so these payments are recorded in a rupee bank account, at
+                the day&apos;s exchange rate.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-3 sm:col-span-2">
             <Button type="button" size="sm" onClick={save} disabled={pending}>
               {pending ? "Checking the keys…" : current ? "Save" : "Connect"}
             </Button>
-            <span className="text-xs text-muted">The keys are tried with {name} before they&apos;re kept, and stored encrypted.</span>
+            <span className="text-xs text-muted">The {stripe ? "key is" : "keys are"} tried with {name} before {stripe ? "it's" : "they're"} kept, and stored encrypted.</span>
           </div>
         </div>
       )}

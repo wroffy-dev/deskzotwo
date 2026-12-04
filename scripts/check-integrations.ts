@@ -233,7 +233,7 @@ async function run(scratchUrl: string) {
     const first = await actions.getIntegrationCards();
     const card = (key: string) => first.find((c) => c.key === key);
     ok("nothing switched yet: every built one is on — CallerDesk not set up, Apollo not set up", card("callerdesk")?.state === "ready" && card("apollo")?.state === "ready" && (await switches.integrationSwitchedOn("callerdesk")));
-    ok("the ones on the way say so, and have no switch", card("magicbricks")?.state === "soon" && card("justdial")?.state === "soon");
+    ok("the ones on the way say so, and have no switch", card("housing")?.state === "soon" && card("justdial")?.state === "soon");
     ok("Knowlarity is built: ready, with Cloud calling for its settings", card("knowlarity")?.state === "ready" && card("knowlarity")?.settingsHref === "/settings/telephony");
     ok("MSG91 is built: ready, with SMS messages for its settings", card("msg91")?.state === "ready" && card("msg91")?.settingsHref === "/settings/sms-messages");
     ok("Twilio is built: ready, with Settings › Twilio for its settings", card("twilio")?.state === "ready" && card("twilio")?.settingsHref === "/settings/twilio");

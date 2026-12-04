@@ -108,15 +108,24 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
     return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
   },
 
+  async magicbricks() {
+    const row = await db.magicbricksConnection.findUnique({ where: { id: "default" }, select: { keyUrlEnc: true, pushEnabled: true, lastError: true } });
+    if (!row || (!row.keyUrlEnc && !row.pushEnabled)) return NONE;
+    if (row.keyUrlEnc && row.lastError) return { connected: true, note: "Connected, but its last read failed — open its settings." };
+    const recent = await db.magicbricksEnquiry.count({ where: { outcome: { in: ["created", "contact"] }, receivedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } });
+    return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
+  },
+
   razorpay: () => gateway("RAZORPAY"),
   cashfree: () => gateway("CASHFREE"),
+  stripe: () => gateway("STRIPE"),
 
   "microsoft-365": () => mailboxes("MICROSOFT", "Outlook"),
   "google-workspace": () => mailboxes("GOOGLE", "Gmail"),
   "zoho-workplace": () => mailboxes("ZOHO", "Zoho Mail"),
 };
 
-async function gateway(provider: "RAZORPAY" | "CASHFREE"): Promise<Connection> {
+async function gateway(provider: "RAZORPAY" | "CASHFREE" | "STRIPE"): Promise<Connection> {
   const row = await db.paymentGateway.findUnique({ where: { provider }, select: { active: true, mode: true, keyId: true } });
   if (!row?.active) return NONE;
   return { connected: true, note: row.mode === "TEST" ? "Connected with test keys — links take no real money." : "Connected — pay-now links take real payments." };

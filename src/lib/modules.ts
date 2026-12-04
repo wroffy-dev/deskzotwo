@@ -143,6 +143,8 @@ export const COUNTRY_FEATURES = {
   indiamart: ["IN"],
   // 99acres (src/lib/99acres): an Indian property portal's enquiries.
   "99acres": ["IN"],
+  // MagicBricks (src/lib/magicbricks): another Indian property portal's enquiries.
+  magicbricks: ["IN"],
   // SMS through MSG91 (src/lib/msg91): India's DLT-registered templates.
   msg91: ["IN"],
   // SMS through Twilio (src/lib/twilio), in place of MSG91: where Settings › SMS messages is — India's, for now.

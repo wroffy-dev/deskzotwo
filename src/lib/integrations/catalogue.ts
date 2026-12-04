@@ -198,16 +198,16 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     key: "magicbricks",
     name: "MagicBricks",
-    summary: "Property enquiries from your MagicBricks listings, as requirements in Deskzo.",
+    summary: "Every enquiry on your MagicBricks listings and projects, brought into Leads on its own — read with MagicBricks' Pull API key, or pushed the moment it arrives. For brokers and developers.",
     category: "lead-sources",
     module: "leads",
-    settingsHref: null,
-    status: "soon",
+    settingsHref: "/settings/magicbricks",
+    status: "live",
     countries: ["IN"],
     mark: "MB",
     tone: 2,
-    keywords: ["real estate", "property", "broker", "portal", "enquiry"],
-    offEffect: "",
+    keywords: ["real estate", "property", "broker", "builder", "developer", "portal", "enquiry", "responses", "push", "pull api"],
+    offEffect: "No new MagicBricks enquiries come into Leads, and what MagicBricks pushes meanwhile isn't kept. When it's switched back on, the enquiries from the time it was off are read in with the Pull API key — up to a week back.",
   },
   {
     key: "housing",
@@ -280,6 +280,20 @@ export const INTEGRATIONS: readonly Integration[] = [
     tone: 6,
     keywords: ["upi", "pay now", "payment link", "gateway", "cards", "netbanking"],
     offEffect: "No new pay-now links are made through Cashfree. A customer paying a link already sent is still recorded against the invoice.",
+  },
+  {
+    // Owner, 4 Dec 2026: the business's own Stripe account (src/lib/collect/stripe.ts) — not Deskzo's platform billing.
+    key: "stripe",
+    name: "Stripe",
+    summary: "Pay-now links on invoices through your own Stripe account — cards, wallets and the methods your account offers — with each payment recorded against its invoice.",
+    category: "payments",
+    module: "receivables",
+    settingsHref: "/settings/payment-collection",
+    status: "live",
+    mark: "ST",
+    tone: 4,
+    keywords: ["pay now", "payment link", "gateway", "cards", "international", "apple pay", "google pay"],
+    offEffect: "No new pay-now links are made through Stripe. A customer paying a link already sent is still recorded against the invoice.",
   },
 
   // ─── Accounting ─────────────────────────────────────────────────────────────────────────────────────────────────

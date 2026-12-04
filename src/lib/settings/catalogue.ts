@@ -719,6 +719,17 @@ export const SETTINGS: SettingsSection[] = [
             countryFeature: "99acres",
           },
           {
+            // Owner, 4 Dec 2026: property enquiries from the company's MagicBricks listings, into Leads (src/lib/magicbricks).
+            key: "magicbricks",
+            label: "MagicBricks",
+            description: "Connect your MagicBricks account: every enquiry on your listings and projects comes into Leads on its own, assigned and scored as a website enquiry is.",
+            href: "/settings/magicbricks",
+            icon: Building2,
+            permission: "settings.manage",
+            module: "leads",
+            countryFeature: "magicbricks",
+          },
+          {
             key: "developers",
             label: "Developers & API",
             description: "Keys for the public API that act as you — for Zapier, Make or your own systems — and its documentation.",
@@ -837,7 +848,7 @@ export const SETTINGS: SettingsSection[] = [
             // credit hold and MSME late-payment interest (src/lib/collect).
             key: "payment-collection",
             label: "Payment collection",
-            description: "Pay-now links through your Razorpay or Cashfree, the reminders customers get before and after an invoice is due, credit hold, and MSME interest.",
+            description: "Pay-now links through your Razorpay, Cashfree or Stripe, the reminders customers get before and after an invoice is due, credit hold, and MSME interest.",
             href: "/settings/payment-collection",
             icon: Banknote,
             permission: "settings.manage",

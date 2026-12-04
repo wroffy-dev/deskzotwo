@@ -12,6 +12,7 @@ import { workspaceClock } from "@/lib/time/workspace";
 import { isModuleEnabled } from "@/actions/module";
 import { leftOnPayment, makeRefund, razorpayRoute, refundsOfPayment, type RefundOutcome, type RefundRow } from "@/lib/receivables/refunds";
 import type { ActionResult } from "@/actions/company";
+import { GATEWAY_NAMES } from "@/lib/collect/gateway-names";
 
 /**
  * Refunding a customer out of what's left of their payment (owner, 29 Nov 2026 — src/lib/receivables/refunds.ts). Money
@@ -42,7 +43,7 @@ export type RefundSetup = {
   left: number;
   /** Through Razorpay: the payment came in by a Razorpay pay-now link that's still connected. */
   razorpay: boolean;
-  /** Paid in by a gateway this can't ask (Cashfree): refund it there, record it here. */
+  /** Paid in by a gateway this can't ask (Cashfree, Stripe): refund it there, record it here. */
   otherGateway: string | null;
   today: string;
   refunds: RefundRow[];
@@ -65,7 +66,7 @@ export async function refundSetup(paymentId: string): Promise<ActionResult<Refun
       amount: Number(payment.amount),
       left: Math.max(left?.left ?? 0, 0),
       razorpay: !!route,
-      otherGateway: !route && provider ? (provider === "CASHFREE" ? "Cashfree" : "Razorpay") : null,
+      otherGateway: !route && provider ? GATEWAY_NAMES[provider] : null,
       today: clock.today(),
       refunds,
     },

@@ -15,7 +15,7 @@ export default async function Page() {
   return (
     <SettingsPage
       settingsKey="payment-collection"
-      description="Pay-now links through your own Razorpay or Cashfree account, the reminders customers get before and after an invoice is due, credit hold for customers who pay late, and MSME late-payment interest."
+      description="Pay-now links through your own Razorpay, Cashfree or Stripe account, the reminders customers get before and after an invoice is due, credit hold for customers who pay late, and MSME late-payment interest."
     >
       <Overview />
     </SettingsPage>
