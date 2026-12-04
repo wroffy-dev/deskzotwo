@@ -1345,7 +1345,7 @@ class LeadsChangedHands extends Error {}
  */
 async function auditStamp(): Promise<{ impersonatedByUserId: string | null; via: string }> {
   const api = apiActor();
-  const via = api ? ` — via ${api.channel === "app" ? `the Deskzo app on “${api.keyName}”` : `API key “${api.keyName}”`}` : "";
+  const via = api ? ` — via ${api.channel === "app" ? `the Deskzo app on “${api.keyName}”` : api.channel === "mcp" ? `an AI assistant (MCP) with API key “${api.keyName}”` : `API key “${api.keyName}”`}` : "";
   if (api) return { impersonatedByUserId: null, via };
   try {
     const session = await auth();

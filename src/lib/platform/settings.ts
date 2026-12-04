@@ -106,6 +106,8 @@ export const PLAIN_KEYS = [
   "sales.crm.workspace",
   // Each workspace's requests a minute, the platform's and any workspace's own, as JSON (src/lib/platform/fair-use.ts).
   "limits.fairUse",
+  // Which workspaces may use the MCP server, by default and one by one, as JSON (src/lib/platform/mcp-access.ts).
+  "mcp.access",
   // Deskzo's own Meta app, for WhatsApp Business app numbers (src/lib/inbox/meta-app.ts): its id, its Embedded Signup
   // configuration's id, and the verify token its webhook was given.
   "whatsapp.appId",
