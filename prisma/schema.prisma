@@ -1094,6 +1094,7 @@ model User {
   telephonyCallsTaken           TelephonyCall[]         @relation("TelephonyCallsTaken")
   telephonyCallsRequested       TelephonyCall[]         @relation("TelephonyCallsRequested")
   telephonyMissedCalls          TelephonyConnection[]   @relation("TelephonyMissedCalls")
+  telephonyRouteMissedCalls     TelephonyRoute[]        @relation("TelephonyRouteMissedCalls")
   leadAssignmentsHeld           LeadAssignment[]        @relation("LeadAssignmentsHeld")
   attendanceLocations           AttendanceLocation[]    @relation("AttendanceLocations")
   attendanceExceptions          AttendanceException[]   @relation("AttendanceExceptions")
@@ -1149,6 +1150,7 @@ model Department {
   vaultShares    VaultShare[]    @relation("VaultSharedWithDepartment")
   surveyTargets  SurveyTarget[]  @relation("SurveyTargetDepartment")
   visitors       VisitorEntry[]  @relation("VisitorDepartment")
+  telephonyRoutes TelephonyRoute[] @relation("TelephonyRouteTeam")
 
   accountingSchedules AccountingSchedule[] @relation("AccountingScheduleCostCentre")
 
@@ -7506,8 +7508,45 @@ model TelephonyConnection {
 
   agents TelephonyAgent[]
   calls  TelephonyCall[]
+  routes TelephonyRoute[]
 
   @@map("telephony_connections")
+}
+
+/**
+ * Who a customer's call to the business line is for (owner, 4 Dec 2026: "technical person receives the call card for
+ * people calling on the tech number, sales people for the sales number" — both separate numbers and an IVR). A call
+ * matches a rule when everything the rule names matches: the number dialled, the IVR key pressed, CallerDesk's call
+ * group. The rule naming the most wins. src/lib/telephony/routes.ts.
+ */
+model TelephonyRoute {
+  id                String              @id @default(cuid())
+  connectionId      String
+  connection        TelephonyConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// What the team calls it, e.g. "Tech support".
+  label             String
+  /// The business number dialled, as written and as its last ten digits (how a call is matched). Null: any.
+  number            String?
+  numberKey         String?
+  /// The IVR key the caller pressed. Null: any.
+  keyPressed        String?
+  /// CallerDesk's call group, matched without regard to case. Null: any.
+  callGroup         String?
+  /// Who sees the call's card while it rings: this department's members and these people.
+  departmentId      String?
+  department        Department?         @relation("TelephonyRouteTeam", fields: [departmentId], references: [id], onDelete: SetNull)
+  userIds           String[]            @default([])
+  /// The caller's account manager first, before the team (and a missed call theirs as a callback). Off: never them.
+  accountManager    Boolean             @default(true)
+  /// Who a missed call on this rule goes to when nobody else does; else the connection's.
+  missedCallsUserId String?
+  missedCallsUser   User?               @relation("TelephonyRouteMissedCalls", fields: [missedCallsUserId], references: [id], onDelete: SetNull)
+  position          Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  @@index([connectionId])
+  @@map("telephony_routes")
 }
 
 /**
@@ -7595,6 +7634,11 @@ model TelephonyCall {
   recordingUrl      String?
   callGroup         String?
   keyPressed        String?
+  /**
+   * Everybody its card has been shown to (owner, 4 Dec 2026): a call that rings several people at once tells all of
+   * them when it is answered or over, not only the last one CallerDesk named.
+   */
+  shownTo           String[]            @default([])
   /**
    * What a call asked for from a dialog was about — checked again when it's logged, and carried onto the call.
    */
