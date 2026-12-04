@@ -238,7 +238,8 @@ async function run(scratchUrl: string) {
     ok("Knowlarity is built: ready, with Cloud calling for its settings", card("knowlarity")?.state === "ready" && card("knowlarity")?.settingsHref === "/settings/telephony");
     ok("MSG91 is built: ready, with SMS messages for its settings", card("msg91")?.state === "ready" && card("msg91")?.settingsHref === "/settings/sms-messages");
     ok("Twilio is built: ready, with Settings › Twilio for its settings", card("twilio")?.state === "ready" && card("twilio")?.settingsHref === "/settings/twilio");
-    ok("on the way last", first.at(-1)?.state === "soon");
+    const firstSoon = first.findIndex((c) => c.state === "soon");
+    ok("anything on the way comes last (nothing is, now)", firstSoon === -1 || first.slice(firstSoon).every((c) => c.state === "soon"));
 
     section("Connected once set up");
     await db.leadCaptureKey.create({ data: { name: `${TAG} site`, keyId: `lck_${TAG.toLowerCase()}`, secretDigest: "x", active: true } });
@@ -276,7 +277,7 @@ async function run(scratchUrl: string) {
 
     section("The page");
     const html = textOf(await renderHtml(createElement(IntegrationsMarketplace, { cards: await actions.getIntegrationCards() })));
-    ok("every category and card is drawn, with the states", ["All integrations", "In use here", "Calling", "Lead sources", "CallerDesk", "IndiaMART", "JustDial", "Coming soon", "Connected", "Not set up"].every((w) => html.includes(w)), html.slice(0, 300));
+    ok("every category and card is drawn, with the states", ["All integrations", "In use here", "Calling", "Lead sources", "CallerDesk", "IndiaMART", "JustDial", "Housing.com", "Connected", "Not set up"].every((w) => html.includes(w)), html.slice(0, 300));
   });
 
   section("The plan's gate");
