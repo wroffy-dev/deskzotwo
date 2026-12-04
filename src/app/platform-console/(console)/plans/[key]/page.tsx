@@ -6,6 +6,7 @@ import { Banner } from "@/components/console/kit/banner";
 import { PageHeader } from "@/components/console/kit/page-header";
 import { StatusPill } from "@/components/console/kit/status";
 import { PlanEditor } from "@/components/console/plans/plan-editor";
+import { SitePlanPanels } from "@/components/console/sites/site-plan-panels";
 import { plural } from "@/lib/console-shared/format";
 import { planKindLabel } from "@/lib/console-shared/labels";
 import { PAGE_ROLES } from "@/lib/console-shared/nav";
@@ -13,6 +14,7 @@ import { capsFor } from "@/lib/console-shared/roles";
 import { planDetail } from "@/lib/platform/console-data";
 import { consoleStaff } from "@/lib/platform/console-page";
 import { moduleCatalogue } from "@/lib/platform/plans";
+import { sitePlanExtras } from "@/lib/sites/plans";
 
 /** From the address only — a title never carries data past the sign-in gate. */
 export async function generateMetadata({ params }: PageProps<"/platform-console/plans/[key]">): Promise<Metadata> {
@@ -25,7 +27,9 @@ const SECONDARY_LINK =
 
 /**
  * One plan (spec §3.10): everyone reads it; sellers change it — an internal plan only the owner —
- * and everybody else sees the same sections as plain definitions, with no controls.
+ * and everybody else sees the same sections as plain definitions, with no controls. An edition of
+ * Deskzo Sites has two more panels under it: its card on deskzo.com/sites/plans and its
+ * introductory prices (src/components/console/sites/site-plan-panels.tsx).
  */
 export default async function ConsolePlanPage({ params }: PageProps<"/platform-console/plans/[key]">) {
   const staff = await consoleStaff(PAGE_ROLES.plans);
@@ -34,6 +38,7 @@ export default async function ConsolePlanPage({ params }: PageProps<"/platform-c
   const plan = await planDetail(String(key));
   if (!plan) notFound();
   const catalogue = moduleCatalogue();
+  const siteExtras = plan.kind === "EDITION" && plan.productKey === "sites" ? await sitePlanExtras(plan.key) : null;
 
   const internal = plan.kind === "INTERNAL";
   const editable = caps.sell && (!internal || caps.editInternalPlans);
@@ -83,6 +88,7 @@ export default async function ConsolePlanPage({ params }: PageProps<"/platform-c
         </Banner>
       )}
       <PlanEditor initial={plan} catalogue={catalogue} owner={caps.editInternalPlans} mode="edit" readOnly={!editable} />
+      {siteExtras && <SitePlanPanels extras={siteExtras} editable={editable} />}
     </>
   );
 }

@@ -490,9 +490,9 @@ Bill-to-partner exists today only for **offline** payments (`src/lib/billing/off
 **Next slices:**
 - Queue (portal screen + number-only display).
 - AI draft (`sites.generate` route + charge setting).
-- Console Sites catalogue and settings pages.
-- `/sites` marketplace on `deskzo.com`.
-- Purchase flow staff can change from the console (site modules, pre-payment plan, `sites.flow` setting; middle path by default), with `Quote` and `Order` for one-off lines. The pilot needs this before the first real customer.
+- Console Sites catalogue and settings pages. **Catalogue built (4 Dec 2026):** Sites catalogue in the console (`src/app/platform-console/(console)/sites`, `src/actions/platform/console-sites.ts`, loaders in `src/lib/sites/console-data.ts`, all registered in `ops.ts`; `npm run check:sites-console`). Categories and designs (add, edit, tier, place, on and off sale), versions (a draft pasted as JSON or copied, replaced, deleted, published), and any version drawn as a website. Every staff member reads it; OWNER and ADMIN change it. Not built: a price per design (how premium is charged is still open), and the settings (signup mode, AI charge, preview TTL), which wait for the features they set. The admin app still needs the pages listed in its `crm-sync.json` and a sync.
+- `/sites` marketplace on `deskzo.com`. **Built** (PR #17).
+- Purchase flow staff can change from the console (site modules, pre-payment plan, `sites.flow` setting; middle path by default), with `Quote` and `Order` for one-off lines. The pilot needs this before the first real customer. **Estimate built (4 Dec 2026):** the configurator on `deskzo.com/sites/configure/<design>` and locked quotes (`SiteQuote`, `SiteQuoteLine`), carried into signup and bound to the workspace; a premium design's one-off price set in the console (`SiteTemplatePrice`). See `docs/notes/sites-flow-map.md`. Not built: `Order`, checkout charging the quote, and the flow setting.
 - Openprovider adapter.
 - Google Workspace mail adapter (Reseller API + Directory API).
 - Hosting adapters.

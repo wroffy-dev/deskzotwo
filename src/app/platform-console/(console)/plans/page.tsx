@@ -19,17 +19,23 @@ import { capsFor } from "@/lib/console-shared/roles";
 import { plansList } from "@/lib/platform/console-data";
 import { consoleStaff } from "@/lib/platform/console-page";
 import { moduleCatalogue } from "@/lib/platform/plans";
+import { productPlanKey } from "@/lib/products";
 
 export const metadata: Metadata = { title: "Plans" };
 
 const PRIMARY_LINK =
   "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-base bg-brand px-3 text-[13px] font-medium whitespace-nowrap text-brand-contrast shadow-sm hover:brightness-110";
+const SECONDARY_LINK =
+  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-base border border-line-strong bg-surface px-3 text-[13px] font-medium whitespace-nowrap text-text shadow-sm hover:bg-surface-sunken";
+/** Deskzo Sites' own edition: a new Sites plan starts as a copy of it — its modules and limits, then its own card and prices. */
+const SITES_PLAN = productPlanKey("sites");
 
 /**
  * What a workspace can be on (spec §3.10): the catalogue as cards grouped by kind, or every plan side
  * by side. A change to a plan reaches every workspace on it as it is saved — entitlements are worked
  * out again (src/lib/platform/plans.ts) — so the editor is its own page, and this one is for reading
  * and finding. Sellers get New plan, Edit, Duplicate and Retire; an internal plan only the owner.
+ * "New Sites plan" copies Deskzo Sites' own edition, whose page then takes its card and introductory prices.
  */
 export default async function ConsolePlansPage({ searchParams }: PageProps<"/platform-console/plans">) {
   const staff = await consoleStaff(PAGE_ROLES.plans);
@@ -79,10 +85,18 @@ export default async function ConsolePlansPage({ searchParams }: PageProps<"/pla
         }
         actions={
           caps.sell ? (
-            <Link href="/plans/new" className={PRIMARY_LINK}>
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              New plan
-            </Link>
+            <>
+              {plans.some((p) => p.key === SITES_PLAN) && (
+                <Link href={`/plans/new?from=${SITES_PLAN}`} className={SECONDARY_LINK}>
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  New Sites plan
+                </Link>
+              )}
+              <Link href="/plans/new" className={PRIMARY_LINK}>
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                New plan
+              </Link>
+            </>
           ) : undefined
         }
       />

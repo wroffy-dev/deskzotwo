@@ -7,6 +7,7 @@ import { findActiveReferral } from "@/lib/partners/referrals";
 import { controlConfigured } from "@/lib/platform/control-db";
 import { productByKey } from "@/lib/products";
 import { TEMPLATE_KEY } from "@/lib/sites/catalogue";
+import { QUOTE_REFERENCE } from "@/lib/sites/estimate";
 
 /**
  * Setting up a workspace — src/actions/platform/signup.ts does the work. Kept out of search engines.
@@ -84,5 +85,9 @@ export default async function SignupPage({ searchParams }: PageProps<"/platform-
   const design = firstValue(query.design).trim().toLowerCase();
   delete query.design;
   if (TEMPLATE_KEY.test(design) && design.length <= 60) query.design = design;
+  // Its estimate, locked in the configurator (/sites/quote/<reference>): passed on only as a reference, checked by the server.
+  const quote = firstValue(query.quote).trim().toUpperCase();
+  delete query.quote;
+  if (QUOTE_REFERENCE.test(quote)) query.quote = quote;
   return <SitePageView slug="signup" searchParams={query} trustedReferral />;
 }
