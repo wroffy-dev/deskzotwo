@@ -6,6 +6,7 @@ import { SitePageView, sitePageMetadata } from "@/components/site/page-view";
 import { findActiveReferral } from "@/lib/partners/referrals";
 import { controlConfigured } from "@/lib/platform/control-db";
 import { productByKey } from "@/lib/products";
+import { TEMPLATE_KEY } from "@/lib/sites/catalogue";
 
 /**
  * Setting up a workspace — src/actions/platform/signup.ts does the work. Kept out of search engines.
@@ -78,5 +79,10 @@ export default async function SignupPage({ searchParams }: PageProps<"/platform-
   const product = productByKey(firstValue(query.product).toLowerCase());
   delete query.product;
   if (product && !invite) query.product = product.key;
+  // A Deskzo Sites design chosen on deskzo.com/sites ("Use this design", owner 4 Dec 2026): passed on only as a
+  // template key; whether it can be had is the server's to say (src/actions/platform/signup.ts).
+  const design = firstValue(query.design).trim().toLowerCase();
+  delete query.design;
+  if (TEMPLATE_KEY.test(design) && design.length <= 60) query.design = design;
   return <SitePageView slug="signup" searchParams={query} trustedReferral />;
 }

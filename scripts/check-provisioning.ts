@@ -126,17 +126,28 @@ async function main() {
     ok("one is made and migrated", pool.made === 1 && !!warm?.schemaVersion, warm?.dbName);
 
     section("Signing up");
+    // Deskzo Sites' catalogue (src/lib/sites/catalogue.ts): one free design and one premium, both published.
+    const sitesCatalogue = require("../src/lib/sites/catalogue") as typeof import("../src/lib/sites/catalogue");
+    const { NOVA_DENTAL } = require("../src/lib/sites/templates/nova-dental") as typeof import("../src/lib/sites/templates/nova-dental");
+    const dental = await control.siteTemplateCategory.create({ data: { key: "dental", name: "Dental clinics" } });
+    for (const [key, tier] of [["nova-dental", "FREE"], ["aligna", "PREMIUM"]] as const) {
+      const t = await control.siteTemplate.create({ data: { key, name: key, categoryId: dental.id, tier } });
+      const v = await sitesCatalogue.addDraftVersion(control, t.id, NOVA_DENTAL, "script:check-provisioning");
+      if (v.ok) await sitesCatalogue.publishVersion(control, v.versionId);
+    }
     const INVITE = "zz-provcheck-invite";
     await control.signupInvite.create({ data: { codeHash: sha256(INVITE), maxUses: 1 } });
-    const form = { companyName: "Zzprov Alpha Systems Ltd", slug: "zzprov-alpha", ownerName: "Asha Zz", email: "asha@zzprov.example", password: "correct horse battery", country: "IN", industry: "system_integrators", invite: INVITE };
+    const form = { companyName: "Zzprov Alpha Systems Ltd", slug: "zzprov-alpha", ownerName: "Asha Zz", email: "asha@zzprov.example", password: "correct horse battery", country: "IN", industry: "system_integrators", invite: INVITE, design: "nova-dental" };
     const refusals = await Promise.all([
       signup.startSignup({ ...form, invite: "not-an-invite" }),
       signup.startSignup({ ...form, email: "someone@mailinator.com" }),
       signup.startSignup({ ...form, slug: "admin" }),
       signup.startSignup({ ...form, password: "short" }),
       signup.startSignup({ ...form, industry: "crm" }),
+      signup.startSignup({ ...form, design: "no-such-design" }),
+      signup.startSignup({ ...form, design: "aligna" }),
     ]);
-    ok("refused: no invitation, a throwaway address, a reserved name, a short password, an industry not on the list", refusals.every((r) => !r.ok), refusals.map((r) => (r.ok ? "accepted" : r.error.slice(0, 40))).join(" | "));
+    ok("refused: no invitation, a throwaway address, a reserved name, a short password, an industry not on the list, a design that doesn't exist, a premium design (bought separately)", refusals.every((r) => !r.ok), refusals.map((r) => (r.ok ? "accepted" : r.error.slice(0, 40))).join(" | "));
     const started = await signup.startSignup(form);
     ok("the form is accepted and a code is emailed", started.ok && mail.length === 1 && /\d{6}/.test(mail[0].subject), started.ok ? mail[0]?.subject : started.error);
     const code = mail[0]?.subject.match(/(\d{6})$/)?.[1] ?? "";
@@ -145,6 +156,8 @@ async function main() {
     const pendingRow = await control.pendingSignup.findFirst({ where: { slug: "zzprov-alpha" } });
     ok("  the password is kept only as a hash", !!pendingRow && pendingRow.passwordHash !== form.password && (await bcrypt.compare(form.password, pendingRow.passwordHash)));
     ok("  and the industry chosen with it", pendingRow?.industryTemplate === "system_integrators");
+    const novaV1 = await sitesCatalogue.templateForNewSite(control, "nova-dental");
+    ok("  and the website design chosen, pinned to the version on offer", pendingRow?.siteTemplateVersionId === novaV1.versionId);
 
     const wrong = await signup.verifySignup("000000" === code ? "111111" : "000000");
     ok("a wrong code is refused", !wrong.ok);
@@ -172,6 +185,7 @@ async function main() {
     const job = await control.provisioningJob.findFirstOrThrow({ where: { tenantId: A.id } });
     ok("  the job no longer holds the password", job.status === "SUCCEEDED" && job.ownerPasswordHash === null);
     ok("  it carried the industry", job.industryTemplate === "system_integrators");
+    ok("  and the website design", job.siteTemplateVersionId === novaV1.versionId);
     registry.forgetRegistry();
     const tenantA = (await registry.tenantBySlug("zzprov-alpha"))!;
     const inA = directClient(tenantA.dbUrl);
@@ -179,6 +193,8 @@ async function main() {
       const owner = await inA.user.findUnique({ where: { email: form.email } });
       ok("the owner is its super admin, with the password they chose", !!owner?.isSuperAdmin && owner.role === "ADMIN" && (await bcrypt.compare(form.password, owner.passwordHash)));
       ok("  and nobody else has an account", (await inA.user.count()) === 1);
+      const siteA = await inA.site.findUnique({ where: { key: "site" } });
+      ok("its website is made from the design chosen, as a draft nobody sees yet", siteA?.templateKey === "nova-dental" && siteA.templateVersion === 1 && siteA.templateVersionId === novaV1.versionId && !siteA.liveRevisionId);
       const org = await inA.organisationSettings.findUnique({ where: { id: "global" } });
       const brand = await inA.brandingSettings.findUnique({ where: { id: "global" } });
       ok("its organisation and its sign-in page carry its name", org?.legalName === form.companyName && org.country === "India" && brand?.appName === form.companyName);

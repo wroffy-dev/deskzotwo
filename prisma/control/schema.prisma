@@ -457,6 +457,9 @@ model ProvisioningJob {
   planKey     String?
   /// The industry template chosen at signup (src/lib/industry-templates), applied as the workspace is set up.
   industryTemplate String?
+  /// The Deskzo Sites design chosen at signup: its template version, made into the workspace's website as it is
+  /// set up (src/lib/sites/content.ts createSiteFromTemplate). Kept as chosen even if the template moves on since.
+  siteTemplateVersionId String?
 
   createdAt DateTime @default(now())
 
@@ -589,6 +592,10 @@ model PendingSignup {
   /// trial" (/signup?product=books). The workspace starts on that product's trial plan; none: the default
   /// plan. Never set when the invitation names a plan, which wins.
   productKey String?
+  /// The Deskzo Sites design chosen on deskzo.com/sites ("Use this design"): the template version it was then
+  /// (site_template_versions.id), pinned — checked again when the code is entered, and made into the workspace's
+  /// website as it is set up (src/lib/sites/catalogue.ts, src/lib/platform/provisioning.ts).
+  siteTemplateVersionId String?
 
   @@index([email])
   @@index([slug])
