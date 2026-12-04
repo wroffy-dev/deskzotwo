@@ -40,8 +40,8 @@ export function VisitsTable({ visits }: { visits: VisitRow[] }) {
   const today = clock.today();
   return (
     <>
-    {/* Below xl (owner, 29 Nov 2026), a card a visit — when, who, why — with its next step on it. */}
-    <Card className="divide-y divide-line p-0 xl:hidden">
+    {/* Below lg (owner, 29 Nov 2026), a card a visit — when, who, why — with its next step on it. */}
+    <Card className="divide-y divide-line p-0 lg:hidden">
       {visits.map((v) => {
         const isToday = clock.dateKey(new Date(v.scheduledFor)) === today;
         return (
@@ -74,7 +74,7 @@ export function VisitsTable({ visits }: { visits: VisitRow[] }) {
       })}
       {visits.length === 0 && <p className="px-4 py-10 text-center text-sm text-subtle">{slot(w, "No visits match this filter.", "visit", "No {many:lower} match this filter.")}</p>}
     </Card>
-    <Card className="overflow-x-auto p-0 max-xl:hidden">
+    <Card className="overflow-x-auto p-0 max-lg:hidden">
       <table className="w-full text-sm">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>

@@ -170,7 +170,7 @@ export default async function OrdersPage({
         actions={
           <>
             {/* Columns with the table, a laptop's; the split view from a tablet up (owner, 29 Nov 2026). */}
-            <span className="hidden xl:contents">
+            <span className="hidden lg:contents">
               <ColumnPicker variant="toolbar" tableKey="orders" customColumns={customColumns.columns} omit={stepsOn ? undefined : ["step"]} />
             </span>
             <span className="hidden md:contents">

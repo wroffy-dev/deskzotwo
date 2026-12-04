@@ -196,8 +196,8 @@ export function TasksWorkspace({
         <TaskBoard tasks={tasks} today={today} onOpen={setOpenId} onMove={(id, status) => move(id, status, tasks.find((t) => t.id === id)?.title ?? "")} />
       ) : (
         <>
-        {/* Below xl, a card a task (owner, 29 Nov 2026: the table's twelve columns slid off a phone); a tap opens it. */}
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+        {/* Below lg, a card a task (owner, 29 Nov 2026: the table's twelve columns slid off a phone); a tap opens it. */}
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:hidden">
           {tasks.map((t) => {
             const shown = shownStatus(t, today);
             const due = t.dueDate ? taskDue(t.dueDate, clock) : null;
@@ -240,7 +240,7 @@ export function TasksWorkspace({
           })}
           {tasks.length === 0 && <li className="px-4 py-10 text-center text-sm text-subtle">No tasks match these filters.</li>}
         </ul>
-        <Card className="hidden overflow-x-auto p-0 xl:block">
+        <Card className="hidden overflow-x-auto p-0 lg:block">
           <table className="w-full text-sm">
             <thead className="border-b border-line bg-surface-sunken text-left text-xs font-medium text-muted">
               <tr>

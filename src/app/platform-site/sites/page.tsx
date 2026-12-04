@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, Container, Eyebrow } from "@/components/site/ui";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
-import { catalogueCards, designSignupHref, type CatalogueCard } from "@/lib/sites/catalogue";
+import { catalogueCards, type CatalogueCard } from "@/lib/sites/catalogue";
+import { configureHref } from "@/lib/sites/configurator";
 import { cn } from "@/lib/utils";
 
 /**
  * deskzo.com/sites — Deskzo Sites' marketplace (owner, 4 Dec 2026 — docs/notes/sites-plan-review.md): the designs
  * on sale, by industry (`?category=dental`), read live from the catalogue in the control plane. Each card opens its
- * preview (/sites/<design>), and "Use this design" starts signing up with it (/signup?product=sites&design=<design>),
- * which the server checks again (src/actions/platform/signup.ts).
+ * preview (/sites/<design>); "Use this design" (or, for a premium design, "Get an estimate") opens the configurator
+ * (/sites/configure/<design>), which ends in an estimate to sign up with (src/actions/platform/sites-configure.ts).
  */
 
 export const metadata: Metadata = {
@@ -117,11 +118,7 @@ export default async function SitesMarketplace({ searchParams }: PageProps<"/pla
                     </p>
                     <div className="mt-auto flex gap-2 pt-3">
                       <ButtonLink href={`/sites/${t.key}`} label="Preview" tone="secondary" size="lg" className="flex-1 justify-center" />
-                      {t.tier === "FREE" ? (
-                        <ButtonLink href={designSignupHref(t.key)} label="Use this design" size="lg" className="flex-1 justify-center" />
-                      ) : (
-                        <ButtonLink href={`/contact?topic=sales`} label="Ask about it" size="lg" className="flex-1 justify-center" />
-                      )}
+                      <ButtonLink href={configureHref(t.key)} label={t.tier === "FREE" ? "Use this design" : "Get an estimate"} size="lg" className="flex-1 justify-center" />
                     </div>
                   </div>
                 </article>

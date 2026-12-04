@@ -119,7 +119,7 @@ export function OrdersTable({
       A card an order below a laptop's width (owner, 29 Nov 2026: phone and tablet layouts): its number and amount, the
       customer, what and how many, its status and step, and when — the table showed the number, status and step only.
     */}
-    <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface xl:hidden">
+    <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:hidden">
       {orders.map((o) => (
         <li key={o.id} className="px-4 py-3">
           <div className="flex items-start justify-between gap-3">
@@ -148,7 +148,7 @@ export function OrdersTable({
       ))}
       {orders.length === 0 && <li className="px-4 py-8 text-center text-subtle">{slot(wording, "No orders found.", "order", "No {many:lower} found.")}</li>}
     </ul>
-    <Card className="hidden overflow-x-auto p-0 xl:block">
+    <Card className="hidden overflow-x-auto p-0 lg:block">
       <ColumnsTable columns={cols} className="w-full text-sm">
         <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
           <tr>{cols.arrange(<>

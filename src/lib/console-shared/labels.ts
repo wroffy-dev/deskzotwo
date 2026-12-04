@@ -605,6 +605,21 @@ export const ACTION_LABELS: Record<string, string> = {
   "names.release": "Reserved name released",
   "names.unrelease": "Reserved name blocked again",
 
+  "sites.category.add": "Sites category added",
+  "sites.category.update": "Sites category changed",
+  "sites.category.sale": "Sites category taken off sale",
+  "sites.design.add": "Sites design added",
+  "sites.design.update": "Sites design changed",
+  "sites.design.sale": "Sites design taken off sale",
+  "sites.design.price": "Sites design priced",
+  "sites.plan.card": "Sites plan card changed",
+  "sites.plan.offer": "Sites introductory price set",
+  "sites.plan.offer.retire": "Sites introductory price retired",
+  "sites.version.add": "Sites design version drafted",
+  "sites.version.replace": "Sites draft replaced",
+  "sites.version.delete": "Sites draft deleted",
+  "sites.version.publish": "Sites design version published",
+
   "partner.create": "Partner created",
   "partner.update": "Partner updated",
   "partner.status": "Partner status changed",
@@ -731,7 +746,7 @@ export const AUDIT_CATEGORIES: readonly { key: AuditCategoryKey; label: string; 
   { key: "partners", label: "Partners", prefixes: ["partner.", "export.partners", "export.commissions", "export.partner-report"] },
   { key: "notes", label: "Notes and tags", prefixes: ["tenant.note.", "tenant.tags", "bulk.tag"] },
   { key: "terminals", label: "Terminals", prefixes: ["device-route."] },
-  { key: "console", label: "Console", prefixes: ["alert.", "announcement.", "help.", "export.workspaces", "export.audit", "cms.", "linked.settings", "domains.settings", "console.time-zone", "console.alert-emails", "console.sales-crm", "mail.", "offsite.", "backup."] },
+  { key: "console", label: "Console", prefixes: ["alert.", "announcement.", "help.", "export.workspaces", "export.audit", "cms.", "linked.settings", "domains.settings", "console.time-zone", "console.alert-emails", "console.sales-crm", "mail.", "offsite.", "backup.", "sites."] },
 ];
 
 export function categoryOf(action: string): AuditCategoryKey | null {
@@ -780,6 +795,11 @@ const ACTION_TONES: Record<string, Tone> = {
   "invite.send": "info",
   "names.block": "warning",
   "names.release": "info",
+  "sites.category.sale": "warning",
+  "sites.design.sale": "warning",
+  "sites.version.delete": "warning",
+  "sites.version.publish": "success",
+  "sites.plan.offer.retire": "warning",
   "device-route.release": "warning",
   "reference.pin-key.remove": "warning",
   "staff.create": "success",
@@ -832,6 +852,13 @@ export function auditLabel(action: string, detail: unknown): { title: string; to
       if (d.granted === true) title = "Module added";
       else if (d.granted === false) title = "Module taken away";
       else if ("granted" in d && d.granted === null) title = "Module override removed";
+      break;
+    case "sites.category.sale":
+    case "sites.design.sale":
+      if (d.onSale === true) {
+        title = action === "sites.design.sale" ? "Sites design put on sale" : "Sites category put on sale";
+        tone = "success";
+      }
       break;
     case "tenant.note.pin":
       if (d.pinned === true) title = "Note pinned";
@@ -1106,6 +1133,41 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
       return join([text(d.value), quote(d.reason)]);
     case "names.unrelease":
       return text(d.value);
+    case "sites.category.add":
+    case "sites.category.update":
+      return join([text(d.key), text(d.name), text(d.was) ? `was ${text(d.was)}` : null]);
+    case "sites.category.sale":
+      return join([text(d.key), typeof d.designs === "number" ? `with ${plural(d.designs, "design")}` : null]);
+    case "sites.design.add":
+      return join([text(d.key), text(d.name), text(d.category), d.tier === "PREMIUM" ? "premium" : d.tier === "FREE" ? "free" : null]);
+    case "sites.design.update":
+      return join([text(d.key), text(d.name), text(d.category) ? `to ${text(d.category)}` : null, d.tier === "PREMIUM" ? "now premium" : d.tier === "FREE" ? "now free" : null, d.summary === true ? "summary changed" : null]);
+    case "sites.design.sale":
+      return text(d.key);
+    case "sites.design.price":
+      return join([
+        text(d.key),
+        typeof d.amount === "number" ? formatMoney(d.amount, "INR") : "priced on request",
+        typeof d.was === "number" ? `was ${formatMoney(d.was, "INR")}` : null,
+      ]);
+    case "sites.plan.card":
+      return join([text(d.key), text(d.badge), typeof d.features === "number" ? plural(d.features, "feature") : null]);
+    case "sites.plan.offer":
+    case "sites.plan.offer.retire":
+      return join([
+        text(d.key),
+        typeof d.months === "number" ? `${d.months} months` : null,
+        typeof d.monthly === "number" ? `${formatMoney(d.monthly, "INR")} a month` : null,
+        typeof d.was === "number" ? `was ${formatMoney(d.was, "INR")}` : null,
+        text(d.label),
+      ]);
+    case "sites.version.add":
+      return join([text(d.key), typeof d.version === "number" ? `version ${d.version}` : null, typeof d.from === "number" ? `from version ${d.from}` : d.from === "json" ? "pasted" : null]);
+    case "sites.version.replace":
+    case "sites.version.delete":
+      return join([text(d.key), typeof d.version === "number" ? `version ${d.version}` : null]);
+    case "sites.version.publish":
+      return join([text(d.key), typeof d.version === "number" ? `version ${d.version}` : null, typeof d.retired === "number" ? `version ${d.retired} retired` : null]);
     case "invite.extend":
       return typeof d.days === "number" ? `+${d.days} days` : null;
     case "device-route.release":
@@ -1208,6 +1270,15 @@ export function auditHref(action: string, detail: unknown, workspaceSlug: string
   if (action.startsWith("staff.")) return "/staff";
   if (action.startsWith("invite.")) return "/invites";
   if (action.startsWith("names.")) return "/names";
+  if (action.startsWith("sites.plan.")) {
+    const key = text(d.key)?.toLowerCase();
+    return key && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key) ? `/plans/${key}` : "/plans";
+  }
+  if (action.startsWith("sites.design.") || action.startsWith("sites.version.")) {
+    const key = text(d.key)?.toLowerCase();
+    return key && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key) ? `/sites/${key}` : "/sites";
+  }
+  if (action.startsWith("sites.")) return "/sites";
   if (action.startsWith("device-route.")) return "/devices";
   if (action.startsWith("reference.")) return "/reference";
   if (action.startsWith("alert.")) return "/alerts";

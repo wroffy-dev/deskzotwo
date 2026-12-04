@@ -543,6 +543,8 @@
     "check:site": "tsx scripts/check-site.ts",
     "check:cms": "tsx scripts/check-cms.ts",
     "check:sites": "tsx scripts/check-sites.ts",
+    "check:sites-console": "tsx scripts/check-sites-console.ts",
+    "check:sites-quote": "tsx scripts/check-sites-quote.ts",
     "sites:seed": "tsx scripts/sites-seed.ts",
     "check:privacy-requests": "tsx scripts/check-privacy-requests.ts",
     "check:site-search": "tsx scripts/check-site-search.ts",

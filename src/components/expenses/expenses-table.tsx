@@ -186,8 +186,8 @@ export function ExpensesTable({
         )}
       </BulkBar>
 
-      {/* Below xl (owner, 29 Nov 2026), a card a claim; ticked, the bulk bar above acts on it as on a row. */}
-      <Card className="divide-y divide-line p-0 xl:hidden">
+      {/* Below lg (owner, 29 Nov 2026), a card a claim; ticked, the bulk bar above acts on it as on a row. */}
+      <Card className="divide-y divide-line p-0 lg:hidden">
         {expenses.map((e) => (
           <div key={e.id} className="flex items-start gap-3 px-4 py-3">
             <Checkbox checked={selection.isSelected(e.id)} onChange={() => selection.toggle(e.id)} aria-label={`Select ${formatExpenseId(e.expenseSeq)}`} />
@@ -216,7 +216,7 @@ export function ExpensesTable({
         {expenses.length === 0 && <p className="px-4 py-10 text-center text-sm text-subtle">{emptyText}</p>}
       </Card>
 
-      <Card className="overflow-x-auto p-0 max-xl:hidden">
+      <Card className="overflow-x-auto p-0 max-lg:hidden">
         <table className="w-full text-sm">
           <thead className="border-b border-line bg-surface-sunken text-left text-xs uppercase tracking-wide text-muted">
             <tr>

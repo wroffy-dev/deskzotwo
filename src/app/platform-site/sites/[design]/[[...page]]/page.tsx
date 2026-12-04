@@ -5,13 +5,15 @@ import { cache } from "react";
 import { ButtonLink, Container } from "@/components/site/ui";
 import { SiteView } from "@/components/sites/render";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
-import { designSignupHref, TEMPLATE_KEY, templateForNewSite, TemplateUnavailable } from "@/lib/sites/catalogue";
+import { TEMPLATE_KEY, templateForNewSite, TemplateUnavailable } from "@/lib/sites/catalogue";
+import { configureHref } from "@/lib/sites/configurator";
 import { pageAt } from "@/lib/sites/spec";
 
 /**
  * A design's live preview on deskzo.com/sites/<design>[/<page>]: the template's newest published version rendered
  * exactly as a customer's site renders (src/components/sites/render.tsx), its own links kept inside the preview.
- * Sample content, and said so. "Use this design" starts signing up with it; a premium design is asked about instead.
+ * Sample content, and said so. "Build a website like this" (for a premium design, "Get an estimate") opens the
+ * configurator with this design (/sites/configure/<design>).
  */
 
 const load = cache(async (design: string, page: string[] | undefined) => {
@@ -58,7 +60,7 @@ export default async function DesignPreview({ params }: { params: Promise<Params
           </div>
           <div className="flex gap-2">
             <ButtonLink href="/contact?topic=sales" label="Chat with Deskzo Sales" tone="secondary" />
-            {free ? <ButtonLink href={designSignupHref(template.key)} label="Build a website like this" /> : <ButtonLink href="/contact?topic=sales" label="Ask about this design" />}
+            <ButtonLink href={configureHref(template.key)} label={free ? "Build a website like this" : "Get an estimate"} />
           </div>
         </Container>
       </div>

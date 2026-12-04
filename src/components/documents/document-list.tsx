@@ -171,12 +171,12 @@ export async function DocumentList({
    * row under it that scrolls sideways — four stacked label-and-box rows took a screen before the first document.
    */
   const filters = (
-    <div className="mt-4 flex flex-col gap-2 xl:flex-row xl:flex-wrap xl:items-center xl:gap-3">
-      <div className="w-full [&_input]:w-full md:w-96 xl:contents xl:[&_input]:w-auto">
+    <div className="mt-4 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-3">
+      <div className="w-full [&_input]:w-full md:w-96 lg:contents lg:[&_input]:w-auto">
         <SearchParamInput paramName="q" placeholder="Search number, reference or party…" />
       </div>
       {/* On a laptop or wider, `contents`: the filters flow on the same rows as the search, as they did. */}
-      <div className="-mx-4 flex items-center gap-3 overflow-x-auto whitespace-nowrap px-4 pb-1 [&>*]:shrink-0 xl:contents">
+      <div className="-mx-4 flex items-center gap-3 overflow-x-auto whitespace-nowrap px-4 pb-1 [&>*]:shrink-0 lg:contents">
 
       <SelectParamFilter
         paramName="status"
@@ -218,7 +218,7 @@ export async function DocumentList({
           offer choices that change nothing on screen. */}
       {/* Not on a phone, where the list is cards rather than columns. */}
       {viewMode === "list" && (
-        <div className="ml-auto hidden xl:block">
+        <div className="ml-auto hidden lg:block">
           <ColumnPicker tableKey={documentTableKey(docType)} omit={multiBranch ? undefined : ["branch"]} />
         </div>
       )}
