@@ -236,6 +236,15 @@ export const SETTINGS: SettingsSection[] = [
             permission: "settings.manage",
           },
           {
+            // Owner, 5 Dec 2026: modules by the kind of business they serve, installed or taken away here (src/lib/marketplace).
+            key: "marketplace",
+            label: "Marketplace",
+            description: "Modules for your kind of business — healthcare, salons, food, retail, services and more — installed in a click, and what's on the way.",
+            href: "/settings/marketplace",
+            icon: Store,
+            permission: "settings.manage",
+          },
+          {
             // Owner, 4 Dec 2026: every outside service in one marketplace, each switched on or off here (src/lib/integrations).
             key: "integrations",
             label: "Integrations",

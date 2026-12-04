@@ -13,6 +13,12 @@ export type TriggerDefinition = {
   fields: readonly string[];
   /** Recorded by `emitEvent`, as opposed to started by the worker or a person. */
   event: boolean;
+  /**
+   * The module whose events start it (src/lib/modules.ts), when it belongs to one that waits to be installed
+   * (`offUntilInstalled`, owner, 5 Dec 2026 — Settings › Marketplace): not offered to a workspace that hasn't
+   * installed it, so a software reseller's Automate never lists a restaurant's triggers (src/lib/automate/catalog.ts).
+   */
+  module?: string;
 };
 
 export const TRIGGERS: readonly TriggerDefinition[] = [

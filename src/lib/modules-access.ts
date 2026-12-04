@@ -2,7 +2,7 @@ import { cache } from "react";
 import { db } from "@/lib/db";
 import { permissionsFor } from "@/lib/authz/resolve";
 import { entitledModuleKeys, featureAvailable, moduleEntitled } from "@/lib/entitlements";
-import { getModuleDefinition, type CountryFeature, type NavFact } from "@/lib/modules";
+import { getModuleDefinition, switchedOnFrom, type CountryFeature, type NavFact } from "@/lib/modules";
 import { holdsLiveCard, onEventTeam } from "@/lib/cards/holder";
 import { hiddenPagesFor } from "@/lib/staff/hidden-pages";
 import { deskMenu } from "@/lib/desks/menu";
@@ -61,15 +61,17 @@ export async function countryFeatureAvailable(feature: CountryFeature): Promise<
   return featureAvailable((await currentTenant()).country, feature);
 }
 
-/** The company's own switches, once per request. Absent means on: nobody has switched it off. */
+/**
+ * The company's own switches, once per request. Absent means on — nobody has switched it off — except for a module
+ * waiting to be installed from the Marketplace (`switchedOnFrom`, src/lib/modules.ts).
+ */
 const switches = cache(async (): Promise<Map<string, boolean>> => {
   const rows = await db.systemModule.findMany({ select: { key: true, enabled: true } });
   return new Map(rows.map((r) => [r.key, r.enabled]));
 });
 
 export async function switchedOn(key: string): Promise<boolean> {
-  if (getModuleDefinition(key)?.core) return true;
-  return (await switches()).get(key) ?? true;
+  return switchedOnFrom(key, await switches());
 }
 
 /**
@@ -100,7 +102,7 @@ export type AccessContext = NavAccess & { userId: string; permissions: Permissio
 export const accessContextFor = cache(async (userId: string): Promise<AccessContext> => {
   const [tenant, on, permissions, hiddenPages, booksInTally] = await Promise.all([currentTenant(), switches(), permissionsFor(userId), hiddenPagesFor(userId), keptInTally()]);
   const openModules = openModuleKeys(
-    (def) => ({ entitled: moduleEntitled(tenant.entitlements, tenant.country, def.key), switchedOn: on.get(def.key) ?? true }),
+    (def) => ({ entitled: moduleEntitled(tenant.entitlements, tenant.country, def.key), switchedOn: switchedOnFrom(def.key, on) }),
     new Set<string>(permissions),
   );
   const facts: NavFact[] = [];

@@ -263,6 +263,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "marketing.ts": ["marketing"],
   "messaging-provider.ts": ["marketing"],
   "module.ts": "core",
+  // Settings › Marketplace: installing and taking away modules, as Settings › Modules switches them (src/lib/marketplace).
+  "marketplace.ts": "core",
   "note.ts": ["notes"],
   "chat.ts": ["chat"],
   "chat-admin.ts": ["chat"],

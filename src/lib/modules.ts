@@ -125,7 +125,25 @@ export type ModuleDefinition = {
    * it, and no other country's is yet. Left out elsewhere whatever the plan says.
    */
   countries?: readonly string[];
+  /**
+   * Off until the company installs it from Settings › Marketplace (owner, 5 Dec 2026 — src/lib/marketplace): a
+   * workspace that never asked for it sees nothing of it, whatever its plan says. For the industry modules (a
+   * restaurant's tables, a gym's memberships) that a software reseller on Deskzo One has no use for. Without it, a
+   * module nobody has switched off is on, as every module before the marketplace was — so no workspace loses one.
+   */
+  offUntilInstalled?: boolean;
 };
+
+/**
+ * Whether a module is switched on, from the company's own switches (`system_modules`, key → enabled): a core
+ * module always; one with a row, as the row says; one without, on — unless it waits to be installed
+ * (`offUntilInstalled`). The one reading of a missing row, for every place that reads the switches.
+ */
+export function switchedOnFrom(key: string, switches: ReadonlyMap<string, boolean>): boolean {
+  const def = getModuleDefinition(key);
+  if (def?.core) return true;
+  return switches.get(key) ?? !def?.offUntilInstalled;
+}
 
 /**
  * Pieces of a module that only make sense in some countries: the government's e-invoice and e-way
