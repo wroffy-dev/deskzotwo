@@ -125,6 +125,14 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
     return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
   },
 
+  async housing() {
+    const row = await db.housingConnection.findUnique({ where: { id: "default" }, select: { apiKeyEnc: true, pushEnabled: true, lastError: true } });
+    if (!row || (!row.apiKeyEnc && !row.pushEnabled)) return NONE;
+    if (row.apiKeyEnc && row.lastError) return { connected: true, note: "Connected, but its last read failed — open its settings." };
+    const recent = await db.housingEnquiry.count({ where: { outcome: { in: ["created", "contact"] }, receivedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } });
+    return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
+  },
+
   async zapier() {
     // REST hooks (src/lib/api/hooks): Zapier's instant triggers, and any other app's webhook subscriptions.
     const [active, stopped] = await Promise.all([db.apiHook.count({ where: { status: "ACTIVE" } }), db.apiHook.count({ where: { status: "DISABLED" } })]);

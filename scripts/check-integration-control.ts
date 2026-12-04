@@ -262,13 +262,17 @@ async function run(control: ReturnType<typeof import("../src/lib/platform/contro
     refused = (err as Error).message;
   }
   ok("refused without a reason", /Say why/.test(refused), refused);
-  try {
-    await consoleLib.setPlatformIntegration("housing", false, "Not built", STAFF);
-    refused = "";
-  } catch (err) {
-    refused = (err as Error).message;
+  // Only while the catalogue has one still to come (every card is live now).
+  const toCome = INTEGRATIONS.find((i) => i.status !== "live");
+  if (toCome) {
+    try {
+      await consoleLib.setPlatformIntegration(toCome.key, false, "Not built", STAFF);
+      refused = "";
+    } catch (err) {
+      refused = (err as Error).message;
+    }
+    ok(`refused for one still to come (${toCome.name})`, /isn't built yet/.test(refused), refused);
   }
-  ok("refused for one still to come", /isn't built yet/.test(refused), refused);
   await consoleLib.setPlatformIntegration("indiamart", false, "IndiaMART's API is down.", STAFF);
   const withdrawn = await statusOf("indiamart");
   ok("IndiaMART is off for the workspace at once on this server, with staff's reason", !withdrawn.on && withdrawn.why === "withdrawn" && /API is down/.test(withdrawn.message), withdrawn);
@@ -386,7 +390,7 @@ async function run(control: ReturnType<typeof import("../src/lib/platform/contro
   await consoleLib.setIntegrationOverride(tenant.id, "zapier", false, "Their Zapier keeps hammering us", STAFF);
   const board3 = await consoleLib.integrationsBoard();
   const table = textOf(await renderHtml(createElement(panels.IntegrationsTable, { rows: board3.rows, plans: board3.plans, manage: true, sell: true })));
-  ok("the catalogue: every integration, off for everyone with its reason, coming soon, and who's paused", table.includes("IndiaMART") && table.includes("Off for everyone") && table.includes("Knowlarity's API is down.") && table.includes("Coming soon") && table.includes("1 paused"), table.slice(0, 400));
+  ok("the catalogue: every integration, off for everyone with its reason, any coming soon, and who's paused", table.includes("IndiaMART") && table.includes("Off for everyone") && table.includes("Knowlarity's API is down.") && (board3.counts.soon === 0 || table.includes("Coming soon")) && table.includes("1 paused"), table.slice(0, 400));
   ok("  plans in words", table.includes("Every edition"));
   const troubles = textOf(await renderHtml(createElement(panels.TroublesTable, { rows: board3.troubles, canRetry: true })));
   ok("failing in workspaces: the workspace, the integration, paused, its last error", troubles.includes("Zz Integration Control") && troubles.includes("JustDial") && troubles.includes("Paused") && troubles.includes("JustDial said 502"), troubles.slice(0, 300));

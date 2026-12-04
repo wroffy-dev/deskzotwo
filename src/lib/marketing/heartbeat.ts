@@ -342,6 +342,12 @@ export async function runHeartbeat() {
    */
   const magicbricks = valueOf(await runIntegration("magicbricks", async () => (await import("@/lib/magicbricks/server")).choresMagicbricks(), { timeoutMs: 90_000 }));
   /**
+   * Housing.com (src/lib/housing): the company's Housing.com account read with its lead API for new property enquiries,
+   * every fifteen minutes. Only where Leads is on, a key is kept and Housing.com is switched on; it asks for itself.
+   * Pushed enquiries need no beat.
+   */
+  const housing = valueOf(await runIntegration("housing", async () => (await import("@/lib/housing/server")).choresHousing(), { timeoutMs: 90_000 }));
+  /**
    * Leads answered and leads left (src/lib/leads/response.ts): each new owner's first touch noted — the
    * performance share's answering time — and a lead untouched past its assignment rule's response hours moved
    * on by the same rule. Only where Leads is on; it asks for itself.
@@ -481,6 +487,7 @@ export async function runHeartbeat() {
     indiamartEnquiries: indiamart?.ran ? indiamart.brought : 0,
     enquiries99acres: acres?.ran ? acres.brought : 0,
     enquiriesMagicbricks: magicbricks?.ran ? magicbricks.brought : 0,
+    enquiriesHousing: housing?.ran ? housing.brought : 0,
     leadsMovedForNoResponse: leadResponse?.moved ?? 0,
     renewalsLapsed: renewalLapses?.marked ?? 0,
     renewalTasksRaised: renewalTasks?.raised ?? 0,

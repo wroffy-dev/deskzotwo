@@ -145,6 +145,8 @@ export const COUNTRY_FEATURES = {
   "99acres": ["IN"],
   // MagicBricks (src/lib/magicbricks): another Indian property portal's enquiries.
   magicbricks: ["IN"],
+  // Housing.com (src/lib/housing): another Indian property portal's enquiries.
+  housing: ["IN"],
   // SMS through MSG91 (src/lib/msg91): India's DLT-registered templates.
   msg91: ["IN"],
   // JustDial's listings (src/lib/justdial): an Indian directory's enquiries.
