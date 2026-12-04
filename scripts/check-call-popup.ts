@@ -7,6 +7,9 @@
  *   2. CallerDesk's Live Call webhook: the person it rings gets the call's id on their live connection, at once.
  *   3. Who is calling: the caller's card for the person told — company, open lead — and nothing for anybody else.
  *   4. Over: told again, so the pop-up closes.
+ *   5. Which rule a call falls under: the number dialled, the IVR key, the call group (owner, 4 Dec 2026).
+ *   6. A rule's team sees the call; the account manager first only where the rule allows; a missed call to the rule's person.
+ *   7. Rung at once: everybody shown it hears it answered, and who took it.
  *
  * Against the local database: its own customer, its own connection where there is none (else the one there is, its
  * settings left as they were); nothing is sent to CallerDesk. Everything made is removed.
@@ -69,6 +72,8 @@ async function main() {
   const company = await db.company.create({ data: { name: `Zz Popup ${run}`, normalizedName: `zz popup ${run}`, relationshipType: "CLIENT", createdById: admin.id, ownerUserId: other.id }, select: { id: true } });
   const calls: string[] = [];
   let agentId: string | null = null;
+  let otherAgentId: string | null = null;
+  const routeIds: string[] = [];
   try {
     const contact = await db.contact.create({ data: { companyId: company.id, name: `Zz Caller ${run}`, phone: `+91 ${customer}`, isPrimary: true }, select: { id: true } });
     await db.lead.create({ data: { companyId: company.id, title: `Zz Renewal ${run}`, ownerUserId: other.id } as never });
@@ -126,12 +131,92 @@ async function main() {
       const after = await popup.incomingCall(row!.id);
       ok("  the pop-up reads it over, and missed", after?.state === "ENDED" && after.answered === false, after);
       stop();
+
+      section("5. Which rule a call falls under");
+      const { matchRoute } = await import("../src/lib/telephony/routes");
+      const rules = [
+        { id: "sales", numberKey: phoneKey("08011112222"), keyPressed: null, callGroup: null, position: 0 },
+        { id: "tech", numberKey: phoneKey("08033334444"), keyPressed: null, callGroup: null, position: 1 },
+        { id: "ivr2", numberKey: phoneKey("08011112222"), keyPressed: "2", callGroup: null, position: 2 },
+        { id: "group", numberKey: null, keyPressed: null, callGroup: "Support", position: 3 },
+        { id: "nothing", numberKey: null, keyPressed: null, callGroup: null, position: 4 },
+      ];
+      ok("the number dialled, however it's written", matchRoute(rules, { virtualNumber: "+91 80 3333 4444" })?.id === "tech");
+      ok("  that number and an IVR key: the rule naming both", matchRoute(rules, { virtualNumber: "08011112222", keyPressed: "2" })?.id === "ivr2");
+      ok("  another key on that number: the number's own rule", matchRoute(rules, { virtualNumber: "08011112222", keyPressed: "1" })?.id === "sales");
+      ok("  CallerDesk's call group, whatever its case", matchRoute(rules, { callGroup: "support" })?.id === "group");
+      ok("  nothing matching, and a rule naming nothing: no rule", matchRoute(rules, { virtualNumber: "0809999999" }) === null);
+
+      section("6. A rule's team");
+      const tech = await db.telephonyRoute.create({
+        data: { connectionId: connection.id, label: `Zz Tech ${run}`, number: "08033334444", numberKey: phoneKey("08033334444"), accountManager: false, userIds: [admin.id] },
+        select: { id: true },
+      });
+      routeIds.push(tech.id);
+      const toTech = { ...base, direction: "INBOUND", virtualNumber: "08033334444" };
+      ok("no rule for the number: the caller's account manager, as before", (await live.whoHearsCall({ ...base, direction: "INBOUND", virtualNumber: "08055556666" })).join() === other.id);
+      ok("  the tech number: the rule's people, not the account manager", (await live.whoHearsCall(toTech)).join() === admin.id);
+      await db.telephonyRoute.update({ where: { id: tech.id }, data: { accountManager: true } });
+      ok("  with the account manager first: them", (await live.whoHearsCall(toTech)).join() === other.id);
+      ok("  a number on nobody: the rule's people", (await live.whoHearsCall({ ...toTech, customerKey: phoneKey(`94${customer.slice(2)}`) })).join() === admin.id);
+      await db.telephonyRoute.update({ where: { id: tech.id }, data: { accountManager: false, userIds: [], missedCallsUserId: admin.id } });
+      const ingest = await import("../src/lib/telephony/ingest");
+      const { parseWebhookCall } = await import("../src/lib/telephony/callerdesk");
+      const missedSid = `zz-missed-${run}`;
+      const missedCall = parseWebhookCall({ CallSid: missedSid, SourceNumber: customer, DestinationNumber: "08033334444", StartTime: istNow(), EndTime: istNow(), Status: "NOANSWER", CallDuration: "20", TalkDuration: "0", Direction: "IVR" })!;
+      const kept = await ingest.recordCall(connection.id, missedCall, "list");
+      calls.push(kept.id);
+      const log = kept.logged ? await db.callLog.findUnique({ where: { id: kept.logged }, select: { userId: true, followUpAt: true } }) : null;
+      ok("  a missed call on it: a callback for the rule's person, not the company's owner", log?.userId === admin.id && !!log.followUpAt, log);
+
+      section("7. Rung at once");
+      const otherNumber = `95${String(Date.now()).slice(-8)}`;
+      otherAgentId = (
+        await db.telephonyAgent.create({ data: { connectionId: connection.id, userId: other.id, memberId: `zz2${run}`, memberName: "Zz desk 2", memberNumber: otherNumber, numberKey: phoneKey(otherNumber)! }, select: { id: true } })
+      ).id;
+      const heardBy = new Map<string, unknown[]>([[admin.id, []], [other.id, []]]);
+      const stops = [...heardBy.keys()].map(async (id) => bus.subscribe(await tenantKey(), id, (e) => heardBy.get(id)!.push(e)));
+      const stopAll = await Promise.all(stops);
+      const groupSid = `zz-group-${run}`;
+      // A caller of its own: one number's calls within two minutes are one call (src/lib/telephony/ingest.ts).
+      const groupCaller = `93${customer.slice(2)}`;
+      const started = istNow();
+      const ring = (dial: string, extra: Record<string, string> = {}) =>
+        route.POST(
+          new Request(`http://deskzo.localhost/api/telephony/callerdesk/${token}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ CallSid: groupSid, SourceNumber: groupCaller, DestinationNumber: "08000000000", DialWhomNumber: dial, StartTime: started, Direction: "IVR", ...extra }),
+          }),
+          { params: Promise.resolve({ token }) },
+        );
+      await ring(agentNumber, { type: "live_call" });
+      await ring(otherNumber, { type: "live_call" });
+      const group = await db.telephonyCall.findFirst({ where: { connectionId: connection.id, providerCallId: groupSid }, select: { id: true, shownTo: true } });
+      if (group) calls.push(group.id);
+      ok("each member rung is kept on the call", !!group && group.shownTo.includes(admin.id) && group.shownTo.includes(other.id), group);
+      for (const list of heardBy.values()) list.length = 0;
+      await ring(otherNumber, { EndTime: istNow(), Status: "ANSWER", CallDuration: "40", TalkDuration: "30" });
+      const told = (id: string) => heardBy.get(id)!.some((e) => JSON.stringify(e) === JSON.stringify({ type: "call", callId: group?.id, ended: true }));
+      ok("  answered: the one who took it is told", told(other.id), heardBy.get(other.id));
+      ok("  and the one rung first, whose card was still ringing", told(admin.id), heardBy.get(admin.id));
+      const seen = await popup.incomingCall(group!.id);
+      ok("  their card says who took it", seen?.takenBy === other.name && seen.mine === false, seen);
+      as(other);
+      const theirs = await popup.incomingCall(group!.id);
+      ok("  the one who took it sees it as theirs", theirs?.mine === true && theirs.takenBy === null, theirs);
+      as(admin);
+      for (const s of stopAll) s();
     } else ok("a CallerDesk connection is already set up here — the webhook part is left out, so its settings aren't touched", true);
   } finally {
     const logs = (await db.telephonyCall.findMany({ where: { id: { in: calls } }, select: { callLogId: true } })).flatMap((c) => (c.callLogId ? [c.callLogId] : []));
     await db.telephonyCall.deleteMany({ where: { id: { in: calls } } });
     if (logs.length) await db.callLog.deleteMany({ where: { id: { in: logs } } });
     if (agentId) await db.telephonyAgent.delete({ where: { id: agentId } });
+    if (otherAgentId) await db.telephonyAgent.delete({ where: { id: otherAgentId } });
+    if (routeIds.length) await db.telephonyRoute.deleteMany({ where: { id: { in: routeIds } } });
+    await db.task.deleteMany({ where: { companyId: company.id } });
+    await db.activity.deleteMany({ where: { lead: { companyId: company.id } } });
     if (made) await db.telephonyConnection.delete({ where: { id: connection.id } });
     await db.lead.deleteMany({ where: { companyId: company.id } });
     await db.contact.deleteMany({ where: { companyId: company.id } });
