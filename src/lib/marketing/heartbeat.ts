@@ -31,6 +31,7 @@ import { releaseHeldEmails } from "@/lib/notifications/held-emails";
 import { telephonyChores } from "@/lib/telephony/sync";
 import { indiamartChores } from "@/lib/indiamart/server";
 import { chores99acres } from "@/lib/99acres/server";
+import { choresMagicbricks } from "@/lib/magicbricks/server";
 import { leadResponseChores } from "@/lib/leads/response";
 import { runRenewalLapses } from "@/lib/renewal-lapse";
 import { runRenewalTasks } from "@/lib/renewal-watch";
@@ -335,6 +336,15 @@ export async function runHeartbeat() {
     return null;
   });
   /**
+   * MagicBricks (src/lib/magicbricks): the company's MagicBricks account read with its Pull API key for new property
+   * enquiries, every fifteen minutes. Only where Leads is on, a key is kept and MagicBricks is switched on; it asks for
+   * itself. Pushed enquiries need no beat.
+   */
+  const magicbricks = await choresMagicbricks().catch((err) => {
+    console.error("magicbricks read failed", err);
+    return null;
+  });
+  /**
    * Leads answered and leads left (src/lib/leads/response.ts): each new owner's first touch noted — the
    * performance share's answering time — and a lead untouched past its assignment rule's response hours moved
    * on by the same rule. Only where Leads is on; it asks for itself.
@@ -473,6 +483,7 @@ export async function runHeartbeat() {
     cloudCallsRead: telephony?.reduce((n, t) => n + t.calls, 0) ?? 0,
     indiamartEnquiries: indiamart?.ran ? indiamart.brought : 0,
     enquiries99acres: acres?.ran ? acres.brought : 0,
+    enquiriesMagicbricks: magicbricks?.ran ? magicbricks.brought : 0,
     leadsMovedForNoResponse: leadResponse?.moved ?? 0,
     renewalsLapsed: renewalLapses?.marked ?? 0,
     renewalTasksRaised: renewalTasks?.raised ?? 0,

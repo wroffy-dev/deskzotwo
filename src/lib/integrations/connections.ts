@@ -95,6 +95,14 @@ const CONNECTIONS: Record<string, () => Promise<Connection>> = {
     return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
   },
 
+  async magicbricks() {
+    const row = await db.magicbricksConnection.findUnique({ where: { id: "default" }, select: { keyUrlEnc: true, pushEnabled: true, lastError: true } });
+    if (!row || (!row.keyUrlEnc && !row.pushEnabled)) return NONE;
+    if (row.keyUrlEnc && row.lastError) return { connected: true, note: "Connected, but its last read failed — open its settings." };
+    const recent = await db.magicbricksEnquiry.count({ where: { outcome: { in: ["created", "contact"] }, receivedAt: { gte: new Date(Date.now() - 30 * 86_400_000) } } });
+    return { connected: true, note: `${plural(recent, "enquiry", "enquiries")} brought into Leads in the last 30 days.` };
+  },
+
   razorpay: () => gateway("RAZORPAY"),
   cashfree: () => gateway("CASHFREE"),
 
