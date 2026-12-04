@@ -5,6 +5,8 @@ import { directClient } from "@/lib/tenancy/direct-client";
 import { WORLD_COUNTRIES } from "@/lib/geo/world-countries";
 import { defaultZoneFor } from "@/lib/time/zones";
 import { bootstrapOwner } from "@/lib/platform/bootstrap-owner";
+import { pinnedVersion } from "@/lib/sites/catalogue";
+import { createSiteFromTemplate, type SiteDb } from "@/lib/sites/content";
 import { controlDb } from "@/lib/platform/control-db";
 import { openForPlatform, openForTenant, sealForPlatform, sealForTenant } from "@/lib/platform/kek";
 import { queuePlatformMail } from "@/lib/platform/mail/queue";
@@ -71,6 +73,8 @@ export type ProvisioningInput = {
   hold?: InviteHold | null;
   /** The industry template chosen at signup (src/lib/industry-templates), applied as the workspace is set up. */
   industryTemplate?: string | null;
+  /** The Deskzo Sites design chosen at signup (its template version, checked by the caller), made into its website as it is set up. */
+  siteTemplateVersionId?: string | null;
   /**
    * The database server its database is made on: a server's id (it must be READY), null for the CRM's own, left out
    * for its country's (src/lib/platform/db-servers.ts `dbServerForCountry`).
@@ -151,6 +155,7 @@ export async function startProvisioning(input: ProvisioningInput): Promise<{ ten
         country: country.code,
         planKey: plan?.key ?? null,
         industryTemplate: templateOf(input.industryTemplate)?.key ?? null,
+        siteTemplateVersionId: input.siteTemplateVersionId ?? null,
       },
       select: { id: true },
     });
@@ -309,6 +314,13 @@ async function runJob(claimed: ClaimedJob): Promise<void> {
           data: { userId: owner.id, action: "UPDATE", entityType: "IndustryTemplate", entityId: template.key, entityLabel: `Industry template: ${template.name} — ${done.changes.join("; ")}` },
         });
       }
+    }
+    // The Deskzo Sites design chosen at signup: the workspace's website, made from the version chosen (pinned —
+    // even if the template has moved on since). Safe to run again: a site already made is left as it is.
+    if (job.siteTemplateVersionId) {
+      await step(job.id, "Making your website");
+      const design = await pinnedVersion(control, job.siteTemplateVersionId, { forNewSite: false });
+      await createSiteFromTemplate(workspace as unknown as SiteDb, design, owner.id);
     }
   } finally {
     await workspace.$disconnect();

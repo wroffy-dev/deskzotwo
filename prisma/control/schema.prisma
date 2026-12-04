@@ -461,6 +461,9 @@ model ProvisioningJob {
   planKey     String?
   /// The industry template chosen at signup (src/lib/industry-templates), applied as the workspace is set up.
   industryTemplate String?
+  /// The Deskzo Sites design chosen at signup: its template version, made into the workspace's website as it is
+  /// set up (src/lib/sites/content.ts createSiteFromTemplate). Kept as chosen even if the template moves on since.
+  siteTemplateVersionId String?
 
   createdAt DateTime @default(now())
 
@@ -593,6 +596,10 @@ model PendingSignup {
   /// trial" (/signup?product=books). The workspace starts on that product's trial plan; none: the default
   /// plan. Never set when the invitation names a plan, which wins.
   productKey String?
+  /// The Deskzo Sites design chosen on deskzo.com/sites ("Use this design"): the template version it was then
+  /// (site_template_versions.id), pinned — checked again when the code is entered, and made into the workspace's
+  /// website as it is set up (src/lib/sites/catalogue.ts, src/lib/platform/provisioning.ts).
+  siteTemplateVersionId String?
 
   @@index([email])
   @@index([slug])
@@ -3462,4 +3469,83 @@ enum RestoreRunStatus {
   FAILED
   /// It failed after changing something, and what was there was put back from the safety backup.
   ROLLED_BACK
+}
+
+// ─── Deskzo Sites: the template catalogue (docs/notes/sites-plan-review.md) ──────────────────────
+
+/// An industry the catalogue is browsed by: "dental", "bakery". Staff add and order them.
+model SiteTemplateCategory {
+  id        String   @id @default(cuid())
+  /// Stable, for addresses and scripts: lower-case words and hyphens.
+  key       String   @unique
+  name      String
+  /// Hidden from the catalogue when false; its templates stay on the sites made from them.
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  templates SiteTemplate[]
+
+  @@map("site_template_categories")
+}
+
+enum SiteTemplateTier {
+  FREE
+  /// Sold once, for a fee (owner, 4 Dec 2026).
+  PREMIUM
+}
+
+/// A design in the catalogue. What it looks like lives in its versions; a site keeps the version it was
+/// made from, so a newer one never changes a site already made.
+model SiteTemplate {
+  id         String           @id @default(cuid())
+  /// Its address in the catalogue ("nova-dental"): lower-case words and hyphens.
+  key        String           @unique
+  name       String
+  summary    String           @default("")
+  categoryId String
+  category   SiteTemplateCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  tier       SiteTemplateTier @default(FREE)
+  /// Offered for new sites. A template taken off sale stays on the sites already made from it.
+  active     Boolean          @default(true)
+  sortOrder  Int              @default(0)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  versions SiteTemplateVersion[]
+
+  @@index([categoryId, active])
+  @@map("site_templates")
+}
+
+enum SiteTemplateVersionStatus {
+  /// Being made by staff; never offered.
+  DRAFT
+  /// Offered: the newest published version is the one a new site gets. Never changed once published.
+  PUBLISHED
+  /// No longer offered to new sites; the sites made from it keep it.
+  RETIRED
+}
+
+/// One version of a template: a whole website (src/lib/sites/spec.ts) with sample content.
+model SiteTemplateVersion {
+  id          String                    @id @default(cuid())
+  templateId  String
+  template    SiteTemplate              @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  /// 1, 2, 3… within the template.
+  version     Int
+  status      SiteTemplateVersionStatus @default(DRAFT)
+  /// The website, as checked by checkWebsiteSpec — frozen once published.
+  spec        Json
+  note        String?
+  publishedAt DateTime?
+  /// "staff:<id>" or "script:<name>".
+  createdBy   String
+  createdAt   DateTime                  @default(now())
+  updatedAt   DateTime                  @updatedAt
+
+  @@unique([templateId, version])
+  @@index([templateId, status])
+  @@map("site_template_versions")
 }

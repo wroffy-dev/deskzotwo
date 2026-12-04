@@ -62,6 +62,7 @@ const BY_PREFIX: Record<string, ModuleRef> = {
   payroll: "payroll",
   vault: "vault",
   cards: "cards",
+  site: "site",
   signatures: "signatures",
   assets: "it_assets",
   marketing: "marketing",

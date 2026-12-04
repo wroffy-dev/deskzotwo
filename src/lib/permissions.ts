@@ -1451,6 +1451,25 @@ export const PERMISSION_REGISTRY = [
   },
   {
     /**
+     * The workspace's website (Deskzo Sites, src/lib/sites): change the draft — its pages, sections,
+     * words and colours. Nothing the public sees changes until somebody with `site.publish` publishes.
+     */
+    key: "site.edit",
+    label: "Edit the website",
+    description: "Change the website's draft: its pages, sections, words and colours. Visitors see nothing of it until it is published.",
+    defaultRoles: ["MANAGEMENT"],
+    group: "Sales & customers",
+  },
+  {
+    /** Putting the draft live, and going back to the version before — what every visitor sees. */
+    key: "site.publish",
+    label: "Publish the website",
+    description: "Put the website's draft live for everybody, go back to the version before, or bring an older version back into the draft.",
+    defaultRoles: ["MANAGEMENT"],
+    group: "Sales & customers",
+  },
+  {
+    /**
      * Folding a duplicate company into the one that stays — see src/lib/companies/merge.ts.
      *
      * Not undoable: the duplicate is removed and everything under it now belongs to the other. So it

@@ -558,6 +558,9 @@ export const ROLE_PRESETS: RolePreset[] = [
       "companies.changeRole",
       "pipeline.manage",
       "booking.manage",
+      // The website (Deskzo Sites, owner 4 Dec 2026): editing it and putting it live.
+      "site.edit",
+      "site.publish",
       "cards.manage",
       "signatures.manage",
       // Putting the wins board on the office TVs (owner, 17 Oct 2026: Management and Admin).
@@ -590,6 +593,9 @@ export const ROLE_PRESETS: RolePreset[] = [
       "targets.viewAll",
       "data.exportCrm",
       "data.importCrm",
+      // The website is marketing's to keep up (Deskzo Sites, owner 4 Dec 2026).
+      "site.edit",
+      "site.publish",
     ],
   },
   {

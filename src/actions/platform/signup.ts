@@ -42,6 +42,7 @@ import { newSignupCode, signupCodeTemplateMail } from "@/lib/platform/signup-cod
 import { SIGNUP_BROWSER_MS } from "@/lib/console-shared/signup-browser";
 import { subdomainHost } from "@/lib/tenancy/registry";
 import { templateOf } from "@/lib/industry-templates/catalogue";
+import { pinnedVersion, templateForNewSite, TemplateUnavailable } from "@/lib/sites/catalogue";
 import { productByKey } from "@/lib/products";
 import { productTrialPlan, signupPlanKey } from "@/lib/platform/product-plans";
 import { productCountryProblem, productUnavailableMessage } from "@/lib/signup-fields";
@@ -206,7 +207,26 @@ export type SignupForm = {
   referralVia?: "link" | "cookie" | "typed" | "";
   /** The product chosen on its page (src/lib/products.ts key), to start a trial of it alone; empty: the default plan. Optional, so a form without it still works. */
   product?: string;
+  /** A Deskzo Sites design's key, from "Use this design" on deskzo.com/sites (/signup?design=nova-dental). Optional. */
+  design?: string;
 };
+
+/**
+ * The Deskzo Sites design a signup starts with: the version on offer now, pinned (src/lib/sites/catalogue.ts).
+ * A premium design is bought once (owner, 4 Dec 2026), and checkout for it isn't built yet — so only a free one
+ * can start a workspace here. Null with a reason when it can't be had; null with none when none was chosen.
+ */
+async function chosenDesign(key: string): Promise<{ versionId: string | null; problem: string | null }> {
+  if (!key) return { versionId: null, problem: null };
+  try {
+    const offered = await templateForNewSite(controlDb(), key);
+    if (offered.tier !== "FREE") return { versionId: null, problem: `${offered.name} is a premium design, bought separately. Pick a free design to start, or write to us.` };
+    return { versionId: offered.versionId, problem: null };
+  } catch (err) {
+    if (err instanceof TemplateUnavailable) return { versionId: null, problem: err.message };
+    throw err;
+  }
+}
 
 /** Country codes as the form names them: "India". */
 const countryNames = (codes: readonly string[]) => codes.map((code) => WORLD_COUNTRIES.find((c) => c.code === code)?.name ?? code);
@@ -317,6 +337,8 @@ export async function startSignup(form: SignupForm): Promise<SignupResult<{ emai
   const referralInput = String(form.referral ?? "").trim();
   const referral = referralInput ? await findActiveReferral(referralInput, new Date()) : null;
   if (referralInput && !referral) put("referral", "That partner code isn't valid — clear it to sign up without one.");
+  const design = await chosenDesign(String(form.design ?? "").trim().toLowerCase().slice(0, 60));
+  if (design.problem) formError ??= design.problem;
   if (formError || firstIssue(issues) || !email || !country) return refused(issues, formError);
   const referralVia = referral ? ((REFERRAL_VIA as readonly string[]).includes(String(form.referralVia)) ? String(form.referralVia) : "typed") : null;
 
@@ -351,6 +373,7 @@ export async function startSignup(form: SignupForm): Promise<SignupResult<{ emai
       referralVia,
       industryTemplate: industry?.key ?? null,
       productKey: product?.key ?? null,
+      siteTemplateVersionId: design.versionId,
     },
     select: { id: true },
   });
@@ -458,6 +481,16 @@ export async function verifySignup(input: string): Promise<SignupResult> {
     const product = invite?.planKey ? null : productByKey(pending.productKey);
     const trial = product ? await productTrialPlan(product.key, pending.country) : null;
     if (product && !trial?.ok) throw new ProvisioningRefused(productUnavailableMessage(product.name));
+    // The Deskzo Sites design chosen on the form, asked again: staff may have taken it off sale, or published a newer
+    // version since — then the person is told so, and opens the design again, rather than being given another.
+    if (pending.siteTemplateVersionId) {
+      try {
+        await pinnedVersion(controlDb(), pending.siteTemplateVersionId, { forNewSite: true });
+      } catch (err) {
+        if (err instanceof TemplateUnavailable) throw new ProvisioningRefused(err.message);
+        throw err;
+      }
+    }
     ({ tenantId } = await startProvisioning({
       slug: pending.slug,
       companyName: pending.companyName,
@@ -469,6 +502,7 @@ export async function verifySignup(input: string): Promise<SignupResult> {
       attribution,
       hold,
       industryTemplate: pending.industryTemplate,
+      siteTemplateVersionId: pending.siteTemplateVersionId,
     }));
   } catch (err) {
     // The invitation goes back: nothing was made with it.

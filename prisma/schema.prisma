@@ -23191,3 +23191,51 @@ model ContactNote {
   @@index([contactId, createdAt])
   @@map("contact_notes")
 }
+
+// ─── Deskzo Sites: the workspace's public website (docs/notes/sites-plan-review.md, src/lib/sites/content.ts) ───
+
+/// The workspace's website. One per workspace (`key` is always "site"). Edited as a draft; publishing
+/// freezes the draft as a SiteRevision and points the live site at it.
+model Site {
+  id                String   @id @default(cuid())
+  /// Always "site": at most one per workspace, until there is a reason for more.
+  key               String   @unique @default("site")
+  /// The template version it was made from (control site_template_versions), kept as it was then:
+  /// a newer version of the template never changes it.
+  templateVersionId String
+  templateKey       String
+  templateVersion   Int
+  /// The website being edited (src/lib/sites/spec.ts), checked as a draft.
+  draft             Json
+  /// Bumped on every save: a save made from an older copy is refused, not merged.
+  draftVersion      Int      @default(1)
+  draftSavedAt      DateTime @default(now())
+  draftSavedById    String?
+  /// The revision the live site shows, and the one before it — what a rollback goes back to.
+  liveRevisionId     String?  @unique
+  previousRevisionId String?
+  publishedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  revisions SiteRevision[]
+
+  @@map("sites")
+}
+
+/// A published version of the website: frozen, numbered 1, 2, 3… Publishing makes one; a rollback points
+/// the live site back at an older one; "restore" copies one into the draft.
+model SiteRevision {
+  id            String   @id @default(cuid())
+  siteId        String
+  site          Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  number        Int
+  /// The website as published, checked as published (src/lib/sites/spec.ts).
+  spec          Json
+  note          String?
+  publishedById String?
+  createdAt     DateTime @default(now())
+
+  @@unique([siteId, number])
+  @@map("site_revisions")
+}

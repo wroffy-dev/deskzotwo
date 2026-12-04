@@ -63,6 +63,11 @@ const GLYPHS: Record<ProductKey, Glyph> = {
     body: shape("M14 8H50Q56 8 56 14V38Q56 44 50 44H28L16 55V44H14Q8 44 8 38V14Q8 8 14 8Z"),
     shade: rect(17, 18, 30, 4.5, 2.25) + rect(17, 28, 20, 4.5, 2.25),
   },
+  // A browser window: its bar with three dots, and a page under it.
+  sites: {
+    body: shape("M12 8H52Q58 8 58 14V50Q58 56 52 56H12Q6 56 6 50V14Q6 8 12 8Z"),
+    shade: rect(6, 8, 52, 11, 6) + circle(13, 13.5, 2) + circle(19, 13.5, 2) + circle(25, 13.5, 2) + rect(14, 27, 24, 5, 2.5) + rect(14, 37, 36, 4, 2) + rect(14, 45, 28, 4, 2),
+  },
   // A sales funnel, in three stages.
   pipeline: { body: rounded("M8 10H56L47 22H17Z", 4) + rounded("M19 27H45L39 38H25Z", 4) + rounded("M27 43H37L35 54H29Z", 4) },
   // An invoice with a torn foot, its lines and its total.
@@ -143,6 +148,7 @@ export const PRODUCT_COLORS: Record<ProductKey, string> = {
   cards: "#0EA5E9",
   signatures: "#C026D3",
   inbox: "#059669",
+  sites: "#0284C7",
 };
 
 /** `a` moved toward `b` by `t` (0–1), both #RRGGBB. */

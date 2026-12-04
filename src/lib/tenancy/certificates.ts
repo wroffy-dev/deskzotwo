@@ -1,5 +1,7 @@
 import { classifyHost, consoleServedHere } from "@/lib/tenancy/host";
-import { tenantForKind } from "@/lib/tenancy/registry";
+import { tenantBySlug, tenantForKind } from "@/lib/tenancy/registry";
+import { classifySiteHost, sitesDomain } from "@/lib/sites/host";
+import { moduleEntitled } from "@/lib/entitlements";
 
 /**
  * Whether the HTTPS proxy may get a certificate for a host. The proxy (Caddy, deploy/azure/Caddyfile)
@@ -16,6 +18,17 @@ import { tenantForKind } from "@/lib/tenancy/registry";
 export async function certificateAllowed(input: string | null | undefined): Promise<boolean> {
   const host = String(input ?? "").trim().toLowerCase().replace(/\.$/, "");
   if (!host || host.length > 253 || host.includes(":") || host.includes("/")) return false;
+  // Deskzo Sites (src/lib/sites/host.ts): its bare domain and www., and a workspace's site address once its
+  // plan has the "site" module — never a made-up name under it.
+  const site = classifySiteHost(host);
+  if (site) {
+    if (site.kind === "siteRoot") {
+      const domain = sitesDomain();
+      return host === domain || host === `www.${domain}`;
+    }
+    const owner = await tenantBySlug(site.slug);
+    return !!owner && owner.status !== "DEPROVISIONED" && moduleEntitled(owner.entitlements, owner.country, "site");
+  }
   const kind = classifyHost(host);
   if (kind.kind === "console") return consoleServedHere();
   if (kind.kind === "root" || kind.kind === "cms" || kind.kind === "partners") return true;

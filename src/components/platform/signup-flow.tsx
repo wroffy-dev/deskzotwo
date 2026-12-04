@@ -131,6 +131,7 @@ export function SignupFlow({
   held = null,
   brandName = DEFAULT_BRAND_NAME,
   product = null,
+  design = null,
   start = null,
 }: {
   suffix: string;
@@ -145,11 +146,13 @@ export function SignupFlow({
   brandName?: string;
   /** The product chosen on its page, to start a trial of it alone; null: the default plan. */
   product?: ProductKey | null;
+  /** A Deskzo Sites design's key, chosen on deskzo.com/sites: the workspace starts with its website made from it. */
+  design?: string | null;
   /** What the live demo read — the company's name and industry, to start the form with (signup-form.tsx `prefillFrom`). */
   start?: { companyName: string; industry: string } | null;
 }) {
   const [stage, setStage] = useState<Stage>({ at: "form" });
-  const [form, setForm] = useState<SignupForm>({ companyName: start?.companyName ?? "", slug: start?.companyName ? suggestedName(start.companyName) : "", ownerName: "", email: "", password: "", country: "IN", industry: start?.industry ?? "", invite, referral: referral?.code ?? "", referralVia: referral?.via ?? "", product: product ?? "" });
+  const [form, setForm] = useState<SignupForm>({ companyName: start?.companyName ?? "", slug: start?.companyName ? suggestedName(start.companyName) : "", ownerName: "", email: "", password: "", country: "IN", industry: start?.industry ?? "", invite, referral: referral?.code ?? "", referralVia: referral?.via ?? "", product: product ?? "", design: design ?? "" });
   // The address an invitation code holds, with the code it belongs to — it applies only while that code is the one typed.
   const [hold, setHold] = useState<{ code: string; slug: string } | null>(held && invite.trim() ? { code: invite.trim(), slug: held } : null);
   const inviteCode = form.invite.trim();
@@ -461,6 +464,15 @@ export function SignupFlow({
               </button>
             )}
           </div>
+        </div>
+      )}
+      {form.design && (
+        <div className="rounded-base border border-line bg-surface-sunken px-3 py-2.5">
+          <p className="text-sm font-medium text-text">Your website design: {form.design.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")}</p>
+          <p className="mt-0.5 text-xs text-muted">Your workspace starts with your website made from it, ready to edit.</p>
+          <button type="button" className="mt-1.5 text-xs font-medium text-brand hover:underline" onClick={() => setForm((f) => ({ ...f, design: "" }))}>
+            Start without a website
+          </button>
         </div>
       )}
       <div>
