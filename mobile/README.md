@@ -48,6 +48,12 @@ A development build (`DESKZO_APP_DEV=1`) may talk plain HTTP to a `*.localhost` 
 reached from the emulator at `10.0.2.2`. On Deskzo, set `DESKZO_APP=on` in `.env` so Settings › Deskzo app
 shows a pairing code. A release build only ever talks HTTPS to a real workspace.
 
+## On an iPhone
+
+The same app builds for iOS on a Mac (owner, 23 Nov 2026): `npx expo run:ios` for the Simulator, and the App Store
+release in `store/ios-release-checklist.md`. The calling module is Android only, so an iPhone signs in, shows its
+lists and every page, but logs no calls; its sign-in is kept in the Keychain (`src/lib/native.ts`).
+
 ## Before it goes to Google Play
 
 - An upload key, kept out of the repository.

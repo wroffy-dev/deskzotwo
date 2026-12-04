@@ -41,22 +41,34 @@ Notifications.setNotificationHandler({
 export type PushState = "on" | "denied" | "unavailable" | "failed";
 
 /**
+ * How the last try went, and on "failed" which step and why — shown under Settings › Notifications, so a phone that
+ * can't be notified says so instead of looking switched on (3 Dec 2026: every phone's address was missing, silently).
+ */
+let lastTry: { state: PushState; problem?: string } | null = null;
+export const lastPushTry = () => lastTry;
+
+const why = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 200);
+
+/**
  * Asks the person once whether Deskzo may notify them (Android 13 and later ask), then gives Deskzo this phone's push
  * address. Again on every start — an address can change — and it's the same answer the next time if they said no.
  */
 export async function registerForPush(): Promise<PushState> {
-  if (!PUSH_BUILT_IN) return "unavailable";
+  if (!PUSH_BUILT_IN) return (lastTry = { state: "unavailable" }).state;
+  let step = "Asking for permission";
   try {
     // Before the token: on Android 13 the permission is asked only once a channel exists.
     await Notifications.setNotificationChannelAsync(CHANNEL, { name: "Deskzo", importance: Notifications.AndroidImportance.HIGH });
     let permission = await Notifications.getPermissionsAsync();
     if (!permission.granted) permission = await Notifications.requestPermissionsAsync();
-    if (!permission.granted) return "denied";
+    if (!permission.granted) return (lastTry = { state: "denied" }).state;
+    step = "Getting this phone's address from Firebase";
     const token = await Notifications.getDevicePushTokenAsync();
+    step = "Giving the address to Deskzo";
     await api("PATCH", "/api/app/device", { push_token: String(token.data) });
-    return "on";
-  } catch {
-    return "failed";
+    return (lastTry = { state: "on" }).state;
+  } catch (err) {
+    return (lastTry = { state: "failed", problem: `${step} failed: ${why(err)}` }).state;
   }
 }
 

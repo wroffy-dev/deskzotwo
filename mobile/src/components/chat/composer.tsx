@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { colors } from "@/components/ui";
+import { AttachSheet, type AttachKind } from "@/components/chat/attach-sheet";
 import { fileSize } from "@/lib/chat-format";
 import { MAX_FILES_BYTES, type ChatMessageView } from "@/lib/chat-types";
 
 /**
  * Writing a message, as WhatsApp's bar: what it answers (or that it edits) above, files to go with it, a field that
- * grows to six lines, @names offered in a group, the attach button and the round send button.
+ * grows to six lines, @names offered in a group, the attach button (its panel, ./attach-sheet.tsx), the camera while
+ * nothing is written, and the round send button.
  */
 
 export type Picked = { uri: string; name: string; type: string; size: number };
@@ -41,6 +43,9 @@ export function Composer({
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Picked[]>([]);
   const [saving, setSaving] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  /** While a picker is open and what it picked is being made ready (photos are made smaller first). */
+  const [preparing, setPreparing] = useState(false);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
@@ -65,16 +70,22 @@ export function Composer({
     setFiles(next);
   }
 
+  const asPhotos = (assets: ImagePicker.ImagePickerAsset[]): Picked[] =>
+    assets.map((a, i) => ({ uri: a.uri, name: a.fileName ?? `photo-${Date.now()}-${i}.jpg`, type: a.mimeType ?? "image/jpeg", size: a.fileSize ?? 0 }));
+
   async function camera() {
     const allowed = await ImagePicker.requestCameraPermissionsAsync();
-    if (!allowed.granted) return;
+    if (!allowed.granted) {
+      if (!allowed.canAskAgain) Alert.alert("Camera is off for Deskzo", "Turn it on in the phone's Settings › Apps › Deskzo › Permissions.");
+      return;
+    }
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.6 });
-    if (!r.canceled) add(r.assets.map((a, i) => ({ uri: a.uri, name: a.fileName ?? `photo-${Date.now()}-${i}.jpg`, type: a.mimeType ?? "image/jpeg", size: a.fileSize ?? 0 })));
+    if (!r.canceled) add(asPhotos(r.assets));
   }
 
-  async function photos() {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.6, allowsMultipleSelection: true, selectionLimit: 5 });
-    if (!r.canceled) add(r.assets.map((a, i) => ({ uri: a.uri, name: a.fileName ?? `photo-${Date.now()}-${i}.jpg`, type: a.mimeType ?? "image/jpeg", size: a.fileSize ?? 0 })));
+  async function gallery() {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.6, allowsMultipleSelection: true, selectionLimit: Math.max(1, 5 - files.length), orderedSelection: true });
+    if (!r.canceled) add(asPhotos(r.assets));
   }
 
   async function document() {
@@ -82,13 +93,27 @@ export function Composer({
     if (!r.canceled) add(r.assets.map((a) => ({ uri: a.uri, name: a.name, type: a.mimeType ?? "application/octet-stream", size: a.size ?? 0 })));
   }
 
-  function attach() {
-    Alert.alert("Send", undefined, [
-      { text: "Camera", onPress: () => void camera() },
-      { text: "Photos", onPress: () => void photos() },
-      { text: "Document", onPress: () => void document() },
-      { text: "Cancel", style: "cancel" },
-    ]);
+  function openSheet() {
+    Keyboard.dismiss();
+    setSheet(true);
+  }
+
+  /** The panel goes at once and the picker opens straight away. */
+  async function pick(kind: AttachKind) {
+    setSheet(false);
+    if (preparing) return;
+    if (files.length >= 5) {
+      Alert.alert("Five at most", "A message takes up to five files. Send these first, or take one away.");
+      return;
+    }
+    setPreparing(true);
+    try {
+      await (kind === "camera" ? camera() : kind === "gallery" ? gallery() : document());
+    } catch {
+      Alert.alert("Couldn't open that", "Try again.");
+    } finally {
+      setPreparing(false);
+    }
   }
 
   async function send() {
@@ -148,6 +173,12 @@ export function Composer({
               </Pressable>
             </View>
           )}
+          {preparing && (
+            <View style={s.preparing}>
+              <ActivityIndicator size="small" color={colors.brand} />
+              <Text style={s.fileSize}>Getting it ready…</Text>
+            </View>
+          )}
           {files.length > 0 && (
             <ScrollView horizontal style={s.files} contentContainerStyle={{ gap: 8, padding: 6 }}>
               {files.map((f, i) => (
@@ -182,8 +213,13 @@ export function Composer({
               accessibilityLabel="Message"
             />
             {!editing && filesAllowed && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Attach" onPress={attach} hitSlop={8} style={s.attach}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Attach" onPress={openSheet} hitSlop={6} style={s.attach} disabled={preparing}>
                 <Ionicons name="attach" size={24} color={colors.muted} style={{ transform: [{ rotate: "-45deg" }] }} />
+              </Pressable>
+            )}
+            {!editing && filesAllowed && !text && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Camera" onPress={() => void pick("camera")} hitSlop={6} style={s.camera} disabled={preparing}>
+                <Ionicons name="camera-outline" size={23} color={colors.muted} />
               </Pressable>
             )}
           </View>
@@ -192,6 +228,7 @@ export function Composer({
           {saving ? <ActivityIndicator color="#fff" /> : <Ionicons name={editing ? "checkmark" : "send"} size={20} color="#fff" style={editing ? undefined : { marginLeft: 3 }} />}
         </Pressable>
       </View>
+      <AttachSheet open={sheet} onPick={(kind) => void pick(kind)} onClose={() => setSheet(false)} />
     </View>
   );
 }
@@ -202,7 +239,9 @@ const s = StyleSheet.create({
   field: { flex: 1, backgroundColor: "#fff", borderRadius: 24, overflow: "hidden", elevation: 1 },
   row: { flexDirection: "row", alignItems: "flex-end" },
   input: { flex: 1, minHeight: 46, maxHeight: 140, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, fontSize: 16, color: colors.text },
-  attach: { padding: 11 },
+  attach: { paddingVertical: 11, paddingHorizontal: 8 },
+  camera: { paddingVertical: 11, paddingLeft: 4, paddingRight: 12 },
+  preparing: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingTop: 10 },
   send: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" },
   context: { flexDirection: "row", alignItems: "center", gap: 8, margin: 6, marginBottom: 0, padding: 8, borderRadius: 10, backgroundColor: colors.sunken, borderLeftWidth: 4, borderLeftColor: colors.brand },
   contextTitle: { fontSize: 13, fontWeight: "700", color: colors.brand },

@@ -8,7 +8,7 @@ import { when } from "@/lib/format";
 import { calls } from "@/lib/native";
 import { useSession } from "@/lib/session";
 import { heldNow } from "@/lib/outbox";
-import { PUSH_BUILT_IN, registerForPush } from "@/lib/push";
+import { PUSH_BUILT_IN, lastPushTry, registerForPush } from "@/lib/push";
 
 /** Who this phone is signed in as, notifications, call sync, which version of the app it runs, and signing out. */
 export default function Settings() {
@@ -21,11 +21,14 @@ export default function Settings() {
   // Whether Deskzo may notify this phone (src/lib/push.ts) — the phone's own say, changed in its settings once refused.
   const [notifying, setNotifying] = useState<boolean | null>(null);
   const [asking, setAsking] = useState(false);
+  // Why the phone's address didn't reach Deskzo, when it didn't — allowed on the phone yet nothing can arrive.
+  const [pushProblem, setPushProblem] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       setSync(calls.getCallSync());
       if (PUSH_BUILT_IN) void Notifications.getPermissionsAsync().then((p) => setNotifying(p.granted)).catch(() => setNotifying(null));
+      setPushProblem(lastPushTry()?.problem ?? null);
     }, []),
   );
 
@@ -44,6 +47,21 @@ export default function Settings() {
       <Card>
         {!PUSH_BUILT_IN ? (
           <Text style={styles.body}>This version of the app doesn&apos;t receive Deskzo&apos;s notifications yet — they&apos;re in your bell on the web.</Text>
+        ) : notifying && pushProblem ? (
+          <>
+            <Notice tone="danger">Allowed on this phone, but Deskzo can&apos;t reach it yet. {pushProblem}</Notice>
+            <Button
+              title="Try again"
+              kind="secondary"
+              busy={asking}
+              onPress={async () => {
+                setAsking(true);
+                await registerForPush();
+                setAsking(false);
+                setPushProblem(lastPushTry()?.problem ?? null);
+              }}
+            />
+          </>
         ) : notifying ? (
           <Text style={styles.body}>On — a lead given to you, something to approve, a task or a ticket&apos;s reply shows on this phone, even with the app closed.</Text>
         ) : (
@@ -57,7 +75,8 @@ export default function Settings() {
                 setAsking(true);
                 const state = await registerForPush();
                 setAsking(false);
-                setNotifying(state === "on");
+                setNotifying(state === "on" || state === "failed");
+                setPushProblem(lastPushTry()?.problem ?? null);
                 // Refused before: Android asks no more — the app's own settings are where it's switched on.
                 if (state === "denied") void Linking.openSettings();
               }}

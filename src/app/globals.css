@@ -419,6 +419,19 @@ html[data-no-zoom] body {
   animation: slide-in-left 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* A sheet from the bottom of a phone's screen — the chat's message menu (src/components/chat/message-sheet.tsx). */
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+.animate-slide-up {
+  animation: slide-up 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 /*
  * A call ringing — IncomingCallPopup in src/components/calls/incoming-call.tsx (owner, 3 Dec 2026): rings spreading out
  * from the caller's icon, and the handset rocking. Still with reduced motion; the card itself says "Incoming call".

@@ -148,6 +148,7 @@ export function ChatLiveProvider({
               title,
               body,
               tag: `deskzo-chat-${m.chatId}`,
+              alsoPushed: true,
               silent: soundOn.current,
               onOpen: () => {
                 const { router: r, pathname: p } = where.current;

@@ -1088,6 +1088,7 @@ model User {
   conversationReads             ConversationRead[]      @relation("ConversationReads")
   apiKeys                       ApiKey[]                @relation("ApiKeyUser")
   appDevices                    AppDevice[]             @relation("AppDevices")
+  webPushSubscriptions          WebPushSubscription[]   @relation("WebPushSubscriptions")
   appPairings                   AppPairing[]            @relation("AppPairings")
   appCallRequests               AppCallRequest[]        @relation("AppCallRequests")
   telephonyAgents               TelephonyAgent[]        @relation("TelephonyAgents")
@@ -17413,6 +17414,28 @@ model ApiIdempotency {
 /// Settings › Deskzo app page. Its sign-in is the device it hangs off (`UserDevice`): approved like any other
 /// device where the role asks for that, listed in Security › Devices and revoked there. This holds what only
 /// the app has. Its calls act as its person (src/lib/app/handler.ts), as an API key's do.
+/// A browser that gets Deskzo's notifications with Deskzo closed (owner, 4 Dec 2026): its Web Push subscription, made
+/// when its person turns them on (src/lib/notifications/web-push.ts). Tied to the browser sign-in that made it — a
+/// push goes only while that sign-in is live, so signing out, a password reset or "End session" stops it.
+model WebPushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation("WebPushSubscriptions", fields: [userId], references: [id], onDelete: Cascade)
+  /// The push service's address for this browser — unique to it, and as secret as a phone's push address.
+  endpoint  String   @unique
+  /// The browser's keys for the message's encryption (RFC 8291).
+  p256dh    String
+  auth      String
+  /// The sign-in (SignIn.sid) the browser had when it subscribed.
+  sid       String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("web_push_subscriptions")
+}
+
 model AppDevice {
   id           String     @id @default(cuid())
   /// The device row: its approval, its revoking, where it was last seen. Its tokenHash is the digest of the

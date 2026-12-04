@@ -15,15 +15,28 @@ import { chatPreviewOnPhone, parseReminderSounds } from "@/lib/reminder-sounds";
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
 
+/** Said once in the server's log when the variable is set but can't be used — otherwise pushes stop without a word. */
+let saidUnusable = false;
+
 function serviceAccount(): ServiceAccount | null {
   const raw = process.env.DESKZO_APP_FCM_SERVICE_ACCOUNT?.trim();
   if (!raw) return null;
+  let parsed: Partial<ServiceAccount> | null = null;
   try {
-    const parsed = JSON.parse(raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8")) as Partial<ServiceAccount>;
-    return parsed.project_id && parsed.client_email && parsed.private_key ? (parsed as ServiceAccount) : null;
+    parsed = JSON.parse(raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8")) as Partial<ServiceAccount>;
   } catch {
-    return null;
+    parsed = null;
   }
+  if (parsed?.project_id && parsed.client_email && parsed.private_key) return parsed as ServiceAccount;
+  if (!saidUnusable) {
+    saidUnusable = true;
+    console.error(
+      parsed
+        ? "[app] DESKZO_APP_FCM_SERVICE_ACCOUNT lacks project_id, client_email or private_key — no pushes go"
+        : "[app] DESKZO_APP_FCM_SERVICE_ACCOUNT is neither JSON nor base64 of JSON — no pushes go",
+    );
+  }
+  return null;
 }
 
 export const pushConfigured = () => serviceAccount() !== null;
@@ -91,7 +104,11 @@ export async function pushToPhone(pushToken: string, data: Record<string, string
       },
     },
   };
-  const verdict = (status: number) => (status >= 200 && status < 300 ? "sent" : status === 404 || status === 403 ? "gone" : "failed");
+  // Forgotten only when Firebase says the address itself is dead: UNREGISTERED (404), or SENDER_ID_MISMATCH (a 403 for
+  // an address of another Firebase project). Any other 403 is the server's key lacking a permission (3 Dec 2026:
+  // "cloudmessaging.messages.create denied") — every phone's address was being forgotten for the server's fault.
+  const verdict = (status: number, reason = "") =>
+    status >= 200 && status < 300 ? "sent" : status === 404 || (status === 403 && reason.includes("SENDER_ID_MISMATCH")) ? "gone" : "failed";
   if (testSend) return verdict(await testSend(message));
   const account = serviceAccount();
   if (!account) return "off";
@@ -102,7 +119,13 @@ export async function pushToPhone(pushToken: string, data: Record<string, string
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(10_000),
     });
-    return verdict(res.status);
+    // Firebase's own reason in the server's log (never the phone's address), which otherwise goes without a word.
+    let reason = "";
+    if (!res.ok) {
+      reason = (await res.text().catch(() => "")).replace(/\s+/g, " ");
+      console.error(`[app] push refused by Firebase (project ${account.project_id}): ${res.status} ${reason.slice(0, 300)}`);
+    }
+    return verdict(res.status, reason);
   } catch (err) {
     console.error("[app] push failed", err);
     return "failed";

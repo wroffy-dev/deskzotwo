@@ -1,11 +1,12 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BellRing, Briefcase, CircleDollarSign, Handshake, LifeBuoy, MessageCircle, ShieldCheck, Target, Users, type LucideIcon } from "lucide-react";
 import { saveMyDesktopChoices } from "@/actions/notification";
 import { DESKTOP_GROUPS, type DesktopChoices, type DesktopGroupKey } from "@/lib/notifications/desktop-rules";
-import { turnOnDesktopAlerts, useDesktopAlerts } from "@/components/notifications/desktop-alerts";
+import { turnOnDesktopAlerts, useDesktopAlerts, watchDesktopAlerts, webPushActiveHere } from "@/components/notifications/desktop-alerts";
+import { testWebPushHere } from "@/components/notifications/web-push-sync";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -42,6 +43,8 @@ export function DesktopNotificationsCard({ choices }: { choices: DesktopChoices 
   const [error, setError] = useState<string | null>(null);
   const titleId = useId();
   const on = state === "on";
+  // The server pushes to this browser, so they come with Deskzo closed too (src/components/notifications/web-push-sync.tsx).
+  const pushed = useSyncExternalStore(watchDesktopAlerts, webPushActiveHere, () => false);
 
   function save(next: DesktopChoices) {
     setSettings(next);
@@ -71,8 +74,15 @@ export function DesktopNotificationsCard({ choices }: { choices: DesktopChoices 
   function test() {
     setNotice(null);
     setError(null);
-    void turnOnDesktopAlerts().then((now) => {
+    void turnOnDesktopAlerts().then(async (now) => {
       if (now !== "on") return setError(STATE_WORDS[now]);
+      // Through the push service when this browser has it: the same way a real one comes with Deskzo closed.
+      if (webPushActiveHere()) {
+        setNotice("Sending a test through this browser's push service…");
+        const pushedTest = await testWebPushHere();
+        if (pushedTest?.ok) return setNotice("Sent. It comes the same way with Deskzo closed. If you didn't see it, your computer or phone is hiding Deskzo's notifications — check its notification settings.");
+        if (pushedTest) return setError(pushedTest.error);
+      }
       setNotice("Sending a test in a moment — look at the corner of your screen.");
       // A moment's wait, so there's time to look away from the tab and see it arrive like a real one.
       setTimeout(() => {
@@ -108,6 +118,7 @@ export function DesktopNotificationsCard({ choices }: { choices: DesktopChoices 
             Desktop notifications
           </p>
           <p className="mt-0.5 text-xs text-muted">{STATE_WORDS[state]}</p>
+          {on && pushed && <p className="mt-0.5 text-xs text-muted">They come even with Deskzo closed, here.</p>}
         </div>
         {state !== "unsupported" && state !== "blocked" && <Switch checked={on} onChange={toggle} aria-labelledby={titleId} />}
       </CardHeader>
