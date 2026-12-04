@@ -2,7 +2,7 @@ import { cache } from "react";
 import { SUPPORT_READONLY_ROLE, type Role } from "@/lib/roles";
 import { db } from "@/lib/db";
 import { roleIsActive } from "@/lib/authz/role-registry";
-import { getPermissionDefinition, PERMISSIONS, type PermissionKey, heldByDefault } from "@/lib/permissions";
+import { getPermissionDefinition, PERMISSIONS, type PermissionKey, adminHoldsByDefault, heldByDefault, roleMayHold } from "@/lib/permissions";
 import type { Clock } from "@/lib/time/zone";
 
 /**
@@ -153,6 +153,13 @@ export const resolveUserPermissions = cache(async (userId: string): Promise<Reso
   const roleOverrides = new Map(roleRows.map((r) => [r.permission, r.allowed]));
 
   for (const def of PERMISSIONS) {
+    // Rule 2c. A key only admins hold (`adminsOnly` — changing somebody's role, owner 4 Dec 2026) is nobody else's,
+    // whatever is ticked for their role or for them: before rules 3 and 4, so no grant reaches past it.
+    if (!roleMayHold(def, user.role)) {
+      sources.set(def.key, { via: "none" });
+      continue;
+    }
+
     // Rule 3.
     const grant = userGrants.get(def.key);
     if (grant) {
@@ -183,7 +190,8 @@ export const resolveUserPermissions = cache(async (userId: string): Promise<Reso
     // default, so "only a super admin can change somebody's role" was untrue. An admin now holds them
     // only when a super admin grants one, to the role or to the person: those rows are read above
     // (rules 3 and 4) and still count. src/lib/authz/bulk.ts and role-permission.ts state the same rule.
-    if (user.role === "ADMIN" && !def.superAdminOnly) {
+    // But for the keys only admins hold (`adminsOnly`), which an admin holds unless switched off (owner, 4 Dec 2026).
+    if (user.role === "ADMIN" && adminHoldsByDefault(def)) {
       sources.set(def.key, { via: "adminDefault" });
       continue;
     }

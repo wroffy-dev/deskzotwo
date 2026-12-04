@@ -17,6 +17,8 @@ export type MatrixPermission = {
   tier: string;
   superAdminOnly: boolean;
   adminOnly: boolean;
+  /** Held by the Admin role and the super admin only (src/lib/permissions.ts `adminsOnly`). */
+  adminsOnly: boolean;
   selfExcluded: boolean;
   /** The company modules it depends on (src/lib/staff/permission-modules.ts); none for the core of the app. */
   modules: string[];

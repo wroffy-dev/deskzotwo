@@ -288,7 +288,7 @@ async function roleFacts(role: string, roleNames: Map<string, string>, world: Wo
       : row.explicit[role]
         ? { via: "roleOverride", role, allowed: held }
         : held
-          ? role === ADMIN_ROLE && !row.superAdminOnly
+          ? role === ADMIN_ROLE && (!row.superAdminOnly || getPermissionDefinition(row.key)?.adminsOnly === true)
             ? { via: "adminDefault" }
             : { via: "roleDefault", role }
           : { via: "none" };

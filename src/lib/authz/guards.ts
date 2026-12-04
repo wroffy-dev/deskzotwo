@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { can, resolveUserPermissions } from "@/lib/authz/resolve";
-import { getPermissionDefinition, type PermissionKey } from "@/lib/permissions";
+import { getPermissionDefinition, roleMayHold, type PermissionKey } from "@/lib/permissions";
 import type { AccessRecord } from "@/lib/authz/access";
 
 /**
@@ -103,6 +103,18 @@ export async function assertGrantWithinOwnAuthority(
 }
 
 /**
+ * A key only admins hold (`adminsOnly` — changing somebody's role, owner 4 Dec 2026) is ticked for nobody outside
+ * the Admin role: the resolver ignores it there anyway, so a tick would be a setting that says one thing and does
+ * another. `role` is the role being changed, or the person's own role for a personal grant. Taking it away is
+ * always allowed.
+ */
+export function assertHeldOnlyByAdmins(key: PermissionKey | string, role: string, allowed: boolean) {
+  const def = getPermissionDefinition(key);
+  if (!allowed || !def || roleMayHold(def, role)) return;
+  throw new AuthzError(`"${def.label}" is held only by the Admin role and the super admin. Make the person an Admin instead.`);
+}
+
+/**
  * The two keys that open and change the access screens. Taking either away from your own role is a
  * door you shut behind yourself: without View, Staff & roles no longer opens for you; without Change,
  * it opens read-only. Either way the change can't be undone from where it was made.
@@ -194,9 +206,13 @@ const EMPLOYEE_STARTING_KEYS: ReadonlySet<string> = new Set([
 /**
  * Nobody makes an account start with more than they hold themselves.
  *
- * But for the Employee role's starting rights (owner, 4 Nov 2026): whoever may add people may always add a new joiner
- * as an Employee, and somebody who holds the rest moves them on from there. Anything else ticked on Employee is still
- * checked, so filling that role up doesn't open a way round this.
+ * But for Employee (owner, 4 Nov 2026, widened 4 Dec 2026: "HR adding any staff gets the employee only permissions"):
+ * whoever may add people may always start a new joiner as an Employee, whatever the workspace has ticked on that role.
+ * What Employee holds is an admin's decision on the role screen; adding somebody only places them in it. It was
+ * refused when Employee held more than its starting rights — four proposal rights left the HR head with no Employee
+ * to pick. The way round this that the rule guards against stays shut: the setup link comes back only to somebody who
+ * holds everything the new account does (src/lib/account-setup.ts `mayPassOnSetupLink`), so the person adding them
+ * can't sign in as them. Moving somebody who already has an account into Employee is still checked (`moving`).
  *
  * The role's grants as the resolver reads them — its stored answers over its defaults
  * (src/lib/authz/role-permission.ts `roleGrants`) — not the registry's defaults alone: a custom role,
@@ -212,7 +228,7 @@ export async function assertMayStartInRole(actor: { id: string; isSuperAdmin: bo
   if (role !== "EMPLOYEE" && (await startsEmployeesOnly(actor))) {
     throw new AuthzError("You can only start people as an Employee. Ask an admin to create an account in any other role.");
   }
-  const [first] = await rightsBeyond(actor, role);
+  const [first] = await rightsBeyond(actor, role, { starting: !moving });
   if (!first) return;
   throw new AuthzError(
     moving
@@ -223,8 +239,10 @@ export async function assertMayStartInRole(actor: { id: string; isSuperAdmin: bo
 
 /**
  * Whether Employee is the one role this person may start somebody in (owner, 4 Nov 2026: "only role hr can assign should
- * be employee only"). Adding people is one thing and deciding what they can do is another: the second stays with a super
- * admin, an Admin, and whoever a super admin gave "Change somebody's role" — the key that already means it.
+ * be employee only"; 4 Dec 2026: "HR or who holds the permission can add staff/user but only with employee role, only
+ * admin/super admin can change the role further"). Adding people is "Create and edit users"; deciding what they can do
+ * is "Change somebody's role", which only the Admin role and the super admin hold (`adminsOnly`) — so for anybody else
+ * this is always true, whatever has been ticked for them.
  */
 export async function startsEmployeesOnly(actor: { id: string; isSuperAdmin: boolean }): Promise<boolean> {
   if (actor.isSuperAdmin) return false;
@@ -236,9 +254,13 @@ export async function startsEmployeesOnly(actor: { id: string; isSuperAdmin: boo
 /**
  * The rights a role would give that this person can't: what `assertMayStartInRole` refuses over, by label. The add-a-person
  * form names them, so a role missing from its list has a reason anybody can act on (owner, 4 Nov 2026).
+ *
+ * `starting`: for a new account, where Employee is always open (see `assertMayStartInRole`). Without it — moving
+ * somebody into a role — Employee is checked like any other, beyond its starting rights.
  */
-export async function rightsBeyond(actor: { id: string; isSuperAdmin: boolean }, role: string): Promise<string[]> {
+export async function rightsBeyond(actor: { id: string; isSuperAdmin: boolean }, role: string, opts: { starting?: boolean } = {}): Promise<string[]> {
   if (actor.isSuperAdmin) return [];
+  if (opts.starting && role === "EMPLOYEE") return [];
   const { roleGrants } = await import("@/lib/authz/role-permission");
   const { PERMISSIONS } = await import("@/lib/permissions");
   const grants = await roleGrants(role);

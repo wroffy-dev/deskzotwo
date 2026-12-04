@@ -14,6 +14,7 @@ import {
   assertMayActOnTarget,
   assertNotSelf,
   AuthzError,
+  assertHeldOnlyByAdmins,
   OWN_ACCESS_KEYS,
 } from "@/lib/authz/guards";
 import { recordPermissionChange } from "@/lib/authz/audit";
@@ -96,12 +97,14 @@ export async function setUserPermission(input: {
 
   const target = await db.user.findUnique({
     where: { id: input.userId },
-    select: { id: true, name: true, isSuperAdmin: true },
+    select: { id: true, name: true, isSuperAdmin: true, role: true },
   });
   if (!target) return { ok: false, error: "That user no longer exists." };
 
   try {
     assertMayActOnTarget(actor, target);
+    // A key only admins hold is given to nobody outside the Admin role (owner, 4 Dec 2026).
+    assertHeldOnlyByAdmins(input.permission, target.role, input.allowed);
     /**
      * Nobody writes an exception for themselves, allow or deny (owner, 2 Nov 2026 — Phase 1 security
      * fixes, audit M-2). Allowing yourself a key you already hold looks harmless, but it is how a

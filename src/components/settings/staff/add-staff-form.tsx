@@ -282,7 +282,7 @@ function AddStaffFields({
               error={errors.role?.message}
               hint={
                 employeesOnly
-                  ? "People you add start as an Employee. An admin creates accounts in any other role, and a super admin can change it later."
+                  ? "People you add start as an Employee. An admin creates accounts in any other role, and can change it later."
                   : heldBack.length > 0
                     ? "Decides what they can do. Other roles hold rights you don't have, so an admin creates those, or changes the role later."
                     : "Decides what they can do."

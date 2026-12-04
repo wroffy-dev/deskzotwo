@@ -7,7 +7,7 @@ import { refuseWhileViewingAs, requireUser } from "@/lib/session";
 import { can } from "@/lib/authz/resolve";
 import { roleExists } from "@/lib/authz/role-registry";
 import { roleDefault } from "@/lib/authz/role-permission";
-import { actorContext, assertGrantWithinOwnAuthority, assertKeepsOwnAccessAdmin, AuthzError } from "@/lib/authz/guards";
+import { actorContext, assertGrantWithinOwnAuthority, assertHeldOnlyByAdmins, assertKeepsOwnAccessAdmin, AuthzError } from "@/lib/authz/guards";
 import { recordPermissionChange } from "@/lib/authz/audit";
 import { getPermissionDefinition } from "@/lib/permissions";
 import type { ActionResult } from "@/actions/company";
@@ -70,6 +70,7 @@ export async function saveRoleAnswers(role: Role, changes: { key: string; state:
       // What the role grants once this is written — a reset is a grant or a revoke too, whichever way
       // the default points, so it passes the same two checks.
       const after = state === "default" ? byDefault : state === "allow";
+      assertHeldOnlyByAdmins(key, role, state === "allow");
       await assertGrantWithinOwnAuthority(actor, key);
       await assertKeepsOwnAccessAdmin(actor, role, key, after);
       writes.push({ key, label: def.label, state, before: row ?? byDefault, after });

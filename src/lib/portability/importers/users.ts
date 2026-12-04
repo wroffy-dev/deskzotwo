@@ -325,7 +325,7 @@ async function resolve(row: Record<string, string>, ctx: ImportContext): Promise
     if (grantsRole && !(await can(actor.id, "users.assignRole"))) {
       return {
         error: existing
-          ? `Only a super admin can change somebody's role, and this row moves ${existing.name} to ${role}.`
+          ? `Only an admin or the super admin can change somebody's role, and this row moves ${existing.name} to ${role}.`
           : `Only a super admin can create an ${role} account.`,
       };
     }

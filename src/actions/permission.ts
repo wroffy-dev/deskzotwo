@@ -6,10 +6,10 @@ import { db } from "@/lib/db";
 import { roleDefault, rolePermits } from "@/lib/authz/role-permission";
 import { refuseWhileViewingAs, requireUser } from "@/lib/session";
 import { roleExists, roleKeys } from "@/lib/authz/role-registry";
-import { PERMISSIONS, getPermissionDefinition, permissionGroup, type PermissionKey } from "@/lib/permissions";
+import { PERMISSIONS, getPermissionDefinition, permissionGroup, roleMayHold, type PermissionKey } from "@/lib/permissions";
 import { can, permissionsFor, resolveUserPermissions, describeSource, isHeld } from "@/lib/authz/resolve";
 import { holdsFrom, resolveEveryone } from "@/lib/authz/bulk";
-import { actorContext, assertGrantWithinOwnAuthority, assertKeepsOwnAccessAdmin, AuthzError } from "@/lib/authz/guards";
+import { actorContext, assertGrantWithinOwnAuthority, assertHeldOnlyByAdmins, assertKeepsOwnAccessAdmin, AuthzError } from "@/lib/authz/guards";
 import { recordPermissionChange } from "@/lib/authz/audit";
 import { workspaceClock } from "@/lib/time/workspace";
 import type { ActionResult } from "@/actions/company";
@@ -96,9 +96,11 @@ export async function getPermissionMatrix() {
     roles: Object.fromEntries(
       columns.map((role: Role) => [
         role,
-        overrides.get(`${role}:${perm.key}`) ??
-          // Absent an override, an admin holds everything but the super-admin-only keys, and everyone else holds their defaults.
-          roleDefault(perm, role),
+        // A key only admins hold is no other role's, whatever is stored (src/lib/authz/resolve.ts rule 2c).
+        roleMayHold(perm, role) &&
+          (overrides.get(`${role}:${perm.key}`) ??
+            // Absent an override, an admin holds everything but the super-admin-only keys, and everyone else holds their defaults.
+            roleDefault(perm, role)),
       ]),
     ) as Record<Role, boolean>,
 
@@ -149,6 +151,7 @@ export async function setRolePermission(
   }
 
   try {
+    assertHeldOnlyByAdmins(key, role, allowed);
     await assertGrantWithinOwnAuthority(actor, key);
     await assertKeepsOwnAccessAdmin(actor, role, key, allowed);
   } catch (err) {
@@ -269,6 +272,7 @@ export async function setRolePermissions(
       if (!def) return { ok: false, error: `Unknown permission "${key}".` };
       const before = await rolePermits(role, key);
       if (before === allowed) continue;
+      assertHeldOnlyByAdmins(key, role, allowed);
       await assertGrantWithinOwnAuthority(actor, key);
       await assertKeepsOwnAccessAdmin(actor, role, key, allowed);
       writes.push({ key, label: def.label, before, allowed });

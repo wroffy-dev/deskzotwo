@@ -46,6 +46,13 @@ export type PermissionDefinition = {
    */
   adminOnly?: boolean;
   /**
+   * Held by the Admin role and the super admin, and by nobody else (owner, 4 Dec 2026: "only admin/super admin can
+   * change the role"). Admins hold it by default, where `superAdminOnly` alone would leave them without it; a super
+   * admin can still switch it off for the Admin role or for one admin. Ticked for any other role or person, it does
+   * nothing, and the actions refuse to tick it (src/lib/authz/guards.ts `assertHeldOnlyByAdmins`).
+   */
+  adminsOnly?: boolean;
+  /**
    * The holder may not exercise this on a record they created or own. Separation of duties as a
    * property of the permission rather than a rule each action has to remember.
    */
@@ -837,11 +844,14 @@ export const PERMISSION_REGISTRY = [
     key: "users.assignRole",
     label: "Change somebody's role",
     description:
-      "Move a person between roles. Reserved to a super admin: a role change is the fastest route to escalation, because it grants a whole set of permissions at once rather than one reviewable key.",
+      "Move a person between roles, and add staff in any role but Employee. Admins and the super admin only: a role change is the fastest route to escalation, because it grants a whole set of permissions at once rather than one reviewable key. Whoever may add staff without it adds them as an Employee.",
     defaultRoles: [],
     group: "Administration",
     delegable: false,
     superAdminOnly: true,
+    // Admins hold it, nobody else can (owner, 4 Dec 2026). Still super-admin-only to grant or take away, so making
+    // somebody an Admin stays the super admin's: an admin can't start or move anybody into a role holding this.
+    adminsOnly: true,
     tier: "critical",
   },
   {
@@ -1673,6 +1683,20 @@ export function getPermissionDefinition(key: string): PermissionDefinition | und
  */
 export function heldByDefault(def: PermissionDefinition, role: string): boolean {
   return def.everyone === true || (def.defaultRoles as readonly string[]).includes(role);
+}
+
+/**
+ * Whether the Admin role holds this with nothing written for it: everything but the super-admin-only keys
+ * (audit M-1, 2 Nov 2026), and of those the ones only admins may hold (`adminsOnly`). The one statement of it —
+ * the resolver, the bulk resolver, the role default and the compare screen all ask here.
+ */
+export function adminHoldsByDefault(def: PermissionDefinition): boolean {
+  return !def.superAdminOnly || def.adminsOnly === true;
+}
+
+/** Whether a role may hold this at all: an `adminsOnly` key only on the Admin role. */
+export function roleMayHold(def: PermissionDefinition, role: string): boolean {
+  return !def.adminsOnly || role === "ADMIN";
 }
 
 /** `heldByDefault` by key — false for a key that isn't one. */

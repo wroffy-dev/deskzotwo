@@ -170,10 +170,12 @@ async function main() {
 
     actorId = hr.id;
     const intoManagement = await assign(low.id, { role: "MANAGEMENT" });
-    ok("somebody holding users.assignRole but little else can't move a person into MANAGEMENT", !intoManagement.ok && /you don't hold yourself, so you can't move/.test(intoManagement.error), intoManagement);
+    // Only admins change roles (owner, 4 Dec 2026): `hr` is granted users.assignRole personally, outside the Admin role,
+    // and the grant does nothing.
+    ok("somebody outside the Admin role can't move a person into MANAGEMENT, even granted users.assignRole", !intoManagement.ok && /Only an admin or the super admin can change somebody's role/.test(intoManagement.error), intoManagement);
     ok("  and the role didn't move", (await who(low.id)).role === "SALES");
     const intoOwnShape = await assign(low.id, { role: HR_ROLE });
-    ok("  a role holding nothing they don't still moves", intoOwnShape.ok && (await who(low.id)).role === HR_ROLE, intoOwnShape);
+    ok("  nor into a role holding nothing they don't", !intoOwnShape.ok && (await who(low.id)).role === "SALES", intoOwnShape);
 
     // The audit's way round: an admin denied a key moves an account they control into the role holding it.
     actorId = denied.id;
@@ -194,7 +196,7 @@ async function main() {
     await db.user.update({ where: { id: low2.id }, data: { role: "SALES" } });
 
     const importMove = await usersImporter.plan({ Email: low2.email, Role: "MANAGEMENT" }, 2, ctx(hr.id));
-    ok("the users import refuses the same move for an existing account", importMove.action === "error" && /you don't hold yourself, so you can't move/.test(importMove.error ?? ""), importMove);
+    ok("the users import refuses the same move for an existing account", importMove.action === "error" && /Only an admin or the super admin can change somebody's role/.test(importMove.error ?? ""), importMove);
     const importMoveAdmin = await usersImporter.plan({ Email: low2.email, Role: "MANAGEMENT" }, 2, ctx(admin.id));
     ok("  and allows it to somebody holding what the role holds", importMoveAdmin.action === "update", importMoveAdmin);
     const importSame = await usersImporter.plan({ Email: low2.email, Role: "SALES" }, 2, ctx(hr.id));
@@ -257,7 +259,8 @@ async function main() {
     ok("the users import refuses bringing somebody into your own line", importOwn.action === "error" && /your own reporting line/.test(importOwn.error ?? ""), importOwn);
     const importWide = await usersImporter.plan({ Email: rep.email, Manager: lead.email }, 2, ctx(hr.id));
     ok("  and under somebody reaching wider by team", importWide.action === "error" && /by team, wider than you reach/.test(importWide.error ?? ""), importWide);
-    const importNew = await usersImporter.plan({ Name: `${TAG} Newbie`, Email: `newbie${MAIL}`, Role: HR_ROLE, Manager: hr.email }, 2, ctx(hr.id));
+    // An Employee: the one role somebody outside the Admin role starts people in (owner, 4 Dec 2026).
+    const importNew = await usersImporter.plan({ Name: `${TAG} Newbie`, Email: `newbie${MAIL}`, Role: "EMPLOYEE", Manager: hr.email }, 2, ctx(hr.id));
     ok("  a new account's row too", importNew.action === "error" && /your own reporting line/.test(importNew.error ?? ""), importNew);
     const importClerk = await usersImporter.plan({ Email: rep.email, Manager: flat.email }, 2, ctx(clerk.id));
     ok("  and a manager needs permission to manage access, as on the screen", importClerk.action === "error" && /permission to manage access/.test(importClerk.error ?? ""), importClerk);

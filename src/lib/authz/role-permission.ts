@@ -1,6 +1,6 @@
 import type { Role } from "@/lib/roles";
 import { db } from "@/lib/db";
-import { getPermissionDefinition, type PermissionDefinition, type PermissionKey, heldByDefault } from "@/lib/permissions";
+import { getPermissionDefinition, type PermissionDefinition, type PermissionKey, adminHoldsByDefault, heldByDefault, roleMayHold } from "@/lib/permissions";
 
 /**
  * What a *role* grants, with no user involved.
@@ -19,6 +19,8 @@ export async function rolePermits(role: Role, key: PermissionKey | string): Prom
   const def = getPermissionDefinition(key);
   if (!def) return false;
 
+  // A key only admins hold is no other role's, whatever is stored (resolve.ts rule 2c).
+  if (!roleMayHold(def, role)) return false;
   const row = await db.rolePermission.findUnique({ where: { role_permission: { role, permission: key } } });
 
   /**
@@ -36,7 +38,8 @@ export async function rolePermits(role: Role, key: PermissionKey | string): Prom
  * here, and the resolver applies the same two rules (src/lib/authz/resolve.ts rule 4).
  */
 export function roleDefault(def: PermissionDefinition, role: Role): boolean {
-  return (role === "ADMIN" && !def.superAdminOnly) || heldByDefault(def, role);
+  if (!roleMayHold(def, role)) return false;
+  return (role === "ADMIN" && adminHoldsByDefault(def)) || heldByDefault(def, role);
 }
 
 /**
@@ -48,7 +51,7 @@ export async function roleGrants(role: Role): Promise<(key: PermissionKey | stri
   const stored = new Map(rows.map((r) => [r.permission, r.allowed]));
   return (key) => {
     const def = getPermissionDefinition(key);
-    if (!def) return false;
+    if (!def || !roleMayHold(def, role)) return false;
     return stored.get(key) ?? roleDefault(def, role);
   };
 }

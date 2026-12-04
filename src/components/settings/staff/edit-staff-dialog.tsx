@@ -96,7 +96,7 @@ export function EditStaffDialog({
   const roleHint = row.isYou
     ? "You can't change your own role. Ask another admin."
     : !mayAssignRole
-      ? "Only a super admin can change somebody's role."
+      ? "Only an admin or the super admin can change somebody's role."
       : "Decides what they can do.";
 
   function save() {

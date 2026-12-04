@@ -1,6 +1,6 @@
 import type { Role } from "@/lib/roles";
 import { db } from "@/lib/db";
-import { PERMISSIONS, heldByDefault } from "@/lib/permissions";
+import { PERMISSIONS, adminHoldsByDefault, heldByDefault, roleMayHold } from "@/lib/permissions";
 import { isHeld, type PermissionSource } from "@/lib/authz/resolve";
 import { inactiveRoleKeys } from "@/lib/authz/role-registry";
 
@@ -87,6 +87,12 @@ export async function resolveEveryone(): Promise<Map<string, BulkResolved>> {
     const grants = grantsByUser.get(user.id);
 
     for (const def of PERMISSIONS) {
+      // Rule 2c: resolve.ts's — a key only admins hold is nobody else's, whatever is ticked.
+      if (!roleMayHold(def, user.role)) {
+        sources.set(def.key, { via: "none" });
+        continue;
+      }
+
       // Rule 3.
       const grant = grants?.get(def.key);
       if (grant) {
@@ -107,8 +113,9 @@ export async function resolveEveryone(): Promise<Map<string, BulkResolved>> {
         continue;
       }
 
-      // Not the super-admin-only keys: resolve.ts's rule 4a, as it now reads (audit M-1, 2 Nov 2026).
-      if (user.role === "ADMIN" && !def.superAdminOnly) {
+      // Not the super-admin-only keys: resolve.ts's rule 4a, as it now reads (audit M-1, 2 Nov 2026) — but for the
+      // ones only admins hold (owner, 4 Dec 2026).
+      if (user.role === "ADMIN" && adminHoldsByDefault(def)) {
         sources.set(def.key, { via: "adminDefault" });
         continue;
       }

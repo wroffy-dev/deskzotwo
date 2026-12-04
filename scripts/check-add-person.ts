@@ -6,9 +6,10 @@
  *      offers Employee and nothing else (owner, 4 Nov 2026), whichever rights they hold; createUser holds to it too.
  *   2. Without users.manage: no button, and the page says they can't.
  *   3. With both: the form as before, back to Users.
- *   4. A role built by hand, holding none of Employee's starting rights, can still give Employee; anything more ticked
- *      on Employee is still checked, and the form says what.
- *   5. An Admin, and anybody granted "Change somebody's role", still start people in other roles, and never Admin here.
+ *   4. A role built by hand, holding none of Employee's starting rights, can still give Employee — and still can with
+ *      more ticked on Employee (owner, 4 Dec 2026: "HR adding any staff gets the employee only permissions").
+ *   5. An Admin still starts people in other roles, never Admin here; "Change somebody's role" ticked for anybody outside
+ *      the Admin role does nothing, so they still start people as an Employee only (owner, 4 Dec 2026).
  *   6. The hiring board's joining role holds to the same rule when the candidate is saved.
  *
  * Makes three people in the dev workspace with personal grants and removes them, and anybody they made, afterwards.
@@ -121,9 +122,10 @@ async function main() {
       const filled = await createUser({ name: "Zz Filled", email: `${TAG}.filled@example.invalid`, role: "EMPLOYEE", departmentId: "", active: false });
       const f = await db.user.findUnique({ where: { email: `${TAG}.filled@example.invalid` }, select: { id: true } });
       if (f) made.push(f.id);
-      ok("a business right ticked on Employee is still refused", !filled.ok, filled.ok ? "made" : filled.error);
-      const namedHtml = renderToStaticMarkup(await NewPage());
-      ok("  and the form names the right that holds it back", roleOptions(namedHtml).length === 0 && namedHtml.includes("Why aren&#x27;t other roles listed?") && namedHtml.includes("Manage finance records"));
+      // Employee is always open to whoever adds people, whatever is ticked on it (owner, 4 Dec 2026).
+      ok("a business right ticked on Employee still lets them start somebody as an Employee", filled.ok, filled.ok ? "" : filled.error);
+      const filledHtml = renderToStaticMarkup(await NewPage());
+      ok("  and the form still offers Employee", roleOptions(filledHtml).join() === "EMPLOYEE", roleOptions(filledHtml));
     } finally {
       if (before) await db.rolePermission.update({ where: { role_permission: { role: "EMPLOYEE", permission: EXTRA } }, data: { allowed: before.allowed } });
       else await db.rolePermission.delete({ where: { role_permission: { role: "EMPLOYEE", permission: EXTRA } } });
@@ -181,7 +183,11 @@ async function main() {
     const trusted = await make("trusted", { "users.manage": true, "users.assignRole": true });
     actor = trusted;
     const trustedOptions = roleOptions(renderToStaticMarkup(await NewPage()));
-    ok("granted Change somebody's role: the roles within their rights", trustedOptions.includes("EMPLOYEE") && trustedOptions.includes("HR") && !trustedOptions.includes("MANAGEMENT"), trustedOptions);
+    // Only admins hold it (owner, 4 Dec 2026): a row for anybody else is ignored, so they add Employees and nothing else.
+    ok("Change somebody's role ticked outside the Admin role isn't held", (await viewerHas("users.assignRole")) === false);
+    ok("  so they still start people as an Employee only", trustedOptions.join() === "EMPLOYEE", trustedOptions);
+    actor = realAdmin;
+    ok("an Admin holds Change somebody's role by default", (await viewerHas("users.assignRole")) === true);
   } finally {
     actor = null;
     await db.candidate.deleteMany({ where: { email: { startsWith: TAG } } }).catch((e) => console.error("cleanup", String(e).slice(0, 200)));

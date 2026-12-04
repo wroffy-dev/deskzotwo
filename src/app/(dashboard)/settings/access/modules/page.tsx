@@ -70,6 +70,7 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
       description: def?.description ?? "",
       superAdminOnly: def?.superAdminOnly === true,
       adminOnly: def?.adminOnly === true,
+      adminsOnly: def?.adminsOnly === true,
       selfExcluded: def?.selfExcluded === true,
       modules: permissionModules(key),
     };
