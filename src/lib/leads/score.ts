@@ -158,6 +158,8 @@ export const SOURCE_POINTS: Record<LeadSource, number> = {
   JUSTDIAL: 8,
   // Somebody who asked about a property on 99acres: an enquiry too — and as often sent to several brokers at once.
   NINETY_NINE_ACRES: 8,
+  // The same on MagicBricks.
+  MAGICBRICKS: 8,
   // An existing customer told support what they need: as warm as asking directly.
   SUPPORT: 12,
   EVENT: 8,
@@ -334,6 +336,7 @@ export function sourceWords(source: LeadSource): string {
       INDIAMART: "IndiaMART",
       JUSTDIAL: "JustDial",
       NINETY_NINE_ACRES: "99acres",
+      MAGICBRICKS: "MagicBricks",
       OTHER: "another route",
       SUPPORT: "the support team",
     } satisfies Record<LeadSource, string>

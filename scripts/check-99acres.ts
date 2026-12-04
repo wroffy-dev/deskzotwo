@@ -107,7 +107,7 @@ const textOf = (html: string) =>
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const api = require("../src/lib/99acres/api") as typeof import("../src/lib/99acres/api");
-const xml = require("../src/lib/99acres/xml") as typeof import("../src/lib/99acres/xml");
+const xml = require("../src/lib/xml/read") as typeof import("../src/lib/xml/read");
 const { leadPayloadSchema } = require("../src/lib/lead-capture/intake") as typeof import("../src/lib/lead-capture/intake");
 const { integrationOf } = require("../src/lib/integrations/catalogue") as typeof import("../src/lib/integrations/catalogue");
 const { SETTINGS_ITEMS } = require("../src/lib/settings/catalogue") as typeof import("../src/lib/settings/catalogue");

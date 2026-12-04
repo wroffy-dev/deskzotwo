@@ -838,6 +838,8 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   IndiamartEnquiry: { disposition: "excluded", reason: "Which IndiaMART enquiries were brought in, to keep each one once: bookkeeping for the reads. The leads themselves travel, marked IndiaMART." },
   NinetyNineAcresConnection: { disposition: "excluded", reason: "The company's 99acres sign-in (src/lib/99acres): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   NinetyNineAcresEnquiry: { disposition: "excluded", reason: "Which 99acres enquiries were brought in, to keep each one once: bookkeeping for the reads. The leads themselves travel, marked 99acres." },
+  MagicbricksConnection: { disposition: "excluded", reason: "The company's MagicBricks Pull API key and push address (src/lib/magicbricks): secrets encrypted under this installation's keys, never exported — connect again elsewhere." },
+  MagicbricksEnquiry: { disposition: "excluded", reason: "Which MagicBricks enquiries were brought in, to keep each one once: bookkeeping for the reads and pushes. The leads themselves travel, marked MagicBricks." },
   Msg91Connection: { disposition: "excluded", reason: "The company's MSG91 auth key (src/lib/msg91): a secret encrypted under this installation's keys, never exported — connect again elsewhere." },
   SmsUse: { disposition: "specification", reason: "What SMS is used for and with which MSG91 template (Settings › SMS messages) — configuration rather than records. Specified, not loaded." },
   SmsSend: { disposition: "excluded", reason: "Which SMS reminders already went, to send each once: bookkeeping for the heartbeat. The messages themselves are on the mail log." },

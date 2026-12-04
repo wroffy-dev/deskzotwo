@@ -233,7 +233,7 @@ async function run(scratchUrl: string) {
     const first = await actions.getIntegrationCards();
     const card = (key: string) => first.find((c) => c.key === key);
     ok("nothing switched yet: every built one is on — CallerDesk not set up, Apollo not set up", card("callerdesk")?.state === "ready" && card("apollo")?.state === "ready" && (await switches.integrationSwitchedOn("callerdesk")));
-    ok("the ones on the way say so, and have no switch", card("magicbricks")?.state === "soon");
+    ok("the ones on the way say so, and have no switch", card("housing")?.state === "soon");
     ok("JustDial is built: ready, with its own settings", card("justdial")?.state === "ready" && card("justdial")?.settingsHref === "/settings/justdial");
     ok("Knowlarity is built: ready, with Cloud calling for its settings", card("knowlarity")?.state === "ready" && card("knowlarity")?.settingsHref === "/settings/telephony");
     ok("MSG91 is built: ready, with SMS messages for its settings", card("msg91")?.state === "ready" && card("msg91")?.settingsHref === "/settings/sms-messages");
@@ -251,7 +251,7 @@ async function run(scratchUrl: string) {
     const repTry = await actions.setIntegrationEnabled("callerdesk", false);
     ok("a rep may not", !repTry.ok && (await switches.integrationSwitchedOn("callerdesk")), repTry);
     actor = owner;
-    ok("one on the way can't be switched", !(await actions.setIntegrationEnabled("magicbricks", true)).ok);
+    ok("one on the way can't be switched", !(await actions.setIntegrationEnabled("housing", true)).ok);
     ok("nor one that doesn't exist", !(await actions.setIntegrationEnabled("nope", true)).ok);
 
     section("Switched off");

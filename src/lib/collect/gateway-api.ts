@@ -1,9 +1,12 @@
 import type { PaymentGatewayMode, PaymentGatewayProvider, PaymentMethod } from "@prisma/client";
 import { GATEWAY_TIMEOUT_MS, GatewayError } from "@/lib/billing/gateway";
 import { getCurrency } from "@/lib/currency";
+import { GATEWAY_NAMES } from "@/lib/collect/gateway-names";
+import { stripeGateway } from "@/lib/collect/stripe";
 
 /**
- * A business's own Razorpay or Cashfree account, for pay-now links (owner, 23 Oct 2026). Plain fetch, no SDK,
+ * A business's own Razorpay or Cashfree account, for pay-now links (owner, 23 Oct 2026) — or Stripe (owner, 4 Dec 2026),
+ * whose calls are in src/lib/collect/stripe.ts. Plain fetch, no SDK,
  * as the platform's own billing does (src/lib/billing/razorpay.ts) — but with the workspace's keys, not
  * Deskzo's: the money goes to the business, never through us.
  *
@@ -296,9 +299,10 @@ const cashfree = {
   },
 };
 
-/** The gateway's own calls, for these keys. */
+/** The gateway's own calls, for these keys. Stripe's are src/lib/collect/stripe.ts (owner, 4 Dec 2026). */
 export function gatewayApi(provider: PaymentGatewayProvider) {
+  if (provider === "STRIPE") return stripeGateway();
   return provider === "RAZORPAY" ? razorpay : cashfree;
 }
 
-export const GATEWAY_NAMES: Record<PaymentGatewayProvider, string> = { RAZORPAY: "Razorpay", CASHFREE: "Cashfree" };
+export { GATEWAY_NAMES };
