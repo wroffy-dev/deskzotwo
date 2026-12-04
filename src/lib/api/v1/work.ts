@@ -246,16 +246,18 @@ export async function patchTicketApi(call: ApiCall): Promise<ApiAnswer> {
   if (!id) throw notFound("ticket");
   const input = ticketPatchSchema.parse(await call.body());
   if (!(await getTicket(id))) throw notFound("ticket");
+  // The assignee first: status and priority are for the ticket's agent or the super admin (src/lib/tickets/who-updates.ts),
+  // so "assign it to me and start on it" works as one call, and a refused assignment changes nothing else.
+  if (input.assignee !== undefined) {
+    const done = await assignTicket({ ticketId: id, userId: input.assignee === "" ? "" : await assigneeOf(input.assignee) });
+    if (!done.ok) throw refusedBy(done);
+  }
   if (input.status) {
     const done = await updateTicketStatus({ ticketId: id, status: input.status });
     if (!done.ok) throw refusedBy(done);
   }
   if (input.priority) {
     const done = await updateTicketPriority({ ticketId: id, priority: input.priority });
-    if (!done.ok) throw refusedBy(done);
-  }
-  if (input.assignee !== undefined) {
-    const done = await assignTicket({ ticketId: id, userId: input.assignee === "" ? "" : await assigneeOf(input.assignee) });
     if (!done.ok) throw refusedBy(done);
   }
   return { data: await readTicket(id) };
