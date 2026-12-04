@@ -3,6 +3,7 @@ import { RENDER_PARAM, printPathDocumentId, verifyRenderToken } from "@/lib/docu
 import { statementPrintSubject } from "@/lib/statements/paths";
 import { edgeAuth } from "@/lib/auth-edge";
 import { classifyUserAgent, isMachineEndpoint, shouldBlockBot, ROBOTS_HEADER } from "@/lib/security/bots";
+import { classifySiteHost, siteRewritePath, SITE_FOLDER, type SiteHost } from "@/lib/sites/host";
 import { permissionsPolicyFor } from "@/lib/security/headers";
 import { getSecurityPolicy } from "@/lib/security/store";
 import { recordBotHit } from "@/lib/security/bot-log";
@@ -243,6 +244,29 @@ function contentSecurityPolicyFor(pathname: string): string | null {
   return ["base-uri 'self'", "object-src 'none'", ...(framed ? [] : ["frame-ancestors 'self'"])].join("; ");
 }
 
+/**
+ * A request on a Sites host (src/lib/sites/host.ts): read-only pages, rewritten into the site folder. Headers of
+ * its own rather than `harden`'s: a business's website is meant to be found, so no noindex — but the same
+ * refusals of framing by others, sniffing, plugins and a foreign <base>.
+ */
+function siteResponse(req: NextRequest, site: SiteHost, pathname: string): NextResponse {
+  const plain = (status: number, text: string) => new NextResponse(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }) as NextResponse;
+  let response: NextResponse;
+  if (req.method !== "GET" && req.method !== "HEAD") response = plain(405, "Method not allowed.");
+  else if (site.kind !== "site") response = plain(404, "Not found.");
+  else {
+    const url = req.nextUrl.clone();
+    url.pathname = siteRewritePath(site.slug, pathname);
+    response = NextResponse.rewrite(url) as NextResponse;
+  }
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Frame-Options", "SAMEORIGIN");
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  response.headers.set("Content-Security-Policy", "base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'");
+  return response;
+}
+
 const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
   const { pathname } = req.nextUrl;
 
@@ -262,6 +286,16 @@ const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
   const host = requestHost(req.headers);
   if (host === HOST_MISMATCH) {
     return harden(new NextResponse("Misdirected request.", { status: 421, headers: { "content-type": "text/plain; charset=utf-8" } }) as NextResponse, pathname);
+  }
+  /**
+   * Deskzo Sites (src/lib/sites/host.ts): a customer's published website on <workspace>.<SITES_DOMAIN> — that folder
+   * and nothing else, before any workspace's CRM is looked up, so no CRM page, sign-in or /api answers on a site's
+   * address. The folder answers on no other host, so a CRM address can never show a site's pages either.
+   */
+  const siteHost = typeof host === "string" ? classifySiteHost(host) : null;
+  if (siteHost) return siteResponse(req, siteHost, pathname);
+  if (pathname === SITE_FOLDER || pathname.startsWith(`${SITE_FOLDER}/`)) {
+    return harden(new NextResponse("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }) as NextResponse, pathname);
   }
   /**
    * A workspace's own container (src/lib/platform/workspace-hosts.ts — owner, 1 Dec 2026): it serves its workspace and

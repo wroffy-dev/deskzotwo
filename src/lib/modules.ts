@@ -699,6 +699,16 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     navItems: [{ href: "/booking-pages", label: "Booking pages", icon: CalendarCheck, permission: "booking.manage" }],
   },
   {
+    // Deskzo Sites (owner, 4 Dec 2026 — docs/notes/sites-plan-review.md, src/lib/sites): the business's own
+    // website, made from a design in the catalogue, edited here and published to its own address.
+    key: "site",
+    label: "Website",
+    description:
+      "Your business's website, made from a design for your industry: edit its pages, words and colours, see it on a phone, publish it, and go back to an earlier version whenever you need to.",
+    navGroup: "Marketing",
+    navItems: [{ href: "/site", label: "Website", icon: Globe, permission: ["site.edit", "site.publish"] }],
+  },
+  {
     key: "forms",
     label: "Forms & Events",
     description:

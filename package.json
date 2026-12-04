@@ -534,6 +534,8 @@
     "check:storage-people": "tsx scripts/check-storage-people.ts",
     "check:site": "tsx scripts/check-site.ts",
     "check:cms": "tsx scripts/check-cms.ts",
+    "check:sites": "tsx scripts/check-sites.ts",
+    "sites:seed": "tsx scripts/sites-seed.ts",
     "check:privacy-requests": "tsx scripts/check-privacy-requests.ts",
     "check:site-search": "tsx scripts/check-site-search.ts",
     "check:platform-mail": "tsx scripts/check-platform-mail.ts",

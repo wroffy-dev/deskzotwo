@@ -889,12 +889,20 @@ function finish<T>(ctx: Ctx, value: T): Checked<T> {
 
 /** A page's document: { title, seo, blocks }. */
 export function checkPageDocument(input: unknown, mode: ValidationMode): Checked<PageDocument> {
+  return checkPageDocumentWith(input, mode, BLOCK_TYPES);
+}
+
+/**
+ * A page's document whose blocks may only be of `allowed` types — a customer's website (Deskzo Sites,
+ * src/lib/sites/spec.ts) uses the same blocks as this site, but not the ones that only make sense here.
+ */
+export function checkPageDocumentWith(input: unknown, mode: ValidationMode, allowed: readonly BlockType[]): Checked<PageDocument> {
   const ctx: Ctx = { mode, issues: [], media: new Set() };
   const doc = isObj(input) ? input : {};
   if (!isObj(input)) issue(ctx, "", "Not a page.");
   const title = checkField(text(SHORT, true), doc.title, "title", ctx) as string | undefined;
   const seo = checkObject(SEO_SPEC, doc.seo ?? {}, "seo", ctx) as unknown as SiteSeo;
-  const blocks = checkBlocks(doc.blocks, "blocks", ctx, BLOCK_TYPES);
+  const blocks = checkBlocks(doc.blocks, "blocks", ctx, allowed);
   if (mode === "publish" && blocks.length === 0) issue(ctx, "blocks", "Add at least one block.");
   return finish(ctx, { title: title ?? "", seo: { ...seo, title: seo.title ?? "", description: seo.description ?? "" }, blocks });
 }
