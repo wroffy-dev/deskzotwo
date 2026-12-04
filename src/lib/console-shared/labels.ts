@@ -612,6 +612,9 @@ export const ACTION_LABELS: Record<string, string> = {
   "sites.design.update": "Sites design changed",
   "sites.design.sale": "Sites design taken off sale",
   "sites.design.price": "Sites design priced",
+  "sites.plan.card": "Sites plan card changed",
+  "sites.plan.offer": "Sites introductory price set",
+  "sites.plan.offer.retire": "Sites introductory price retired",
   "sites.version.add": "Sites design version drafted",
   "sites.version.replace": "Sites draft replaced",
   "sites.version.delete": "Sites draft deleted",
@@ -796,6 +799,7 @@ const ACTION_TONES: Record<string, Tone> = {
   "sites.design.sale": "warning",
   "sites.version.delete": "warning",
   "sites.version.publish": "success",
+  "sites.plan.offer.retire": "warning",
   "device-route.release": "warning",
   "reference.pin-key.remove": "warning",
   "staff.create": "success",
@@ -1146,6 +1150,17 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
         typeof d.amount === "number" ? formatMoney(d.amount, "INR") : "priced on request",
         typeof d.was === "number" ? `was ${formatMoney(d.was, "INR")}` : null,
       ]);
+    case "sites.plan.card":
+      return join([text(d.key), text(d.badge), typeof d.features === "number" ? plural(d.features, "feature") : null]);
+    case "sites.plan.offer":
+    case "sites.plan.offer.retire":
+      return join([
+        text(d.key),
+        typeof d.months === "number" ? `${d.months} months` : null,
+        typeof d.monthly === "number" ? `${formatMoney(d.monthly, "INR")} a month` : null,
+        typeof d.was === "number" ? `was ${formatMoney(d.was, "INR")}` : null,
+        text(d.label),
+      ]);
     case "sites.version.add":
       return join([text(d.key), typeof d.version === "number" ? `version ${d.version}` : null, typeof d.from === "number" ? `from version ${d.from}` : d.from === "json" ? "pasted" : null]);
     case "sites.version.replace":
@@ -1255,6 +1270,10 @@ export function auditHref(action: string, detail: unknown, workspaceSlug: string
   if (action.startsWith("staff.")) return "/staff";
   if (action.startsWith("invite.")) return "/invites";
   if (action.startsWith("names.")) return "/names";
+  if (action.startsWith("sites.plan.")) {
+    const key = text(d.key)?.toLowerCase();
+    return key && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key) ? `/plans/${key}` : "/plans";
+  }
   if (action.startsWith("sites.design.") || action.startsWith("sites.version.")) {
     const key = text(d.key)?.toLowerCase();
     return key && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key) ? `/sites/${key}` : "/sites";

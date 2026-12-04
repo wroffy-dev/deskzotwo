@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { TERM_MONTHS_MAX, type SiteChoices, type SitesOffer } from "@/lib/sites/estimate";
 
 /**
  * The configurator's addresses, steps and words (deskzo.com/sites/configure/<design>, docs/notes/sites-flow-map.md
@@ -6,7 +7,8 @@ import { createHash } from "node:crypto";
  *
  * A browser is known by a random secret in its own cookie, kept only as a hash beside its choices — nobody signs in
  * to price a website, and nobody else's browser sees what was chosen in this one. The address carries only the
- * design and the step: never a price, a plan or a page to go to next.
+ * design and the step (and on the plans page, the months shown and the design to go back to): never a price, a plan
+ * or a page of anybody else's to go to next.
  */
 
 export const CONFIGURATOR_COOKIE = "deskzo-sites-configurator";
@@ -51,6 +53,39 @@ export function configureHref(design: string, step: ConfigureStep = "site", prob
 }
 
 export const quoteHref = (reference: string) => `/sites/quote/${encodeURIComponent(reference)}`;
+
+/** deskzo.com/sites/plans: the months shown (0: paid each month), and the design to go back to once a plan is chosen. */
+export function plansHref(input: { design?: string | null; term?: number | null } = {}): string {
+  const query = new URLSearchParams();
+  if (input.term !== undefined && input.term !== null) query.set("term", String(input.term));
+  if (input.design) query.set("design", input.design);
+  const q = query.toString();
+  return `/sites/plans${q ? `?${q}` : ""}`;
+}
+
+/**
+ * The plan chosen on the plans page, for designs this browser hasn't configured yet (src/actions/platform/
+ * sites-configure.ts `chooseSitesPlan`): "<plan key>~<months paid at once, 0 for none>". Only a choice — every
+ * figure is priced again from what is on sale.
+ */
+export const PLAN_COOKIE = "deskzo-sites-plan";
+const PLAN_CHOICE = /^([a-z0-9][a-z0-9-]{0,63})~([0-9]{1,2})$/;
+
+export const planChoiceValue = (planKey: string, termMonths: number | null) => `${planKey}~${termMonths ?? 0}`;
+
+export function planChoiceOf(raw: string | null | undefined): { planKey: string; termMonths: number | null } | null {
+  const m = raw ? PLAN_CHOICE.exec(raw) : null;
+  if (!m) return null;
+  const months = Number(m[2]);
+  return { planKey: m[1]!, termMonths: months >= 1 && months <= TERM_MONTHS_MAX ? months : null };
+}
+
+/** Choices not saved yet take the plan chosen on the plans page, when it is still on sale. */
+export function withPlanChoice(choices: SiteChoices, offer: SitesOffer, raw: string | null | undefined): SiteChoices {
+  const chosen = planChoiceOf(raw);
+  const plan = chosen ? offer.plans.find((p) => p.key === chosen.planKey) : null;
+  return plan && chosen ? { ...choices, planId: plan.id, termMonths: chosen.termMonths } : choices;
+}
 
 /** Signing up with a quote: its design, its reference, and the business name typed, as a suggestion for the form. */
 export function quoteSignupHref(design: string, reference: string, businessName: string): string {

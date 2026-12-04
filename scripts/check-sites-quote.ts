@@ -4,7 +4,8 @@
  *
  *   A. The rules, pure: an estimate's lines and totals, monthly and yearly, GST, a premium design's one-off line,
  *      add-ons opt-in and left out when not offered, a domain of one's own only where the plan allows it, nothing to
- *      estimate without prices; the configurator's steps, addresses and cookie; a price typed in rupees.
+ *      estimate without prices; several Sites plans, months paid at once at an introductory price and what renews,
+ *      a saving never overstated; the configurator's steps, addresses and cookies; a price, months and days typed.
  *   B. The wiring, read as source: the marketplace and the preview open the configurator, signup passes the quote on
  *      and binds it, the action file is classified, the routes are the keys a design may not take, the migration adds.
  *   C. On a scratch control plane built from its migrations (dropped at the end, pass or fail), with the product
@@ -17,7 +18,10 @@
  *          never edited), then a one-off line;
  *        – signing up with a quote: refused when expired, used, for another design, premium, or the design has a newer
  *          version; bound to one workspace only;
- *        – the pages as a visitor sees them, and a caller who posts too often slowed down.
+ *        – the pages as a visitor sees them, and a caller who posts too often slowed down;
+ *        – Sites plans made by staff: a card and introductory prices (sellers only, audited, below the plan's own
+ *          price, replaced never edited, on sale between their days), shown on /sites/plans, chosen there and carried
+ *          into the configurator, and locked into a quote that pays for months at once.
  *
  * Needs DATABASE_URL on a local server (its databases are not touched: a scratch one is made beside them) and
  * PLATFORM_MASTER_KEY. Nothing is charged and no mail is sent.
@@ -37,6 +41,7 @@ import { NOVA_DENTAL } from "../src/lib/sites/templates/nova-dental";
 import * as est from "../src/lib/sites/estimate";
 import * as cfg from "../src/lib/sites/configurator";
 import { paiseOf, RESERVED_DESIGN_KEYS } from "../src/lib/console-shared/sites";
+import * as sp from "../src/lib/console-shared/site-plans";
 
 process.env.DESKZO_TENANCY_FALLBACK = "legacy";
 // Emptied, not deleted: a Prisma client imported later reloads .env and would put a deleted value back.
@@ -141,25 +146,31 @@ const formOf = (fields: Record<string, string | string[]>) => {
 };
 
 // ─── A. The rules ────────────────────────────────────────────────────────────────────────────────
+const sitesPlan = (over: Partial<est.SitesPlan> = {}): est.SitesPlan => ({
+  id: "ed",
+  key: "deskzo-sites",
+  name: "Deskzo Sites",
+  description: null,
+  customDomains: 0,
+  card: null,
+  offers: [],
+  addOnIds: ["store", "ai"],
+  prices: [
+    { id: "pm", interval: "MONTH", amount: 49900, perSeat: false },
+    { id: "py", interval: "YEAR", amount: 499000, perSeat: false },
+  ],
+  ...over,
+});
 const offer = (over: Partial<est.SitesOffer> = {}): est.SitesOffer => ({
   currency: "INR",
-  edition: {
-    id: "ed",
-    key: "deskzo-sites",
-    name: "Deskzo Sites",
-    description: null,
-    customDomains: 0,
-    prices: [
-      { id: "pm", interval: "MONTH", amount: 49900, perSeat: false },
-      { id: "py", interval: "YEAR", amount: 499000, perSeat: false },
-    ],
-  },
+  plans: [sitesPlan()],
   addOns: [
     { id: "store", key: "addon-storage", name: "Extra storage", description: null, prices: [{ id: "sm", interval: "MONTH", amount: 9900, perSeat: false }] },
     { id: "ai", key: "addon-ai-copilot", name: "AI credits", description: null, prices: [{ id: "am", interval: "MONTH", amount: 29900, perSeat: false }, { id: "ay", interval: "YEAR", amount: 299000, perSeat: false }] },
   ],
   ...over,
 });
+const withPlan = (over: Partial<est.SitesPlan>) => offer({ plans: [sitesPlan(over)] });
 const free: est.DesignOffer = { templateId: "t1", key: "zz", name: "Zz", tier: "FREE", versionId: "v1", version: 1, category: { key: "dental", name: "Dental" }, price: null };
 const choices = (over: Partial<est.SiteChoices> = {}): est.SiteChoices => ({ ...est.DEFAULT_CHOICES, ...over });
 
@@ -171,7 +182,7 @@ function pureChecks() {
   ok("yearly, with an add-on chosen twice: each priced yearly, once", y.ok && y.lines.length === 2 && y.lines.every((l) => l.interval === "YEAR") && y.firstPayment === 798000 && y.renewal === 798000);
   const gone = est.estimateOf(offer(), free, choices({ interval: "YEAR", addOnPlanIds: ["store", "nope"] }), 18);
   ok("an add-on not sold at the interval, or not offered at all, is left out — and said", gone.ok && gone.lines.length === 1 && gone.choices.addOnPlanIds.length === 0 && gone.changes.length === 2, gone.ok ? gone.changes : gone);
-  const monthOnly = offer({ edition: { ...offer().edition!, prices: [offer().edition!.prices[0]!] } });
+  const monthOnly = withPlan({ prices: [sitesPlan().prices[0]!] });
   const moved = est.estimateOf(monthOnly, free, choices({ interval: "YEAR" }), 18);
   ok("yearly chosen, sold monthly only: priced monthly, and said", moved.ok && moved.choices.interval === "MONTH" && moved.changes.some((c) => c.includes("monthly")));
   const premium: est.DesignOffer = { ...free, tier: "PREMIUM", price: { id: "dp", amount: 249900 } };
@@ -179,18 +190,83 @@ function pureChecks() {
   ok("a premium design: a one-off line, in the first payment only", p.ok && p.lines.some((l) => l.kind === "DESIGN" && l.interval === null && l.designPriceId === "dp") && p.firstPayment === 49900 + 249900 && p.renewal === 49900);
   const unpriced = est.estimateOf(offer(), { ...premium, price: null }, choices(), 18);
   ok("a premium design with no price: no estimate, asked about", !unpriced.ok && unpriced.reason === "design-unpriced");
-  const nothing = est.estimateOf(offer({ edition: null }), free, choices(), 18);
-  const noPrices = est.estimateOf(offer({ edition: { ...offer().edition!, prices: [] } }), free, choices(), 18);
+  const nothing = est.estimateOf(offer({ plans: [] }), free, choices(), 18);
+  const noPrices = est.estimateOf(withPlan({ prices: [] }), free, choices(), 18);
   ok("Sites not priced: no estimate, and no figure made up", !nothing.ok && nothing.reason === "sites-unpriced" && !noPrices.ok && noPrices.reason === "sites-unpriced");
   const own = est.estimateOf(offer(), free, choices({ address: "OWN", ownDomain: "zz.in" }), 18);
   ok("a domain of one's own, on a plan with none: the Deskzo address, and said", own.ok && own.choices.address === "DESKZO" && own.choices.ownDomain === null && own.changes.length === 1);
-  const allowed = est.estimateOf(offer({ edition: { ...offer().edition!, customDomains: null } }), free, choices({ address: "OWN", ownDomain: "zz.in" }), 18);
+  const allowed = est.estimateOf(withPlan({ customDomains: null }), free, choices({ address: "OWN", ownDomain: "zz.in" }), 18);
   ok("  on a plan that allows one: kept", allowed.ok && allowed.choices.address === "OWN" && allowed.choices.ownDomain === "zz.in" && allowed.changes.length === 0);
-  const perSeat = est.estimateOf(offer({ edition: { ...offer().edition!, prices: [{ id: "ps", interval: "MONTH", amount: 19900, perSeat: true }] } }), free, choices(), 18);
+  const perSeat = est.estimateOf(withPlan({ prices: [{ id: "ps", interval: "MONTH", amount: 19900, perSeat: true }] }), free, choices(), 18);
   ok("a price per person is for one person, and says so", perSeat.ok && perSeat.lines[0]!.note === "For one person" && perSeat.firstPayment === 19900);
-  ok("the intervals on sale, monthly first", JSON.stringify(est.intervalsOf(offer())) === '["MONTH","YEAR"]' && est.intervalsOf(monthOnly).length === 1);
+  ok("the intervals on sale, monthly first", JSON.stringify(est.intervalsOf(offer().plans[0])) === '["MONTH","YEAR"]' && est.intervalsOf(monthOnly.plans[0]).length === 1);
   ok("a business name is plain text", est.cleanBusinessName("  Zz <b>Clinic</b>  ") === "Zz b Clinic /b" && est.cleanBusinessName("x".repeat(200)).length === est.BUSINESS_NAME_MAX);
   ok("a quote's reference", est.QUOTE_REFERENCE.test("SQ-ABCDEFGH2345") && !est.QUOTE_REFERENCE.test("SQ-abcdefgh2345") && !est.QUOTE_REFERENCE.test("SQ-ABC"));
+
+  // Several plans, and months paid at once.
+  const starter = sitesPlan({
+    id: "st",
+    key: "zz-starter",
+    name: "Starter",
+    prices: [{ id: "stm", interval: "MONTH", amount: 19900, perSeat: false }],
+    offers: [{ id: "o48", months: 48, monthly: 14900, label: null, endsAt: null }],
+    addOnIds: ["store", "both"],
+  });
+  const business = sitesPlan({ id: "bz", key: "zz-business", name: "Business", customDomains: null, prices: [{ id: "bzm", interval: "MONTH", amount: 49900, perSeat: false }], offers: [{ id: "o12", months: 12, monthly: 39900, label: null, endsAt: null }] });
+  const both: est.OfferedPlan = { id: "both", key: "addon-both", name: "Both ways", description: null, prices: [{ id: "bm", interval: "MONTH", amount: 1000, perSeat: false }, { id: "by", interval: "YEAR", amount: 10000, perSeat: false }] };
+  const two = offer({ plans: [starter, business], addOns: [...offer().addOns, both] });
+  const first = est.estimateOf(two, free, choices(), 18);
+  ok("several plans: none chosen, the first is priced", first.ok && first.plan.key === "zz-starter" && first.choices.planId === "st" && first.firstPayment === 19900);
+  const chosen = est.estimateOf(two, free, choices({ planId: "bz" }), 18);
+  ok("  the one chosen is", chosen.ok && chosen.plan.key === "zz-business" && chosen.lines[0]!.planPriceId === "bzm" && chosen.changes.length === 0);
+  const offSale = est.estimateOf(two, free, choices({ planId: "retired" }), 18);
+  ok("  one no longer sold: the first instead, and said", offSale.ok && offSale.plan.key === "zz-starter" && offSale.changes.some((c) => c.includes("isn't sold now")));
+  const term = est.estimateOf(two, free, choices({ planId: "st", termMonths: 48, addOnPlanIds: ["store", "both", "ai"] }), 18);
+  const termLine = term.ok ? term.lines[0]! : null;
+  ok(
+    "48 months at once: the plan's line is 48 introductory months, renewing at its own price",
+    term.ok && termLine?.amount === 14900 * 48 && termLine.months === 48 && termLine.offerId === "o48" && termLine.renewal === 19900 && termLine.interval === "MONTH",
+    term,
+  );
+  ok(
+    "  add-ons paid for the same months: monthly ×48, or yearly ×4 when sold yearly; one not sold with the plan left out",
+    term.ok &&
+      term.lines.find((l) => l.planId === "store")?.amount === 9900 * 48 &&
+      term.lines.find((l) => l.planId === "both")?.amount === 10000 * 4 &&
+      !term.lines.some((l) => l.planId === "ai") &&
+      term.changes.some((c) => c.includes("AI credits") && c.includes("Starter")),
+    term.ok ? term.changes : term,
+  );
+  ok("  first payment and renewal", term.ok && term.firstPayment === 14900 * 48 + 9900 * 48 + 40000 && term.renewal === 19900 + 9900 + 1000 && term.choices.termMonths === 48);
+  const eighteen = est.estimateOf(offer({ plans: [sitesPlan({ ...starter, offers: [{ id: "o18", months: 18, monthly: 15900, label: null, endsAt: null }] })], addOns: [both] }), free, choices({ termMonths: 18, addOnPlanIds: ["both"] }), 18);
+  ok("  months that aren't whole years: monthly prices", eighteen.ok && eighteen.lines.find((l) => l.planId === "both")?.amount === 1000 * 18);
+  const noTerm = est.estimateOf(two, free, choices({ planId: "bz", termMonths: 48 }), 18);
+  ok("months the plan isn't sold for: priced monthly, and said", noTerm.ok && noTerm.choices.termMonths === null && noTerm.lines[0]!.amount === 49900 && noTerm.changes.some((c) => c.includes("48 months")));
+  ok("  a domain of one's own follows the plan", (() => {
+    const a = est.estimateOf(two, free, choices({ planId: "st", address: "OWN", ownDomain: "zz.in" }), 18);
+    const b = est.estimateOf(two, free, choices({ planId: "bz", address: "OWN", ownDomain: "zz.in" }), 18);
+    return a.ok && a.choices.address === "DESKZO" && b.ok && b.choices.address === "OWN";
+  })());
+  ok("a saving, rounded down, never overstated; none at or above the plan's own price", est.savingPercent(starter, { monthly: 14900 }) === 25 && est.savingPercent(starter, { monthly: 19900 }) === 0 && est.savingPercent(starter, { monthly: 25000 }) === 0);
+  ok("  a plan sold yearly only: a twelfth of its year, rounded up", est.regularMonthly(sitesPlan({ prices: [{ id: "y", interval: "YEAR", amount: 199000, perSeat: false }] })) === 16584);
+  ok("the months on sale across plans, most first", JSON.stringify(est.termsOf(two)) === "[48,12]");
+  ok(
+    "a payment choice as a form writes it",
+    est.payValue({ termMonths: 48, interval: "MONTH" }) === "T48" &&
+      est.payValue({ termMonths: null, interval: "YEAR" }) === "YEAR" &&
+      JSON.stringify(est.payOf("T48")) === '{"termMonths":48,"interval":"MONTH"}' &&
+      JSON.stringify(est.payOf("YEAR")) === '{"termMonths":null,"interval":"YEAR"}' &&
+      est.payOf("T61") === null &&
+      est.payOf("T0") === null &&
+      est.payOf("WEEK") === null,
+  );
+  ok("  a line in words", termLine !== null && est.lineTerms(termLine, (n) => `₹${n / 100}`) === "48 months paid now, then ₹199 every month" && est.lineTerms({ months: null, interval: null, renewal: null, note: "Once" }, String) === "Once");
+  ok("a plan chosen on the plans page, as its cookie keeps it", JSON.stringify(cfg.planChoiceOf("zz-starter~48")) === '{"planKey":"zz-starter","termMonths":48}' && cfg.planChoiceOf("zz-starter~0")?.termMonths === null && cfg.planChoiceOf("zz~99")?.termMonths === null && cfg.planChoiceOf("<b>~1") === null && cfg.planChoiceValue("zz-starter", null) === "zz-starter~0");
+  ok("  taken by choices not saved yet, when still on sale", cfg.withPlanChoice(choices(), two, "zz-business~12").planId === "bz" && cfg.withPlanChoice(choices(), two, "gone~12").planId === null);
+  ok("  the plans page's address", cfg.plansHref({ design: "zz", term: 48 }) === "/sites/plans?term=48&design=zz" && cfg.plansHref() === "/sites/plans");
+  ok("a card's features, one a line", JSON.stringify(sp.featureLines("A\n\n  B   c \r\nD")) === '["A","B c","D"]' && sp.featuresProblem(Array.from({ length: 13 }, (_, i) => `f${i}`)) !== null && sp.featuresProblem(["x".repeat(121)]) !== null && sp.featuresProblem(["fine"]) === null);
+  ok("months typed", sp.offerMonthsOf("48") === 48 && sp.offerMonthsOf("0") === null && sp.offerMonthsOf("61") === null && sp.offerMonthsOf("4.5") === null);
+  ok("a day typed, as it starts in India", sp.indiaDayStart("2026-12-31")?.toISOString() === "2026-12-30T18:30:00.000Z" && sp.indiaDayStart("2026-02-30") === null && sp.indiaDayStart("31/12/2026") === null);
 
   ok("the steps, in order", cfg.stepOf("features") === "features" && cfg.stepOf("bogus") === "site" && cfg.nextStep("site") === "features" && cfg.nextStep("review") === "review" && cfg.previousStep("site") === null && cfg.previousStep("review") === "address");
   ok("  their addresses carry only the design, the step and a known problem", cfg.configureHref("zz") === "/sites/configure/zz" && cfg.configureHref("zz", "review", "busy") === "/sites/configure/zz?step=review&problem=busy" && cfg.problemOf("<script>") === null && cfg.problemOf("busy") === "busy");
@@ -217,6 +293,17 @@ async function main(): Promise<void> {
     ok("the migration only adds", !/\bDROP\b/i.test(sql) && !/ALTER TABLE "[a-z_]+" (ALTER|RENAME)/i.test(sql) && /WHERE "active"/.test(sql));
     const actions = src("src/actions/platform/sites-configure.ts");
     ok("the configurator's actions are limited per caller and across everybody", /slowedDown\("save"\)/.test(actions) && /slowedDown\("quote"\)/.test(actions) && /DRAFTS_PER_HOUR/.test(actions) && /QUOTES_PER_HOUR/.test(actions));
+    ok("  choosing a plan is too", /export async function chooseSitesPlan[\s\S]*?slowedDown\("save"\)/.test(actions));
+    const ops = src("src/lib/internal-api/ops.ts");
+    ok(
+      "Sites plans' console actions and loader are the admin app's too, and classified",
+      /\.\.\.actionsOf\("console-site-plans", act_console_site_plans\),/.test(ops) &&
+        /\.\.\.loadersOf\(lib_sites_plans, \["sitePlanExtras"\], pages\("plans"\)\),/.test(ops) &&
+        /"platform\/console-site-plans\.ts": "platform"/.test(src("src/lib/module-actions.ts")),
+    );
+    ok("  a Sites plan's page has its panels; the plans list makes a new one from Deskzo Sites' own", /siteExtras && <SitePlanPanels/.test(src("src/app/platform-console/(console)/plans/[key]/page.tsx")) && /\/plans\/new\?from=\$\{SITES_PLAN\}/.test(src("src/app/platform-console/(console)/plans/page.tsx")));
+    const plansSql = src("prisma/control/migrations/20261231100000_sites_plans/migration.sql");
+    ok("  their migration only adds", !/\bDROP\b/i.test(plansSql) && !/ALTER TABLE "[a-z_]+" (ALTER|RENAME)/i.test(plansSql) && /"site_plan_offers_one_active"[\s\S]*WHERE "active"/.test(plansSql));
   });
 
   // ─── C. On a scratch control plane ─────────────────────────────────────────────────────────────
@@ -242,15 +329,19 @@ async function main(): Promise<void> {
     const quoteLib = require("../src/lib/sites/quote") as typeof import("../src/lib/sites/quote");
     const configure = require("../src/actions/platform/sites-configure") as typeof import("../src/actions/platform/sites-configure");
     const consoleSites = require("../src/actions/platform/console-sites") as typeof import("../src/actions/platform/console-sites");
+    const consolePlans = require("../src/actions/platform/console-site-plans") as typeof import("../src/actions/platform/console-site-plans");
+    const plansData = require("../src/lib/sites/plans") as typeof import("../src/lib/sites/plans");
+    const { auditSummary, auditHref, ACTION_LABELS } = require("../src/lib/console-shared/labels") as typeof import("../src/lib/console-shared/labels");
     const { clearFailures } = require("../src/lib/security/lockout") as typeof import("../src/lib/security/lockout");
     const configurePage = (require("../src/app/platform-site/sites/configure/[design]/page") as { default: Page }).default;
     const quotePage = (require("../src/app/platform-site/sites/quote/[reference]/page") as { default: Page }).default;
+    const plansPage = (require("../src/app/platform-site/sites/plans/page") as { default: Page }).default;
     cleanup = async () => {
       await closeControlDb();
     };
     const control = controlDb();
     const applied = await control.$queryRaw<{ name: string }[]>`SELECT "migration_name"::text AS "name" FROM "_prisma_migrations" WHERE "finished_at" IS NOT NULL`;
-    ok("built from its migrations — the quotes' among them", applied.some((r) => r.name === "20261231090000_sites_quotes"));
+    ok("built from its migrations — the quotes' and the plans' among them", applied.some((r) => r.name === "20261231090000_sites_quotes") && applied.some((r) => r.name === "20261231100000_sites_plans"));
 
     // The products as plans, priced as staff would: Sites monthly and yearly; storage both ways; AI credits monthly
     // only; Revenue & Close (which needs Books) monthly.
@@ -289,8 +380,8 @@ async function main(): Promise<void> {
 
     await part("C1. What Deskzo Sites sells", async () => {
       const o = await quoteLib.sitesOffer(control);
-      ok("its plan, monthly and yearly, in rupees", o.currency === "INR" && o.edition?.key === "deskzo-sites" && est.intervalsOf(o).join() === "MONTH,YEAR", o.edition);
-      ok("  with no domain of one's own until staff allow one", o.edition?.customDomains === 0 && !est.ownDomainAllowed(o));
+      ok("its plan, monthly and yearly, in rupees", o.currency === "INR" && o.plans.length === 1 && o.plans[0]!.key === "deskzo-sites" && est.intervalsOf(o.plans[0]).join() === "MONTH,YEAR", o.plans);
+      ok("  with no domain of one's own until staff allow one, no card and no introductory price", o.plans[0]!.customDomains === 0 && !est.ownDomainAllowed(o.plans[0]) && o.plans[0]!.card === null && o.plans[0]!.offers.length === 0);
       ok("the add-ons the product rules allow with it alone, priced", o.addOns.some((a) => a.id === storageId) && !o.addOns.some((a) => a.id === revenueId), o.addOns.map((a) => a.key));
       ok("  and none without a price in rupees", o.addOns.every((a) => a.prices.length > 0));
     });
@@ -301,12 +392,12 @@ async function main(): Promise<void> {
       ok("the first step draws, with the design and its running estimate", first.includes("Build a website like Zz Free Dental") && first.includes("₹499.00") && first.includes("Every year"), first.slice(0, 400));
       ok("  and looking makes nothing: no cookie, no saved choices", !browser() && (await control.siteConfigDraft.count()) === 0);
 
-      const site = await save("zz-free", "site", { businessName: "  Zz <b>Smile</b> Clinic ", interval: "YEAR" });
+      const site = await save("zz-free", "site", { businessName: "  Zz <b>Smile</b> Clinic ", pay: "YEAR" });
       ok("the first step kept, then the next", site === "/sites/configure/zz-free?step=features", site);
       ok("  this browser now has its own cookie", !!cfg.browserHashOf(browser()));
       let d = await draftHere(zzFree.id);
       ok("  its choices kept, as plain text, at the version it saw", d?.businessName === "Zz b Smile /b Clinic" && d.interval === "YEAR" && d.templateVersionId === zzFree.versionId, d);
-      await save("zz-free", "site", { businessName: "Zz Smile Clinic", interval: "WEEK" });
+      await save("zz-free", "site", { businessName: "Zz Smile Clinic", pay: "WEEK" });
       d = await draftHere(zzFree.id);
       ok("  an interval that isn't sold is ignored", d?.interval === "YEAR" && d.businessName === "Zz Smile Clinic");
 
@@ -332,7 +423,7 @@ async function main(): Promise<void> {
 
       const mine = browser();
       const back = await render(configurePage, { design: "zz-free" });
-      ok("coming back to the first step, the choices are there", back.includes('value="Zz Smile Clinic"') && /<input[^>]*name="interval" checked="" value="YEAR"/.test(back), back.match(/<input[^>]*name="interval"[^>]*>/g));
+      ok("coming back to the first step, the choices are there", back.includes('value="Zz Smile Clinic"') && /<input[^>]*name="pay" checked="" value="YEAR"/.test(back), back.match(/<input[^>]*name="pay"[^>]*>/g));
       jar.clear();
       const fresh = await render(configurePage, { design: "zz-free" });
       ok("another browser sees none of it", !fresh.includes("Zz Smile Clinic") && fresh.includes('name="businessName" value=""') && (await control.siteConfigDraft.count()) === 1);
@@ -443,7 +534,7 @@ async function main(): Promise<void> {
       ok("  and its page says so, with nothing to click on", page.includes("has been used to sign up") && !page.includes("Create your account"));
 
       // A newer version of the design since the estimate: the quote is for the old one.
-      await wentTo(() => configure.saveSiteConfiguration("zz-free", "site", formOf({ businessName: "Zz Again", interval: "MONTH" })));
+      await wentTo(() => configure.saveSiteConfiguration("zz-free", "site", formOf({ businessName: "Zz Again", pay: "MONTH" })));
       const to = await wentTo(() => configure.lockSiteEstimate("zz-free"));
       const fresh = to.slice("/sites/quote/".length);
       const v2 = await cat.addDraftVersion(control, zzFree.id, NOVA_DENTAL, "script:check");
@@ -459,12 +550,176 @@ async function main(): Promise<void> {
       clearFailures([{ key: "platform|sites-save|caller:unknown", max: 120 }]);
       let busyAt = 0;
       for (let i = 1; i <= 130 && !busyAt; i += 1) {
-        const to = await wentTo(() => configure.saveSiteConfiguration("zz-free", "site", formOf({ businessName: `Zz ${i}`, interval: "MONTH" })));
+        const to = await wentTo(() => configure.saveSiteConfiguration("zz-free", "site", formOf({ businessName: `Zz ${i}`, pay: "MONTH" })));
         if (to.endsWith("problem=busy")) busyAt = i;
       }
       const d = await draftHere(zzFree.id);
       ok("is slowed down, and what it sends then isn't kept", busyAt > 100 && busyAt <= 121 && d?.businessName === `Zz ${busyAt - 1}`, { busyAt, name: d?.businessName });
       clearFailures([{ key: "platform|sites-save|caller:unknown", max: 120 }]);
+    });
+
+    await part("C7. Sites plans: made by staff, shown, chosen, priced", async () => {
+      // A second Sites plan, as Plans › New Sites plan makes one: a copy of Deskzo Sites' own, then its own price.
+      const own = await control.plan.findUniqueOrThrow({ where: { key: "deskzo-sites" }, include: { modules: true } });
+      const business = await control.plan.create({
+        data: {
+          key: "zz-sites-business",
+          name: "Zz Sites Business",
+          kind: "EDITION",
+          productKey: "sites",
+          customDomains: null,
+          sortOrder: own.sortOrder + 1,
+          modules: { create: own.modules.map((m) => ({ moduleKey: m.moduleKey })) },
+        },
+      });
+      await price("zz-sites-business", "MONTH", 99900);
+      await control.plan.create({ data: { key: "zz-sites-unpriced", name: "Zz Sites Unpriced", kind: "EDITION", productKey: "sites", sortOrder: own.sortOrder + 2 } });
+
+      const actAs = async (role: "OWNER" | "SUPPORT" | "BILLING") => {
+        const staff = await staffLib.createStaff({ email: `${role.toLowerCase()}-plans@zzsq.example`, name: `Zz Plans ${role}`, role }, "script:check:sites-quote");
+        const token = randomBytes(32).toString("base64url");
+        await control.platformSession.create({ data: { id: sha256(token), userId: staff.id, expiresAt: new Date(Date.now() + HOUR), mfaAt: new Date(), userAgent: "check:sites-quote" } });
+        jar.set("deskzo-console", token);
+        return staff.id;
+      };
+      const card = { planKey: "zz-sites-business", tagline: "For a growing clinic", features: "Your own domain\n\n  Bookings on your site  \nPriority help", badge: "Most popular", why: "Everything a clinic needs." };
+      await actAs("SUPPORT");
+      const refused = await consolePlans.consoleSaveSitePlanCard(card);
+      ok("support staff can't write a plan's card", !refused.ok && (await control.sitePlanCard.count()) === 0);
+      const billing = await actAs("BILLING");
+      const notSites = await consolePlans.consoleSaveSitePlanCard({ ...card, planKey: "addon-storage" });
+      const tooMany = await consolePlans.consoleSaveSitePlanCard({ ...card, features: Array.from({ length: 13 }, (_, i) => `f${i}`).join("\n") });
+      const longTag = await consolePlans.consoleSaveSitePlanCard({ ...card, tagline: "x".repeat(121) });
+      ok("  a plan that isn't Sites', too many features or a long tagline: refused", !notSites.ok && !tooMany.ok && !longTag.ok && (await control.sitePlanCard.count()) === 0);
+      const saved = await consolePlans.consoleSaveSitePlanCard(card);
+      const row = await control.sitePlanCard.findUnique({ where: { planId: business.id } });
+      ok("billing staff write it: features one a line, blank ones dropped", saved.ok && JSON.stringify(row?.features) === '["Your own domain","Bookings on your site","Priority help"]' && row?.badge === "Most popular" && row.updatedBy === `staff:${billing}`, row);
+      const cardAudit = await control.platformAuditLog.findFirst({ where: { action: "sites.plan.card" }, orderBy: { at: "desc" } });
+      ok("  in the audit log, linked to the plan", !!cardAudit && auditHref("sites.plan.card", cardAudit.detail, null) === "/plans/zz-sites-business" && !!ACTION_LABELS["sites.plan.card"]);
+
+      const offer = (over: Partial<Parameters<typeof consolePlans.consoleAddSitePlanOffer>[0]>) =>
+        consolePlans.consoleAddSitePlanOffer({ planKey: "zz-sites-business", months: "48", rupees: "749", label: "", startsOn: "", endsOn: "", ...over });
+      const noSaving = await offer({ rupees: "999" });
+      ok("an introductory price at the plan's own price is refused: it saves nothing", !noSaving.ok && noSaving.error.includes("save nothing"));
+      const noPrice = await offer({ planKey: "zz-sites-unpriced" });
+      ok("  on a plan with no price in rupees: refused", !noPrice.ok && noPrice.error.includes("price in rupees first"));
+      const badMonths = await offer({ months: "61" });
+      const past = await offer({ endsOn: "2020-01-01" });
+      const backwards = await offer({ startsOn: "2099-02-01", endsOn: "2099-01-01" });
+      ok("  months past 60, a last day gone, or before the first: refused", !badMonths.ok && !past.ok && !backwards.ok && (await control.sitePlanOffer.count()) === 0);
+      const first = await offer({ label: "Launch offer" });
+      ok("48 months at ₹749 a month: saved", first.ok && (await control.sitePlanOffer.findFirst({ where: { active: true } }))?.monthly === 74900);
+      const replaced = await offer({ rupees: "699", label: "Launch offer" });
+      const rows = await control.sitePlanOffer.findMany({ where: { planId: business.id, months: 48 }, orderBy: { createdAt: "asc" } });
+      ok("  a new price for the same months retires the one before, never edits it", replaced.ok && rows.length === 2 && !rows[0]!.active && !!rows[0]!.retiredAt && rows[0]!.monthly === 74900 && rows[1]!.active && rows[1]!.monthly === 69900);
+      const offerAudit = await control.platformAuditLog.findFirst({ where: { action: "sites.plan.offer" }, orderBy: { at: "desc" } });
+      ok("  in the audit log, with the price before", (offerAudit?.detail as { was?: number } | null)?.was === 74900 && (auditSummary("sites.plan.offer", offerAudit!.detail, { timeZone: "Asia/Kolkata" } as never) ?? "").includes("was ₹749.00"));
+      let twice = "";
+      try {
+        await control.sitePlanOffer.create({ data: { planId: business.id, currency: "INR", months: 48, monthly: 100, createdBy: "script:check" } });
+      } catch (err) {
+        twice = err instanceof Error ? err.message : String(err);
+      }
+      ok("  the database holds one live price per plan and months", /Unique constraint|site_plan_offers_one_active/.test(twice), twice.slice(0, 200));
+      const later = await offer({ months: "24", rupees: "799", startsOn: "2099-01-01" });
+      const twelve = await offer({ months: "12", rupees: "899" });
+      const retired = twelve.ok ? await consolePlans.consoleRetireSitePlanOffer({ id: twelve.data.id }) : null;
+      jar.delete("deskzo-console");
+      const extras = await plansData.sitePlanExtras("zz-sites-business");
+      ok(
+        "the plan's page: its card and every price, with its state and what it saves",
+        later.ok &&
+          retired?.ok === true &&
+          extras?.card?.badge === "Most popular" &&
+          extras.regularMonthly === 99900 &&
+          extras.offers.find((o) => o.months === 48 && o.state === "ON_SALE")?.saving === 30 &&
+          extras.offers.some((o) => o.months === 24 && o.state === "WAITING") &&
+          extras.offers.some((o) => o.months === 12 && o.state === "RETIRED"),
+        extras?.offers,
+      );
+      ok("  and none for a plan that isn't Sites'", (await plansData.sitePlanExtras("addon-storage")) === null);
+
+      const o = await quoteLib.sitesOffer(control);
+      const biz = o.plans.find((p) => p.key === "zz-sites-business");
+      ok(
+        "on sale: both priced plans in the console's order, the business one with its card and only its 48 months",
+        o.plans.map((p) => p.key).join() === "deskzo-sites,zz-sites-business" && biz?.card?.tagline === "For a growing clinic" && biz.offers.map((x) => x.months).join() === "48" && biz.customDomains === null,
+        o.plans.map((p) => [p.key, p.offers.map((x) => x.months)]),
+      );
+      await price("zz-sites-business", "MONTH", 59900);
+      const cheaper = await quoteLib.sitesOffer(control);
+      ok("  its own price lowered below the offer: the offer isn't shown, as it would save nothing", cheaper.plans.find((p) => p.key === "zz-sites-business")?.offers.length === 0);
+      await price("zz-sites-business", "MONTH", 99900);
+
+      const plans48 = textOf(await render(plansPage, {}, {}));
+      ok(
+        "the plans page: each plan, its card, the saving, the struck price, what's paid first and what renews",
+        plans48.includes("Zz Sites Business") &&
+          plans48.includes("Most popular") &&
+          plans48.includes("Save 30%") &&
+          plans48.includes("Its own price: ₹999 a month") &&
+          plans48.includes("₹699 /month") &&
+          plans48.includes("₹33,552 for the first 48 months") &&
+          plans48.includes("Then ₹999 a month") &&
+          plans48.includes("Bookings on your site") &&
+          plans48.includes("Launch offer") &&
+          plans48.includes("Deskzo Sites") &&
+          !plans48.includes("Zz Sites Unpriced"),
+        plans48.slice(0, 1500),
+      );
+      const monthly = textOf(await render(plansPage, {}, { term: "0" }));
+      ok("  each month: own prices, no saving claimed", monthly.includes("₹999 /month") && !monthly.includes("Save ") && monthly.includes("₹699 a month when 48 months are paid at once"));
+      const bogus = await render(plansPage, {}, { term: "7", design: "<script>" });
+      ok("  months nobody sells, or a design that isn't one: the default view, nothing echoed", textOf(bogus).includes("Save 30%") && !bogus.includes("&lt;script") && !bogus.includes("design=%3Cscript"));
+
+      // A new browser chooses the business plan for 48 months, coming from a design.
+      jar.clear();
+      ok("choosing it goes back to the design", (await wentTo(() => configure.chooseSitesPlan("zz-sites-business", 48, "zz-free"))) === "/sites/configure/zz-free" && jar.get(cfg.PLAN_COOKIE) === "zz-sites-business~48");
+      ok("  a plan not on sale goes back to the plans; months it isn't sold for are dropped", (await wentTo(() => configure.chooseSitesPlan("zz-sites-unpriced", 48, "zz-free"))) === "/sites/plans?design=zz-free" && (await wentTo(() => configure.chooseSitesPlan("zz-sites-business", 12, ""))) === "/sites" && jar.get(cfg.PLAN_COOKIE) === "zz-sites-business~0");
+      await wentTo(() => configure.chooseSitesPlan("zz-sites-business", 48, "zz-free"));
+      const start = await render(configurePage, { design: "zz-free" });
+      ok(
+        "the configurator starts from it: the plan and its 48 months chosen, the estimate for them",
+        new RegExp(`<input[^>]*name="plan" checked="" value="${business.id}"`).test(start) && /<input[^>]*name="pay" checked="" value="T48"/.test(start) && textOf(start).includes("₹33,552.00") && textOf(start).includes("for 48 months"),
+        textOf(start).slice(0, 900),
+      );
+      ok("  and still nothing saved for this browser", (await control.siteConfigDraft.count({ where: { browserHash: cfg.browserHashOf(browser()) ?? "none" } })) === 0);
+
+      const kept = await save("zz-free", "site", { businessName: "Zz Plans Clinic", plan: business.id, pay: "T48" });
+      let d = await draftHere(zzFree.id);
+      ok("the first step keeps the plan and the months", kept === "/sites/configure/zz-free?step=features" && d?.planId === business.id && d.termMonths === 48 && d.interval === "MONTH", d);
+      await save("zz-free", "site", { businessName: "Zz Plans Clinic", plan: "made-up", pay: "T24" });
+      d = await draftHere(zzFree.id);
+      ok("  a made-up plan, or months no plan is sold for: ignored", d?.planId === business.id && d.termMonths === 48);
+      await save("zz-free", "features", { addOn: [storageId] });
+      const to = await wentTo(() => configure.lockSiteEstimate("zz-free"));
+      const reference = to.slice("/sites/quote/".length);
+      const q = await control.siteQuote.findUnique({ where: { reference }, include: { lines: { orderBy: { position: "asc" } } } });
+      const live = await control.sitePlanOffer.findFirst({ where: { planId: business.id, months: 48, active: true } });
+      ok(
+        "locked: the plan, its 48 months at the introductory price, renewing at its own; storage for 4 years",
+        q?.planKey === "zz-sites-business" &&
+          q.termMonths === 48 &&
+          q.lines[0]!.offerId === live?.id &&
+          q.lines[0]!.amount === 69900 * 48 &&
+          q.lines[0]!.months === 48 &&
+          q.lines[0]!.renewal === 99900 &&
+          q.lines[1]!.amount === 99000 * 4 &&
+          q.lines[1]!.renewal === 9900 &&
+          q.firstPayment === 69900 * 48 + 99000 * 4 &&
+          q.renewal === 99900 + 9900,
+        q,
+      );
+      const page = textOf(await render(quotePage, { reference }));
+      ok("  its page says what the first payment covers and what follows", page.includes("First payment, for 48 months") && page.includes("Then every month after them") && page.includes("48 months paid now, then ₹999.00 every month"), page.slice(0, 900));
+
+      await wentTo(() => configure.chooseSitesPlan("deskzo-sites", 0, "zz-free"));
+      d = await draftHere(zzFree.id);
+      ok("choosing another plan later changes the choices already saved", d?.planId === own.id && d.termMonths === null);
+      await control.plan.update({ where: { id: own.id }, data: { active: false } });
+      const fallback = await quoteLib.estimateNow(control, await quoteLib.designOffer(control, "zz-free"), (await quoteLib.draftOf(control, cfg.browserHashOf(browser()), zzFree.id)).choices);
+      ok("  a plan retired since: the next on sale is priced, and said", fallback.ok && fallback.plan.key === "zz-sites-business" && fallback.changes.some((c) => c.includes("isn't sold now")));
+      await control.plan.update({ where: { id: own.id }, data: { active: true } });
     });
   } finally {
     try {

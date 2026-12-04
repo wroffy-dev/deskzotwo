@@ -811,6 +811,9 @@ model Plan {
   modules PlanModule[]
   items   SubscriptionItem[]
   prices  PlanPrice[]
+  /// A Deskzo Sites plan's card on deskzo.com/sites/plans, and its introductory prices.
+  siteCard   SitePlanCard?
+  siteOffers SitePlanOffer[]
 
   @@index([productKey])
   @@map("plans")
@@ -3596,6 +3599,10 @@ model SiteConfigDraft {
   /// The version the visitor saw; the estimate says so when a newer one has been published since.
   templateVersionId String
   businessName      String            @default("")
+  /// The Deskzo Sites plan chosen (plans.id), checked again whenever the choices are priced; null: the first on sale.
+  planId            String?
+  /// Months paid at once at the plan's introductory price (site_plan_offers); null: paid each month or year.
+  termMonths        Int?
   interval          BillingInterval   @default(MONTH)
   /// Add-on plans chosen (plans.id), each checked again whenever the choices are priced.
   addOnPlanIds      String[]          @default([])
@@ -3637,6 +3644,12 @@ model SiteQuote {
   templateVersionId String
   templateVersion   Int
   businessName      String
+  /// The Deskzo Sites plan quoted, as it was then (plans.key; not a foreign key). Null on quotes made before plans
+  /// were chosen, which were all for `deskzo-sites`.
+  planKey           String?
+  /// Months the first payment covers at an introductory price; null: one month or year.
+  termMonths        Int?
+  /// What renews after the first payment: every month or every year.
   interval          BillingInterval
   address           SiteAddressChoice
   ownDomain         String?
@@ -3673,11 +3686,64 @@ model SiteQuoteLine {
   planId        String?
   planPriceId   String?
   designPriceId String?
+  /// An introductory price it was made from (site_plan_offers.id), and the months it covers, paid at once.
+  offerId       String?
+  months        Int?
   /// MONTH or YEAR for a plan; null: once.
   interval      BillingInterval?
-  /// Before tax, in the smallest unit.
+  /// Before tax, in the smallest unit: what it adds to the first payment.
   amount        Int
+  /// A plan's price each month or year after the first payment; null: once (or a line made before this was kept,
+  /// when it was the amount).
+  renewal       Int?
 
   @@unique([quoteId, position])
   @@map("site_quote_lines")
+}
+
+/// How a Deskzo Sites plan is shown on deskzo.com/sites/plans and in the configurator: words staff write in the
+/// console (Plans, a plan of Deskzo Sites). Never a price: those are the plan's own (plan_prices) and its
+/// introductory offers (site_plan_offers), so a card can't say one thing while checkout charges another.
+model SitePlanCard {
+  planId    String   @id
+  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  /// One line under the plan's name: "For a clinic's first website".
+  tagline   String   @default("")
+  /// What it includes, one line each, in order.
+  features  String[] @default([])
+  /// A word or two over the card ("Most popular"), which is drawn highlighted. Null: none.
+  badge     String?
+  /// "Why this plan?": a short note under its features. Null: none.
+  why       String?
+  updatedBy String
+  updatedAt DateTime @updatedAt
+
+  @@map("site_plan_cards")
+}
+
+/// An introductory price for a Deskzo Sites plan: so much a month for the first `months`, paid at once; after them
+/// the plan renews at its own price (plan_prices). Replaced, never edited: a quote keeps the offer it was priced
+/// from. At most one active offer for a plan, currency and number of months (a partial unique index).
+model SitePlanOffer {
+  id        String    @id @default(cuid())
+  planId    String
+  plan      Plan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  /// ISO 4217, upper case.
+  currency  String
+  /// Months the first payment covers: 1 to 60.
+  months    Int
+  /// A month's price during them, before tax, in the smallest unit.
+  monthly   Int
+  /// Shown beside it ("Diwali offer"). Null: none.
+  label     String?
+  /// When it is on sale. Null: from when it was made; until it is retired.
+  startsAt  DateTime?
+  endsAt    DateTime?
+  active    Boolean   @default(true)
+  createdBy String
+  createdAt DateTime  @default(now())
+  retiredAt DateTime?
+
+  @@index([planId, active])
+  @@map("site_plan_offers")
 }

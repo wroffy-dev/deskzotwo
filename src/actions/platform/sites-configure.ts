@@ -14,22 +14,27 @@ import {
   CONFIGURATOR_COOKIE,
   CONFIGURATOR_COOKIE_DAYS,
   nextStep,
+  PLAN_COOKIE,
+  planChoiceValue,
+  plansHref,
   quoteHref,
   stepOf,
+  withPlanChoice,
   type ConfigureProblem,
   type ConfigureStep,
 } from "@/lib/sites/configurator";
-import { cleanBusinessName, intervalsOf, ownDomainAllowed, type SiteChoices } from "@/lib/sites/estimate";
+import { cleanBusinessName, intervalsOf, ownDomainAllowed, payOf, planOf, termsOf, type SiteChoices } from "@/lib/sites/estimate";
 import { sitesDomain } from "@/lib/sites/host";
 import { designOffer, draftOf, lockQuote, QuoteRefused, saveDraft, sitesOffer } from "@/lib/sites/quote";
 import { protocolFor, requestHost } from "@/lib/tenancy/host";
 
 /**
- * The Deskzo Sites configurator's two actions (deskzo.com/sites/configure/<design>, docs/notes/sites-flow-map.md
- * B05–B08): keep a step's choices and go on to the next, and lock the estimate. Anybody may use them — nobody signs
- * in to price a website — so each is limited per caller and across everybody, checks every value against what is on
- * sale, and keeps nothing a browser sends but its choices. Both are plain form posts, so they work without JavaScript;
- * each ends in a redirect, so back and refresh never post twice.
+ * The Deskzo Sites configurator's actions (deskzo.com/sites/configure/<design>, docs/notes/sites-flow-map.md
+ * B05–B08): keep a step's choices and go on to the next, lock the estimate, and keep a plan chosen on
+ * deskzo.com/sites/plans. Anybody may use them — nobody signs in to price a website — so each is limited per caller
+ * and across everybody, checks every value against what is on sale, and keeps nothing a browser sends but its
+ * choices. All are plain form posts, so they work without JavaScript; each ends in a redirect, so back and refresh
+ * never post twice.
  */
 
 /** Saves and estimates per caller in ten minutes (src/lib/security/lockout.ts counts them). */
@@ -49,19 +54,18 @@ async function slowedDown(kind: "save" | "quote"): Promise<boolean> {
   return false;
 }
 
+/** A cookie of the configurator's: this site's alone, never read by a page's scripts, kept as long as the choices. */
+async function cookieOptions() {
+  const host = requestHost(await headers());
+  return { httpOnly: true, sameSite: "lax" as const, path: "/", secure: typeof host === "string" && protocolFor(host) === "https", maxAge: CONFIGURATOR_COOKIE_DAYS * 86_400 };
+}
+
 /** This browser's configurator secret — made now, and its cookie set, when it has none. Refreshed on every save. */
 async function browserSecret(): Promise<string> {
   const jar = await cookies();
   const held = jar.get(CONFIGURATOR_COOKIE)?.value ?? "";
   const secret = browserHashOf(held) ? held : randomBytes(24).toString("base64url");
-  const host = requestHost(await headers());
-  jar.set(CONFIGURATOR_COOKIE, secret, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: typeof host === "string" && protocolFor(host) === "https",
-    maxAge: CONFIGURATOR_COOKIE_DAYS * 86_400,
-  });
+  jar.set(CONFIGURATOR_COOKIE, secret, await cookieOptions());
   return secret;
 }
 
@@ -105,16 +109,26 @@ export async function saveSiteConfiguration(designKey: string, stepKey: string, 
   const saved = await draftOf(control, browserHash, design.templateId);
   if (!saved.id && (await hourCount("draft")) >= DRAFTS_PER_HOUR) redirect(configureHref(design.key, step, "busy"));
 
-  const choices: SiteChoices = { ...saved.choices };
+  // A design configured for the first time starts from the plan chosen on the plans page, if any.
+  const choices: SiteChoices = saved.id ? { ...saved.choices } : withPlanChoice(saved.choices, offer, (await cookies()).get(PLAN_COOKIE)?.value);
   if (step === "site") {
     choices.businessName = cleanBusinessName(form.get("businessName"));
-    const interval = String(form.get("interval") ?? "");
-    if ((intervalsOf(offer) as string[]).includes(interval)) choices.interval = interval as SiteChoices["interval"];
+    const planId = String(form.get("plan") ?? "");
+    if (offer.plans.some((p) => p.id === planId)) choices.planId = planId;
+    // Months paid at once that no plan sells, or an interval the plan isn't sold at, are ignored; one the newly
+    // chosen plan lacks is priced another way, and the estimate says so.
+    const pay = payOf(form.get("pay"));
+    const intervals = intervalsOf(planOf(offer, choices.planId));
+    if (pay && (pay.termMonths ? termsOf(offer).includes(pay.termMonths) : intervals.includes(pay.interval))) {
+      choices.termMonths = pay.termMonths;
+      // After months paid at once, a plan renews monthly where it is sold monthly.
+      choices.interval = pay.termMonths ? (intervals[0] ?? "MONTH") : pay.interval;
+    }
   } else if (step === "features") {
-    const offered = new Set(offer.addOns.map((a) => a.id));
+    const offered = new Set(planOf(offer, choices.planId)?.addOnIds ?? []);
     choices.addOnPlanIds = [...new Set(form.getAll("addOn").map(String))].filter((id) => offered.has(id)).slice(0, MAX_ADD_ONS);
   } else if (step === "address") {
-    if (form.get("address") === "OWN" && ownDomainAllowed(offer)) {
+    if (form.get("address") === "OWN" && ownDomainAllowed(planOf(offer, choices.planId))) {
       const domain = ownDomainOf(form.get("ownDomain"));
       if ("problem" in domain) redirect(configureHref(design.key, step, domain.problem));
       choices.address = "OWN";
@@ -144,4 +158,27 @@ export async function lockSiteEstimate(designKey: string): Promise<void> {
     throw err;
   }
   redirect(quoteHref(reference));
+}
+
+/**
+ * A plan chosen on deskzo.com/sites/plans, with the months it is paid for at once (0: each month). Kept for this
+ * browser — in its plan cookie, for designs it hasn't configured yet, and on the choices it has saved already — then
+ * back to the design it came from, or on to the designs. A plan not on sale goes back to the plans; months it isn't
+ * sold for are dropped.
+ */
+export async function chooseSitesPlan(planKey: string, termMonths: number, designKey: string): Promise<void> {
+  const raw = String(designKey ?? "");
+  const design = raw && TEMPLATE_KEY.test(raw) && raw.length <= 60 ? raw : null;
+  if (!controlConfigured()) redirect("/sites");
+  if (await slowedDown("save")) redirect(design ? configureHref(design, "site", "busy") : plansHref());
+  const control = controlDb();
+  const plan = (await sitesOffer(control)).plans.find((p) => p.key === String(planKey ?? ""));
+  if (!plan) redirect(plansHref({ design }));
+  const months = Number(termMonths) || 0;
+  const term = months > 0 && plan.offers.some((o) => o.months === months) ? months : null;
+  const jar = await cookies();
+  jar.set(PLAN_COOKIE, planChoiceValue(plan.key, term), await cookieOptions());
+  const browserHash = browserHashOf(jar.get(CONFIGURATOR_COOKIE)?.value);
+  if (browserHash) await control.siteConfigDraft.updateMany({ where: { browserHash }, data: { planId: plan.id, termMonths: term, interval: intervalsOf(plan)[0] ?? "MONTH" } });
+  redirect(design ? configureHref(design) : "/sites");
 }

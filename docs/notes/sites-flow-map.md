@@ -29,7 +29,7 @@ Status words:
 | B02 Discovery | Part | Industry filter (`?category=`). | Search, feature filters, a result count, a starting price on each card. |
 | B03 Guided creation | Not built | — | Planned as the "AI draft" slice (`sites.generate`). |
 | B04 Live preview | Part | `deskzo.com/sites/<design>/<page>`: the newest published version, drawn by the customer-site renderer (`src/components/sites/render.tsx`), links kept inside. "Use this design" starts signup; a premium design shows "Ask about this design". | Device switch, "what's included", a demo form or booking (sites have no form or booking blocks yet), Deskzo sales chat. |
-| B05–B08 Configurator and estimate | Built (branch `claude/sites-console`) | `deskzo.com/sites/configure/<design>`: four steps (the site and how it is paid for, add-ons, the address, the estimate). Choices are kept per browser (`SiteConfigDraft`) and priced on the server from `Plan`/`PlanPrice` and a premium design's `SiteTemplatePrice`. Locking makes a `SiteQuote` with its lines, valid for 7 days, at `/sites/quote/<reference>` (`src/lib/sites/estimate.ts`, `quote.ts`, `src/actions/platform/sites-configure.ts`; `npm run check:sites-quote`). | Buying a new domain and business email are shown as "coming later". |
+| B05–B08 Configurator and estimate | Built (branch `claude/sites-console`) | `deskzo.com/sites/configure/<design>`: four steps (the plan and how it is paid for, add-ons, the address, the estimate). Several Sites plans, compared at `/sites/plans`; each may be paid monthly, yearly, or for a number of months at once at an introductory price. Choices are kept per browser (`SiteConfigDraft`) and priced on the server from `Plan`/`PlanPrice`, a plan's `SitePlanOffer` and a premium design's `SiteTemplatePrice`. Locking makes a `SiteQuote` with its lines, valid for 7 days, at `/sites/quote/<reference>` (`src/lib/sites/estimate.ts`, `quote.ts`, `src/actions/platform/sites-configure.ts`; `npm run check:sites-quote`). | Buying a new domain and business email are shown as "coming later". |
 | B09 Identify | Part | Signup carries `product=sites&design=` and pins the design's version (`PendingSignup.siteTemplateVersionId`, `src/actions/platform/signup.ts`). A quote travels with it (`&quote=`): it is checked, kept as `siteQuoteId`, and bound to the new workspace once. | Buying for a workspace that already exists. A premium design's quote goes to sales. |
 | B10 Checkout review | Part | The CRM's checkout (`src/lib/billing/checkout.ts`), Razorpay, Cashfree and Stripe, GST tax invoices with the buyer's GSTIN. | A Sites path with no trial; one-off lines (premium design, domain); the domain no-refund tick-box. |
 | B11 Payment result | Part | Webhooks deduplicated by event id (`BillingEvent`), a daily reconcile. | A Sites order page with pending, paid and failed states. |
@@ -69,7 +69,7 @@ Status words:
 | ID | Status | What serves it today |
 |---|---|---|
 | A01 Release a template | Built (this branch) | Console **Sites catalogue**: categories and designs (add, edit, tier, place, on and off sale), versions (a draft pasted as JSON or copied, replaced, deleted, published), any version drawn as a website. Audited; registered in `ops.ts`. A published version never changes, and sites keep the version they were made from. Missing: a peer-review step before publishing. |
-| A02 Release a price or module | Part | Console plans and prices (`Plan`, `PlanPrice`). A premium design's one-off price is set on its console page. It is replaced, never edited, and audited. |
+| A02 Release a price or module | Part | Console plans and prices (`Plan`, `PlanPrice`). **Sites plans (built 5 Dec 2026):** Plans › "New Sites plan" copies `deskzo-sites`; a Sites plan's page adds its card (tagline, features, badge, "Why this plan?") and its introductory prices (months paid at once, a price a month, optional first and last day). A premium design's one-off price is set on its console page. Prices are replaced, never edited, and audited. |
 | A03 Payment exception | Part | Console billing pages and the daily reconcile. No Sites order view. |
 | A04 Hosting and domain exception | Part | A workspace's domains on its console page, for the CRM's domains. |
 | A05 Merchant incident | Not built | Scoped, time-limited access to a workspace's content. |
@@ -87,7 +87,7 @@ Status words:
 | 1 | Its first public slice is a shop: an original "DROP/01" storefront with products, sizes, a bag and a simulated shopper checkout. | Sites has no commerce at all. The owner's pilot is dental. This is difference 2 above, made larger. | Owner: whether a shop design comes before the dental pilot. |
 | 2 | A signed-in visitor starts a private draft with sample data **before paying**. Publishing and paid modules are gated; "Configure & buy" stays as a second path. | The owner chose the "middle path" by default, with staff able to switch the flow (`sites-plan-review.md`, third round). Its "Build first" flow is this one. | Nothing new: it is one of the flows staff can choose, once that slice is built. |
 | 3 | Platform checkout and shopper checkout are two separate journeys, never one cart. | Agreed. Only platform checkout exists today, for Deskzo's own plans. | Nothing. |
-| 4 | Routes `/sites/templates`, `/sites/start`, `/sites/configure`, `/sites/checkout`, `/sites/setup/:id`. | Built under `/sites`, `/sites/<design>`, `/sites/configure/<design>` and `/sites/quote/<reference>`. The brief says to keep existing routes where they are equivalent. | Nothing. |
+| 4 | Routes `/sites/templates`, `/sites/start`, `/sites/configure`, `/sites/checkout`, `/sites/setup/:id`. | Built under `/sites`, `/sites/<design>`, `/sites/plans`, `/sites/configure/<design>` and `/sites/quote/<reference>`. The brief says to keep existing routes where they are equivalent. | Nothing. |
 | 5 | Choosing a hosting region in the configurator. | India only. | Nothing: no region picker. |
 | 6 | A launch checklist built from the template's capabilities: a dentist gets a test booking, a shop gets a test order. | Not built (O01 above). | Nothing: it fits the launch-home slice. |
 
@@ -112,6 +112,20 @@ That is also the slice the review says the pilot needs before its first customer
 - It sits before sign-in, as the flow brief has it.
 - A premium design's price is a one-off price set in the console. The review's "one-off fee" answer settles difference 3.
 - Checkout (B10–B12) is next. It charges a bound quote.
+
+**Built (5 Dec 2026): Sites plans**, on the owner's word "option for saas admin to create site plans", with a Hostinger plans page as the example.
+- Staff make any number of Deskzo Sites plans (editions of the product "sites") and write each one's card. `/sites/plans` shows them side by side, with a switch between months paid at once and paying each month.
+- An introductory price is so much a month for a number of months, paid at once. After them the plan renews at its own price.
+- Honest by construction:
+  - the struck-through price is the plan's own monthly price, which is also what it renews at;
+  - the saving is worked out from the two and rounded down;
+  - the console refuses an introductory price at or above the plan's own;
+  - one left above it after a price change is not shown.
+- Choosing a plan buys nothing. It is kept for the browser and carried into the configurator; a locked quote records the plan, the months and the offer.
+- Not done:
+  - **Checkout** (B10–B12) must charge the months at once and then start the renewal. Signup still starts the trial on `deskzo-sites`, and the quote's `planKey` is for checkout to use.
+  - A card's features are staff's words only. Websites per plan, mailboxes and a store are not enforced, because they are not built.
+  - The admin app's `crm-sync.json` needs `console-site-plans` and `sitePlanExtras`.
 
 Two pieces need no decision and can be built first:
 - **C01:** a form block on a site, creating a CRM lead.

@@ -4,7 +4,7 @@ import { Breadcrumbs, ButtonLink, Container } from "@/components/site/ui";
 import { formatMoney } from "@/lib/billing/money";
 import { controlConfigured, controlDb } from "@/lib/platform/control-db";
 import { configureHref, quoteSignupHref } from "@/lib/sites/configurator";
-import { intervalWord, QUOTE_REFERENCE } from "@/lib/sites/estimate";
+import { intervalWord, lineTerms, monthsWord, QUOTE_REFERENCE } from "@/lib/sites/estimate";
 import { sitesDomain } from "@/lib/sites/host";
 import { quoteByReference } from "@/lib/sites/quote";
 
@@ -71,7 +71,7 @@ export default async function SiteQuotePage({ params }: PageProps<"/platform-sit
               <tr key={i} className="border-b border-line">
                 <td className="py-2.5">
                   <span className="block text-text">{l.name}</span>
-                  <span className="block text-xs text-muted">{l.interval ? `Every ${intervalWord(l.interval)}` : "Once"}</span>
+                  <span className="block text-xs text-muted">{lineTerms({ ...l, note: null }, money) || "Once"}</span>
                 </td>
                 <td className="py-2.5 text-right tabular-nums text-text">{money(l.amount)}</td>
               </tr>
@@ -80,11 +80,14 @@ export default async function SiteQuotePage({ params }: PageProps<"/platform-sit
         </table>
         <dl className="mt-4 space-y-1 text-sm">
           <div className="flex justify-between gap-3">
-            <dt className="font-medium text-text">First payment</dt>
+            <dt className="font-medium text-text">First payment{quote.termMonths ? `, for ${monthsWord(quote.termMonths)}` : ""}</dt>
             <dd className="tabular-nums font-semibold text-text">{money(quote.firstPayment)}</dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-muted">Then every {every}</dt>
+            <dt className="text-muted">
+              Then every {every}
+              {quote.termMonths ? " after them" : ""}
+            </dt>
             <dd className="tabular-nums text-text">{money(quote.renewal)}</dd>
           </div>
           <p className="pt-1 text-xs text-muted">
