@@ -120,7 +120,7 @@ export function ApiKeysManager({ keys, everyone, origin, docsUrl }: { keys: ApiK
                     <tr key={k.id} className="border-b border-line align-top last:border-0">
                       <td className="py-2 pr-4">
                         <div className="font-medium text-text">{k.name}</div>
-                        <div className="font-mono text-xs text-subtle">{k.keyId}</div>
+                        <div className="font-mono text-xs text-subtle">{k.connected ? <span className="font-sans">Connected AI assistant</span> : k.keyId}</div>
                       </td>
                       {everyone && <td className="py-2 pr-4 text-muted">{k.mine ? "You" : k.owner.name}</td>}
                       <td className="py-2 pr-4">

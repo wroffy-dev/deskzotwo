@@ -107,6 +107,7 @@ const PLATFORM_API = /^\/api\/(marketing\/tick|backup\/tick|platform\/tick|platf
 
 /** Where Office looks for the add-in scripts a workspace allows — see the rewrite in the proxy. */
 const OFFICE_ADDINS_ALLOWED = "/.well-known/microsoft-officeaddins-allowed.json";
+const OAUTH_METADATA = /^\/\.well-known\/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(?:\/api\/mcp)?\/?$/;
 
 /** A signature's click address, /s/<token> — see the rewrite in the proxy. */
 const SIGNATURE_CLICK = /^\/s\/[A-Za-z0-9._-]{20,120}$/;
@@ -484,6 +485,19 @@ const withSession = edgeAuth(async (req: NextRequest & { auth: unknown }) => {
   if (pathname === OFFICE_ADDINS_ALLOWED) {
     const url = req.nextUrl.clone();
     url.pathname = "/api/signatures/outlook/allowed";
+    return NextResponse.rewrite(url);
+  }
+  /**
+   * The MCP server's OAuth descriptions (src/lib/mcp/oauth.ts): an assistant reads them, with no session, to learn how
+   * to connect — RFC 9728's at /.well-known/oauth-protected-resource[/api/mcp], RFC 8414's at
+   * /.well-known/oauth-authorization-server (and openid-configuration, which some ask first). Answered by /api routes,
+   * so nothing below applies to them.
+   */
+  const oauthMeta = OAUTH_METADATA.exec(pathname);
+  if (oauthMeta) {
+    const url = req.nextUrl.clone();
+    url.pathname = oauthMeta[1] === "oauth-protected-resource" ? "/api/oauth/metadata/resource" : "/api/oauth/metadata/server";
+    url.search = "";
     return NextResponse.rewrite(url);
   }
   /**
