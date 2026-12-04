@@ -1,0 +1,6 @@
+# Installed by npm install in this folder
+node_modules/
+
+# What zapier build and zapier push leave behind
+build/
+*.zip

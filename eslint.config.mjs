@@ -77,6 +77,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // The Deskzo app (mobile/): its own package, lint and typecheck (mobile/package.json).
     "mobile/**",
+    // The Zapier app (zapier/): its own package and tests (zapier/package.json).
+    "zapier/**",
   ]),
 ]);
 

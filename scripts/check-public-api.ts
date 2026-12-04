@@ -126,6 +126,9 @@ const ROUTES: [RegExp, string, string[]][] = [
   [/^\/orders\/([^/]+)$/, "orders/[ref]", ["ref"]],
   [/^\/invoices$/, "invoices", []],
   [/^\/invoices\/([^/]+)$/, "invoices/[id]", ["id"]],
+  [/^\/hooks$/, "hooks", []],
+  [/^\/hooks\/([^/]+)$/, "hooks/[id]", ["id"]],
+  [/^\/events$/, "events", []],
 ];
 
 type Answer = { status: number; body: { data?: unknown; page?: Record<string, unknown>; error?: { code: string; message: string; fields?: Record<string, string> }; ok?: boolean }; headers: Headers };
@@ -316,6 +319,15 @@ async function main() {
     const anyInvoice = (invoices.body.data as { id: string }[])[0];
     const oneInvoice = anyInvoice ? await call("GET", `/invoices/${anyInvoice.id}`, { token: all.token }) : await call("GET", "/invoices/cm2k9x0aa0000nothing0000", { token: all.token });
     ok(anyInvoice ? "getInvoice — with its lines" : "getInvoice — none here to read: not found", anyInvoice ? asDocumented("getInvoice", oneInvoice) : oneInvoice.status === 404 && !!done.add("getInvoice"), detail(oneInvoice));
+    // REST hooks (src/lib/api/hooks): to an address that never resolves — nothing is ever posted anywhere from here.
+    const hookBody = { ...(op("subscribeHook").bodyExample as object), target_url: "https://zzapi-hooks.invalid/hook" };
+    const subscribed = await call("POST", "/hooks", { token: all.token, body: hookBody });
+    ok("subscribeHook — 201, with its secret this once", asDocumented("subscribeHook", subscribed) && /^dzh_/.test(String((subscribed.body.data as { secret?: string })?.secret)), detail(subscribed));
+    const H = subscribed.body.data as { id: string };
+    ok("listHooks — the key's own, without the secret", asDocumented("listHooks", await call("GET", "/hooks", { token: all.token })));
+    const recent = await call("GET", "/events?event=lead.stage_changed&limit=1", { token: all.token });
+    ok("listEvents — the lead's move, as a hook posts it", asDocumented("listEvents", recent), detail(recent));
+    ok("unsubscribeHook", asDocumented("unsubscribeHook", await call("DELETE", `/hooks/${H.id}`, { token: all.token })));
     done.add("me");
     const missed = openapi.API_OPERATIONS.filter((o) => !done.has(o.id)).map((o) => o.id);
     ok("every documented operation was sent", missed.length === 0, missed.join(", "));

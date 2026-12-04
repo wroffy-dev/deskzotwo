@@ -17,6 +17,7 @@ import { runPaymentReminders } from "@/lib/collect/reminders";
 import { runRecurringBilling } from "@/lib/recurring-billing/run";
 import { calendarChores } from "@/lib/calendar/chores";
 import { workTenant } from "@/lib/automate/engine";
+import { workApiHooks } from "@/lib/api/hooks/deliver";
 import { platformPausedForWorker } from "@/lib/automate/switches";
 import { signatureChores } from "@/lib/signatures/sync";
 import { mailReadingChores } from "@/lib/mail-reading/server";
@@ -309,6 +310,12 @@ export async function runHeartbeat() {
         console.error("automate failed", err);
         return null;
       });
+  /**
+   * Zapier and other webhook subscriptions (src/lib/api/hooks): what happened posted to them. The platform worker does
+   * it within seconds, beside Automate; here too, for wherever the worker isn't running. Each post is claimed, so the
+   * two never send one twice. It asks for its own switch.
+   */
+  await workApiHooks({ budgetMs: 20_000 }).catch((err) => console.error("webhook posts failed", err));
   /**
    * Cloud calling (src/lib/telephony): the business's CallerDesk or Knowlarity call list read since the last beat — every
    * call kept for the line's figures, those to contacts logged on Calls, missed ones made callbacks. Only where

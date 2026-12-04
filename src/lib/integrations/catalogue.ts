@@ -24,7 +24,8 @@ export type IntegrationCategoryKey =
   | "accounting"
   | "mail-calendar"
   | "attendance"
-  | "compliance";
+  | "compliance"
+  | "apps";
 
 export const INTEGRATION_CATEGORIES: { key: IntegrationCategoryKey; label: string }[] = [
   { key: "calling", label: "Calling" },
@@ -36,6 +37,7 @@ export const INTEGRATION_CATEGORIES: { key: IntegrationCategoryKey; label: strin
   { key: "mail-calendar", label: "Mail and calendar" },
   { key: "attendance", label: "Attendance" },
   { key: "compliance", label: "Tax and compliance" },
+  { key: "apps", label: "Apps and automation" },
 ];
 
 /** The tile's colour: the app's own chart colours, which hold in light and dark. */
@@ -368,6 +370,23 @@ export const INTEGRATIONS: readonly Integration[] = [
     tone: 3,
     keywords: ["gst", "transport", "consignment", "e-way"],
     offEffect: "No new, extended or cancelled e-way bills from Deskzo. Bills already generated stay on their invoices.",
+  },
+
+  // ─── Apps and automation ────────────────────────────────────────────────────────────────────────────────────────
+  {
+    // Owner, 4 Dec 2026: Zapier's instant triggers are REST hooks on the public API (src/lib/api/hooks); its actions and
+    // searches are the API itself, with a key from Settings › Developers & API. The Zapier app is zapier/.
+    key: "zapier",
+    name: "Zapier",
+    summary: "Connect Deskzo to thousands of apps: new leads, won deals, contacts, companies, tickets and paid invoices go to Zapier the moment they happen, and Zaps add leads, contacts, tasks and tickets here.",
+    category: "apps",
+    module: null,
+    settingsHref: "/settings/developers",
+    status: "live",
+    mark: "ZP",
+    tone: 4,
+    keywords: ["webhooks", "rest hooks", "instant triggers", "zaps", "automation", "make", "n8n", "api"],
+    offEffect: "Nothing is posted to Zapier or any other webhook subscription, and no new ones can be made. Zaps that add or change records with an API key still work — revoke the key to stop those.",
   },
 ];
 

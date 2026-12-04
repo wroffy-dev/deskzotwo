@@ -7,6 +7,7 @@ import { nextDueAt, workTenant, type TenantWork } from "@/lib/automate/engine";
 import { platformPausedForWorker } from "@/lib/automate/switches";
 import { dueWakes, settleWake } from "@/lib/automate/wake";
 import { pruneSent } from "@/lib/automate/sent";
+import { hooksNextDueAt, workApiHooks } from "@/lib/api/hooks/deliver";
 
 /**
  * Deskzo Automate's turn in the platform worker (scripts/platform-worker.ts), every couple of seconds:
@@ -27,8 +28,24 @@ export type AutomateTurn = { paused: boolean; workspaces: number; outcomes: JobO
 
 async function workAndSettle(tenant: Tenant, readVersion: number | null, budgetMs: number): Promise<TenantWork> {
   const work = await workTenant({ budgetMs });
+  /**
+   * Zapier and other webhook subscriptions (src/lib/api/hooks/deliver.ts) ride the same turn and the same wake: an event
+   * that wakes the worker for Automate is posted in the same pass, whether or not the workspace has Automate. Its
+   * failure is its own. Not while the workspace is being restored.
+   */
+  const hooksNext =
+    work.skipped === "restoring"
+      ? null
+      : await workApiHooks({ budgetMs: Math.min(10_000, budgetMs) })
+          .then(() => hooksNextDueAt())
+          .catch((err) => {
+            console.error("[hooks] posting failed", err instanceof Error ? err.message : err);
+            return new Date(Date.now() + 60_000);
+          });
   // Being restored: looked at again in a minute, when the restore has likely finished.
-  const next = work.skipped === "restoring" ? new Date(Date.now() + 60_000) : work.skipped ? null : await nextDueAt();
+  const automateNext = work.skipped === "restoring" ? new Date(Date.now() + 60_000) : work.skipped ? null : await nextDueAt();
+  const times = [automateNext, hooksNext].filter((t): t is Date => !!t);
+  const next = times.length ? new Date(Math.min(...times.map((t) => t.getTime()))) : null;
   await settleWake(tenant.id, readVersion, next);
   return work;
 }

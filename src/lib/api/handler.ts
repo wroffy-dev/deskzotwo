@@ -258,6 +258,40 @@ export async function checkApiKey(req: Request, scope: ApiScope | null | undefin
   return { ok: true, actor, keyRowId: key.id, rateHeaders, run: (work) => runAsApiActor(actor, work) };
 }
 
+/** A key as a REST hook's post reads it (src/lib/api/hooks): the key and its person. */
+export type HookKeyRow = {
+  keyId: string;
+  name: string;
+  scopes: string[];
+  createdAt: Date;
+  expiresAt: Date | null;
+  revokedAt: Date | null;
+  user: { id: string; name: string; email: string; role: string; isSuperAdmin: boolean; active: boolean; kind: string; lockedAt: Date | null; lockedUntil: Date | null };
+};
+
+/**
+ * The door for a REST hook's post (owner, 4 Dec 2026 — Zapier; src/lib/api/hooks/deliver.ts): what was posted is read as
+ * the hook's key's person, so the key is checked here as a call with it is above — live and not expired, its person
+ * active and a member, still allowed to use the API, the scope still the key's. There is no request, so no network,
+ * device or rate to ask about. `stop`: the hook can never post again, and why; `hold`: not now (a lock), try later.
+ */
+export async function checkKeyForHook(
+  key: HookKeyRow,
+  scope: ApiScope,
+  now = new Date(),
+): Promise<{ ok: true; actor: ApiActor; run<T>(work: () => Promise<T>): Promise<T> } | { ok: false; stop: string } | { ok: false; hold: string }> {
+  if (key.revokedAt) return { ok: false, stop: "Its API key was revoked." };
+  if (keyExpiry(key) <= now) return { ok: false, stop: "Its API key expired." };
+  const user = key.user;
+  if (!user.active || user.kind !== "MEMBER") return { ok: false, stop: "The key's person is switched off." };
+  if (!(await can(user.id, "api.manage"))) return { ok: false, stop: "The key's person may no longer use the API." };
+  if (!key.scopes.includes(scope)) return { ok: false, stop: `Its key isn't allowed ${scope}.` };
+  if (personalLockActive(user, now)) return { ok: false, hold: "The key's person is locked out for now." };
+  if (!user.isSuperAdmin && companyLockActive(await companyLock(), now)) return { ok: false, hold: "The workspace is locked for now." };
+  const actor: ApiActor = { userId: user.id, name: user.name, email: user.email, role: user.role, keyId: key.keyId, keyName: key.name, scopes: key.scopes };
+  return { ok: true, actor, run: (work) => runAsApiActor(actor, work) };
+}
+
 /**
  * A /api/v1 route handler. `scope` is the one the call needs (null: any live key — /me). The handler
  * runs as the key's person and returns `{ data }` (a list adds `page`), or throws an `ApiError`.

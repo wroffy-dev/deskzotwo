@@ -33,6 +33,9 @@ coverage
 # The Deskzo app for phones (mobile/) — built on its own, never part of the server image
 mobile
 
+# The Zapier app (zapier/) — pushed to Zapier on its own, never part of the server image
+zapier
+
 # Notes and files that only matter beside the code
 docs
 README.md
