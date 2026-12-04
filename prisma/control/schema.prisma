@@ -163,6 +163,8 @@ model Tenant {
   migrationRuns    TenantMigrationRun[]
   subscriptions    Subscription[]
   moduleOverrides  TenantModuleOverride[]
+  integrationOverrides TenantIntegrationOverride[]
+  integrationHealth    TenantIntegrationHealth[]
   invoices         Invoice[]
   offlinePayments  OfflinePayment[]
   proformas        PlatformProforma[]
@@ -766,6 +768,9 @@ model Plan {
   description String?
   /// Every module there is, including ones added later.
   allModules  Boolean  @default(false)
+  /// Every integration there is (src/lib/integrations/catalogue.ts), including ones added later. True for every plan made
+  /// before the console chose integrations, so nothing a workspace used stopped; off, `integrations` lists those it keeps.
+  allIntegrations Boolean @default(true)
   /// ISO 3166-1 alpha-2 codes of the countries it is sold in; empty: everywhere. A module sold only
   /// in some countries (src/lib/modules.ts) is left out elsewhere whatever the plan says.
   countries   String[] @default([])
@@ -806,11 +811,74 @@ model Plan {
   updatedAt   DateTime @updatedAt
 
   modules PlanModule[]
+  integrations PlanIntegration[]
   items   SubscriptionItem[]
   prices  PlanPrice[]
 
   @@index([productKey])
   @@map("plans")
+}
+
+/// The integrations a plan keeps (src/lib/integrations/catalogue.ts) when `Plan.allIntegrations` is off (owner, 4 Dec 2026 —
+/// "console admin should have control over integration which to keep and which to turn off").
+model PlanIntegration {
+  planId         String
+  plan           Plan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  /// A key from src/lib/integrations/catalogue.ts.
+  integrationKey String
+
+  @@id([planId, integrationKey])
+  @@map("plan_integrations")
+}
+
+/// Staff giving one workspace an integration its plans leave out, or taking one away whatever they say — kept with who
+/// and why, as a module override is.
+model TenantIntegrationOverride {
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  integrationKey String
+  granted        Boolean
+  reason         String
+  byStaffId      String
+  createdAt      DateTime @default(now())
+
+  @@id([tenantId, integrationKey])
+  @@map("tenant_integration_overrides")
+}
+
+/// An integration switched off by staff for every workspace (console › Integrations): a kill switch, for an outside
+/// service that's down or misbehaving. Absent, or available: the plans and the workspaces decide.
+model PlatformIntegration {
+  key       String   @id
+  available Boolean  @default(true)
+  /// Why, for staff — and shown to workspaces as the reason it's off.
+  reason    String?
+  byStaffId String?
+  updatedAt DateTime @updatedAt
+
+  @@map("platform_integrations")
+}
+
+/// An integration failing in a workspace, as the workspace last said (src/lib/integrations/health.ts) — written only when
+/// it fails or comes back, for the console's Integrations page. The workspace's own `integration_health` decides.
+model TenantIntegrationHealth {
+  tenantId       String
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  integrationKey String
+  /// Failures in a row; 0 once it works again.
+  failures       Int       @default(0)
+  lastError      String?
+  lastErrorAt    DateTime?
+  /// Paused until then after too many failures in a row; null: not paused.
+  pausedUntil    DateTime?
+  /// Pauses in a row, each twice as long as the one before.
+  pauses         Int       @default(0)
+  recoveredAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  @@id([tenantId, integrationKey])
+  @@index([pausedUntil])
+  @@map("tenant_integration_health")
 }
 
 model PlanModule {

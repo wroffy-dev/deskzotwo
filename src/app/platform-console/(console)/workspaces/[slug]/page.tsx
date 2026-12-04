@@ -37,6 +37,7 @@ import { workspaceAttribution } from "@/lib/partners/console-data";
 import { consoleClock } from "@/lib/platform/console-clock";
 import { consoleStaff } from "@/lib/platform/console-page";
 import { workspaceMcpAccess } from "@/lib/platform/mcp-access-console";
+import { workspaceIntegrations } from "@/lib/platform/integrations-console";
 import { workspaceBilling, workspaceHeader, workspaceNotes, workspaceOps, workspacePlan, workspaceSupport, workspaceTimeline, workspaceUsage } from "@/lib/platform/workspace-data";
 import { supportRequestsForTenant } from "@/lib/support/console";
 
@@ -68,7 +69,7 @@ export default async function ConsoleWorkspacePage({ params, searchParams }: Pag
   const { tenant } = header;
   const id = tenant.id;
   const seeBackups = canOpen(staff.role, "backups");
-  const [plan, billing, usage, adoption, support, ops, notes, timeline, alerts, supportRequests, attribution, aiCredits, backups, mcp] = await Promise.all([
+  const [plan, billing, usage, adoption, support, ops, notes, timeline, alerts, supportRequests, attribution, aiCredits, backups, mcp, integrations] = await Promise.all([
     workspacePlan(id),
     workspaceBilling(id),
     workspaceUsage(id, 90),
@@ -89,6 +90,8 @@ export default async function ConsoleWorkspacePage({ params, searchParams }: Pag
     seeBackups ? backupCountFor(id) : null,
     // Whether AI assistants may use its MCP server (src/lib/platform/mcp-access.ts).
     workspaceMcpAccess(id).catch(() => null),
+    // Where it stands with each integration (Console › Integrations; src/lib/platform/integrations-console.ts).
+    workspaceIntegrations(id).catch(() => null),
   ]);
   const tab = parseWorkspaceTab(await searchParams);
 
@@ -184,7 +187,7 @@ export default async function ConsoleWorkspacePage({ params, searchParams }: Pag
               <AttributionPanel view={attribution} tenant={{ id, name: tenant.name }} caps={caps} />
             </TabPanel>
             <TabPanel idPrefix={TABS_ID} tabKey="plan" active={tab === "plan"}>
-              <PlanTab header={header} plan={plan} caps={caps} mcp={mcp} />
+              <PlanTab header={header} plan={plan} caps={caps} mcp={mcp} integrations={integrations} />
             </TabPanel>
             <TabPanel idPrefix={TABS_ID} tabKey="billing" active={tab === "billing"}>
               <BillingTab header={header} billing={billing} caps={caps} />

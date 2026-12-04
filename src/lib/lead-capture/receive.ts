@@ -9,7 +9,7 @@ import { notMigratedYet } from "@/lib/not-migrated";
 import { leadCapacityError } from "@/lib/leads/limits";
 import { LeadRuleRefused } from "@/lib/leads/intake-owner";
 import { enquiryRef, holdEnquiry, holdsWebsiteEnquiries } from "./review";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 
 /**
  * A website's enquiry, once its key is known (src/app/api/v1/leads, and the Elementor address beside it): the size
@@ -52,7 +52,7 @@ export async function receiveLead(request: Request, key: LeadCaptureKey, read: B
    * minute are still counted below too; they only ever stop a key sooner.
    */
   // Switched off in Settings › Integrations: every key turned away, saying why, until it's back on.
-  if (!(await integrationSwitchedOn("lead-capture"))) {
+  if (!(await integrationReceiving("lead-capture"))) {
     return NextResponse.json({ ok: false, error: "Lead capture is switched off for this workspace." }, { status: 403 });
   }
   if ((await countSubmission(key.id)) > RATE_LIMIT_PER_MINUTE) return tooMany();

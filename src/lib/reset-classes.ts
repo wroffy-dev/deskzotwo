@@ -277,6 +277,9 @@ export const RECORD_MODELS = [
   "MagicbricksEnquiry",
   // What happened, waiting to be posted to webhook subscriptions, and the posts' log (src/lib/api/hooks): with the records.
   "ApiHookEvent", "ApiHookDelivery",
+  // How each integration has been going, and whether it's paused (src/lib/integrations/health.ts): a log — a reset
+  // starts every one afresh.
+  "IntegrationHealth",
   // Lookups made with Apollo.io (src/lib/apollo).
   "EnrichmentLookup",
   // Owner, 18 Nov 2026 — tables added since, each with what it belongs to: a vendor's MSME details (with VendorTds); a

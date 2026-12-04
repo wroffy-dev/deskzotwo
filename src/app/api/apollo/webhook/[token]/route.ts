@@ -5,7 +5,7 @@ import { readTextWithin } from "@/lib/http/body";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { readPhoneWebhook } from "@/lib/apollo/client";
 import { receiveMobiles, tellMobileFound } from "@/lib/apollo/server";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 
 /**
  * Apollo's webhook (owner, 14 Nov 2026 — src/lib/apollo): the phones it found for people asked about with "and their
@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   try {
     const connection = await db.apolloConnection.findUnique({ where: { webhookTokenHash: await digestSecret(token) }, select: { active: true } });
     if (!connection?.active) return NextResponse.json({ ok: false }, { status: 404 });
-    if (!(await integrationSwitchedOn("apollo"))) return NextResponse.json({ ok: true, ignored: "Apollo is switched off" });
+    if (!(await integrationReceiving("apollo"))) return NextResponse.json({ ok: true, ignored: "Apollo is switched off" });
   } catch (err) {
     if (notMigratedYet(err)) return NextResponse.json({ ok: false }, { status: 404 });
     throw err;

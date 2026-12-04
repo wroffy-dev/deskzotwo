@@ -27,6 +27,7 @@ export type ConsolePageKey =
   | "billing"
   | "commissions"
   | "plans"
+  | "integrations"
   | "health"
   | "servers"
   | "errors"
@@ -62,6 +63,7 @@ export type NavIconName =
   | "CreditCard"
   | "HandCoins"
   | "Layers"
+  | "Plug"
   | "HeartPulse"
   | "Server"
   | "Rocket"
@@ -120,6 +122,9 @@ export const PAGE_ROLES: Record<ConsolePageKey, readonly ConsoleRole[] | undefin
   billing: SELLERS,
   commissions: SELLERS,
   plans: undefined,
+  // Integrations (owner, 4 Dec 2026): every staff member reads it; managers switch one off for everyone and change a
+  // workspace's, sellers which plans keep each (in its actions).
+  integrations: undefined,
   health: undefined,
   // The servers the platform runs on, their agents' readings (owner, 30 Nov 2026): the separate admin app's page; managers add and remove one.
   servers: MANAGERS,
@@ -158,6 +163,7 @@ export const CONSOLE_PAGES: readonly ConsolePage[] = [
   { key: "billing", href: "/billing", label: "Billing", group: "revenue", icon: "CreditCard", roles: PAGE_ROLES.billing, badge: "billing", keywords: ["revenue", "invoices", "subscriptions", "webhooks", "mrr", "stripe", "razorpay"], shortcut: "b", inNav: true },
   { key: "commissions", href: "/commissions", label: "Commissions", group: "revenue", icon: "HandCoins", roles: PAGE_ROLES.commissions, badge: "commissions", keywords: ["payouts", "statements", "partner revenue"], inNav: true },
   { key: "plans", href: "/plans", label: "Plans", group: "revenue", icon: "Layers", keywords: ["pricing", "editions", "modules", "prices"], inNav: true },
+  { key: "integrations", href: "/integrations", label: "Integrations", group: "platform", icon: "Plug", keywords: ["plugins", "marketplace", "indiamart", "justdial", "apollo", "zapier", "kill switch", "paused"], inNav: true },
   { key: "health", href: "/health", label: "System health", group: "platform", icon: "HeartPulse", badge: "health", keywords: ["status", "checks", "jobs", "configuration"], shortcut: "h", inNav: true },
   { key: "servers", href: "/servers", label: "Servers", group: "platform", icon: "Server", roles: PAGE_ROLES.servers, keywords: ["vm", "machines", "agent", "cpu", "ram", "disk", "containers", "azure"], inNav: true },
   { key: "errors", href: "/errors", label: "Server errors", group: "platform", icon: "DatabaseZap", keywords: ["exceptions", "crashes", "500", "bugs", "failures"], inNav: true },

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readTextWithin } from "@/lib/http/body";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 import { readPushBody } from "@/lib/indiamart/api";
 import { connectionForPush, receivePushed } from "@/lib/indiamart/server";
 
@@ -24,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   try {
     if (!(await connectionForPush(token))) return NextResponse.json({ ok: false }, { status: 404 });
     if (!(await moduleAvailableForTenant("leads"))) return NextResponse.json({ ok: true, ignored: "leads are off" });
-    if (!(await integrationSwitchedOn("indiamart"))) return NextResponse.json({ ok: true, ignored: "IndiaMART is switched off" });
+    if (!(await integrationReceiving("indiamart"))) return NextResponse.json({ ok: true, ignored: "IndiaMART is switched off" });
 
     const raw = (await readTextWithin(request, MAX_BODY)) ?? "";
     let body: unknown = null;

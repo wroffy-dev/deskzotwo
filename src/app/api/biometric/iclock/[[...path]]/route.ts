@@ -14,7 +14,7 @@ import { readTextWithin } from "@/lib/http/body";
 import { deviceKeyAccepted, deviceKeyHashOf } from "@/lib/hr/device-key";
 import { clearRefusal, noteRefusal } from "@/lib/hr/device-refusals";
 import type { Tenant } from "@/lib/tenancy/state";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 
 /**
  * Where eSSL / ZKTeco terminals push their attendance.
@@ -212,7 +212,7 @@ async function workspaceFor(request: Request): Promise<Routed> {
 async function withHr(work: () => Promise<NextResponse>): Promise<NextResponse> {
   if (!(await moduleAvailableForTenant("hr"))) return text("Unavailable", 503);
   // Switched off in Settings › Integrations: answered the same way, so the terminal holds its punches until it's on.
-  if (!(await integrationSwitchedOn("biometric"))) return text("Unavailable", 503);
+  if (!(await integrationReceiving("biometric"))) return text("Unavailable", 503);
   return work();
 }
 

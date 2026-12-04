@@ -53,7 +53,7 @@ export async function settingsMagicbricks(): Promise<ActionResult<ViewMagicbrick
 export async function connectMagicbricksKeyAction(input: string): Promise<ActionResult<{ brought: number }>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("magicbricks"))) return { ok: false, error: integrationOffMessage("magicbricks") };
+  if (!(await integrationSwitchedOn("magicbricks"))) return { ok: false, error: await integrationOffMessage("magicbricks") };
   const raw = String(input ?? "").trim();
   if (!raw || raw.length > 2000) return { ok: false, error: "Paste the Pull API key, or the whole Pull API URL, that MagicBricks' team shared with you." };
   const saved = await connectMagicbricksKey(raw, who.userId);
@@ -76,7 +76,7 @@ export async function removeMagicbricksKeyAction(): Promise<ActionResult<null>> 
 export async function setMagicbricksPushAction(on: boolean): Promise<ActionResult<null>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  if (on === true && !(await integrationSwitchedOn("magicbricks"))) return { ok: false, error: integrationOffMessage("magicbricks") };
+  if (on === true && !(await integrationSwitchedOn("magicbricks"))) return { ok: false, error: await integrationOffMessage("magicbricks") };
   await setMagicbricksPush(on === true, who.userId);
   await recordAudit({
     userId: who.userId,
@@ -116,7 +116,7 @@ export async function pullMagicbricksNow(): Promise<ActionResult<{ brought: numb
   const done = await pullMagicbricks({ soon: true });
   revalidatePath(PATH);
   if (!done.ran) {
-    if (done.reason === "switched-off") return { ok: false, error: integrationOffMessage("magicbricks") };
+    if (done.reason === "switched-off") return { ok: false, error: await integrationOffMessage("magicbricks") };
     if (done.reason === "not-connected") return { ok: false, error: "Add the Pull API key first." };
     return { ok: false, error: "MagicBricks was read in the last five minutes — try again shortly." };
   }

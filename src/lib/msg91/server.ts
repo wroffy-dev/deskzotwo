@@ -168,7 +168,7 @@ export async function readySms(key: SmsUseKey): Promise<ReadySms> {
   const use = smsUseDefinition(key);
   if (!setting?.enabled) return { ok: false, off: true, error: `SMS for ${smsInSentence(use)} is off — an admin switches it on in Settings › SMS messages.` };
   if ((await smsProvider()) === "TWILIO") {
-    if (!(await integrationSwitchedOn("twilio"))) return { ok: false, off: true, error: integrationOffMessage("twilio") };
+    if (!(await integrationSwitchedOn("twilio"))) return { ok: false, off: true, error: await integrationOffMessage("twilio") };
     const problem = twilioWordsProblem(use, setting.twilioText);
     if (problem) return { ok: false, error: `${problem} (Settings › SMS messages)` };
     const account = await twilioAccount();
@@ -176,7 +176,7 @@ export async function readySms(key: SmsUseKey): Promise<ReadySms> {
     const text = setting.twilioText!.trim();
     return { ok: true, via: "twilio", setting, account, text, variables: templateVariables(text) };
   }
-  if (!(await integrationSwitchedOn("msg91"))) return { ok: false, off: true, error: integrationOffMessage("msg91") };
+  if (!(await integrationSwitchedOn("msg91"))) return { ok: false, off: true, error: await integrationOffMessage("msg91") };
   if (!setting.templateId || !setting.text) return { ok: false, error: `No MSG91 template is chosen for ${smsInSentence(use)} in Settings › SMS messages.` };
   const problem = smsTemplateProblem(use, { name: setting.templateName ?? setting.templateId, variables: setting.variables, approved: true });
   if (problem) return { ok: false, error: problem };

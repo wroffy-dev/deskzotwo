@@ -8,7 +8,7 @@ import { parsePushedCall } from "@/lib/telephony/knowlarity";
 import { recordCall } from "@/lib/telephony/ingest";
 import { confirmFromList } from "@/lib/telephony/sync";
 import { announceCall } from "@/lib/telephony/live";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 
 /**
  * Knowlarity's pushes (owner, 4 Dec 2026 — src/lib/telephony/knowlarity.ts): a call's CDR once it's over, and its live
@@ -52,7 +52,7 @@ async function handle(request: Request, token: string) {
     if (!connection?.active || connection.provider !== "KNOWLARITY") return NextResponse.json({ ok: false }, { status: 404 });
     if (!(await moduleAvailableForTenant("calls"))) return NextResponse.json({ ok: true, ignored: "calls are off" });
     // Switched off in Settings › Integrations: answered, so Knowlarity doesn't retry, and nothing logged.
-    if (!(await integrationSwitchedOn("knowlarity"))) return NextResponse.json({ ok: true, ignored: "Knowlarity is switched off" });
+    if (!(await integrationReceiving("knowlarity"))) return NextResponse.json({ ok: true, ignored: "Knowlarity is switched off" });
 
     const calls = (await bodiesOf(request)).map((b) => parsePushedCall(b)).filter((c) => c !== null);
     if (!calls.length) return NextResponse.json({ ok: true, ignored: "not a call" });

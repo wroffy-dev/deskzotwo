@@ -104,7 +104,7 @@ export async function previewExport(from: string, to: string): Promise<ExportPla
 /** Makes the export: both files, its records (each locked from now on) and the new masters remembered. */
 export async function runExport(from: string, to: string, userId: string): Promise<{ id: string; exportSeq: number; vouchers: number }> {
   // Switched off in Settings › Integrations: no new export. Those made stay downloadable, their records locked.
-  if (!(await integrationSwitchedOn("tally"))) throw new TallyRefusal(integrationOffMessage("tally"));
+  if (!(await integrationSwitchedOn("tally"))) throw new TallyRefusal(await integrationOffMessage("tally"));
   const config = await tallyConfig();
   if (!config.companyName) throw new TallyRefusal("Say which Tally company the files are for first — its name exactly as Tally shows it.");
   const plan = await planExport(from, to, { itemLines: config.itemLines, startDate: config.startDate });

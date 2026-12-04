@@ -24,6 +24,7 @@ import * as act_console_domains from "@/actions/platform/console-domains";
 import * as act_console_db_servers from "@/actions/platform/console-db-servers";
 import * as act_console_fair_use from "@/actions/platform/console-fair-use";
 import * as act_console_help from "@/actions/platform/console-help";
+import * as act_console_integrations from "@/actions/platform/console-integrations";
 import * as act_console_linked from "@/actions/platform/console-linked";
 import * as act_console_mail from "@/actions/platform/console-mail";
 import * as act_console_mcp from "@/actions/platform/console-mcp";
@@ -83,6 +84,7 @@ import * as lib_platform_console_page_reads from "@/lib/platform/console-page-re
 import * as lib_platform_errors from "@/lib/platform/errors";
 import * as lib_platform_health from "@/lib/platform/health";
 import * as lib_platform_hsn_directory from "@/lib/platform/hsn-directory";
+import * as lib_platform_integrations_console from "@/lib/platform/integrations-console";
 import * as lib_platform_linked_groups from "@/lib/platform/linked/groups";
 import * as lib_platform_mail_log from "@/lib/platform/mail/log";
 import * as lib_platform_mail_queue from "@/lib/platform/mail/queue";
@@ -189,6 +191,7 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...actionsOf("console-db-servers", act_console_db_servers),
   ...actionsOf("console-fair-use", act_console_fair_use),
   ...actionsOf("console-help", act_console_help),
+  ...actionsOf("console-integrations", act_console_integrations),
   ...actionsOf("console-linked", act_console_linked),
   ...actionsOf("console-mail", act_console_mail),
   ...actionsOf("console-mcp", act_console_mcp),
@@ -275,6 +278,9 @@ export const OPS: ReadonlyMap<string, Op> = new Map<string, Op>([
   ...loadersOf(lib_platform_health, ["configurationPresence", "securityFacts"], pages("settings")),
   ...loadersOf(lib_platform_health, ["failingJobsSummary", "platformLeases", "systemHealth"], pages("health")),
   ...loadersOf(lib_platform_hsn_directory, ["readHsnDirectory"], pages("reference")),
+  // Integrations: the console's page, and a workspace's on its Plan tab (owner, 4 Dec 2026).
+  ...loadersOf(lib_platform_integrations_console, ["integrationsBoard"], pages("integrations")),
+  ...loadersOf(lib_platform_integrations_console, ["workspaceIntegrations"], pages("workspaces")),
   ...loadersOf(lib_platform_linked_groups, ["linkedSignInSetting"], pages("settings")),
   ...loadersOf(lib_platform_mail_log, ["listDeliveries"], pages("mail")),
   ...loadersOf(lib_platform_mail_queue, ["listMailJobs", "mailQueueStats"], pages("mail")),

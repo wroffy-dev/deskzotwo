@@ -17,6 +17,8 @@ import { DomainPanel } from "@/components/domains/domain-panel";
 import { ApolloPanel, type EnrichProvider } from "@/components/companies/apollo-panel";
 import { apolloSetup, latestCompanyLookup } from "@/lib/apollo/server";
 import { lushaSetup } from "@/lib/lusha/server";
+import { IntegrationBoundary } from "@/components/integrations/integration-boundary";
+import { orElse } from "@/lib/integrations/run";
 import { mayWorkWithContactsOf } from "@/lib/authz/contact-access";
 import { getDomainBriefing } from "@/actions/domain";
 import { isModuleEnabled } from "@/actions/module";
@@ -223,11 +225,14 @@ export async function LeadDetail({ id }: { id: string }) {
   // the company's contacts — never where any of the lead's details are masked from them.
   const enrichProviders: EnrichProvider[] =
     concealed.size === 0 && (await hasEffectivePermission(userId, "companies.enrich")) && (await mayWorkWithContactsOf(userId, company.id))
-      ? ([(await apolloSetup()).connected ? "apollo" : null, (await lushaSetup()).connected ? "lusha" : null].filter(Boolean) as EnrichProvider[])
+      ? [
+          (await orElse("Apollo on a lead", false, async () => (await apolloSetup()).connected)) ? ("apollo" as const) : null,
+          (await orElse("Lusha on a lead", false, async () => (await lushaSetup()).connected)) ? ("lusha" as const) : null,
+        ].filter((p): p is EnrichProvider => p !== null)
       : [];
   const enrich = enrichProviders.length
     ? {
-        last: await latestCompanyLookup(company.id),
+        last: await orElse("enrichment's last lookup", null, () => latestCompanyLookup(company.id)),
         contacts: await db.contact.findMany({ where: { companyId: company.id, ...STILL_THERE }, orderBy: [{ isPrimary: "desc" }, { name: "asc" }], take: 20, select: { id: true, name: true, email: true, phone: true } }),
       }
     : null;
@@ -556,12 +561,14 @@ export async function LeadDetail({ id }: { id: string }) {
           {domainBriefing && <DomainPanel companyId={company.id} briefing={domainBriefing} />}
 
           {enrich && (
-            <ApolloPanel
-              companyId={company.id}
-              contacts={enrich.contacts}
-              last={enrich.last ? { at: enrich.last.at, found: enrich.last.found, provider: enrich.last.provider } : null}
-              providers={enrichProviders}
-            />
+            <IntegrationBoundary name="Enrichment">
+              <ApolloPanel
+                companyId={company.id}
+                contacts={enrich.contacts}
+                last={enrich.last ? { at: enrich.last.at, found: enrich.last.found, provider: enrich.last.provider } : null}
+                providers={enrichProviders}
+              />
+            </IntegrationBoundary>
           )}
 
           {planCard && (planCard.mayPlan || planCard.plan) && (

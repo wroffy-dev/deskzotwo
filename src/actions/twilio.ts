@@ -67,7 +67,7 @@ export async function twilioSettings(): Promise<ActionResult<TwilioSettingsView>
 export async function connectTwilioAction(input: { accountSid: string; authToken: string; sender: string }): Promise<ActionResult<TwilioSetup>> {
   const who = await mayChange();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("twilio"))) return { ok: false, error: integrationOffMessage("twilio") };
+  if (!(await integrationSwitchedOn("twilio"))) return { ok: false, error: await integrationOffMessage("twilio") };
   const saved = await connectTwilio({ accountSid: String(input?.accountSid ?? ""), authToken: String(input?.authToken ?? ""), sender: String(input?.sender ?? "") }, who.userId);
   if (!saved.ok) return saved;
   const from = saved.setup.messagingServiceSid ? `Messaging Service ${saved.setup.senderName ?? saved.setup.messagingServiceSid}` : saved.setup.fromNumber;
@@ -105,7 +105,7 @@ export async function sendTwilioTestAction(input: { to: string; words: string })
   const words = String(input?.words ?? "").trim() || "A test SMS from Deskzo, through your Twilio account.";
   if (words.length > 1000) return { ok: false, error: "Keep the test under 1,000 characters." };
   const account = await twilioAccount();
-  if (!account) return { ok: false, error: (await integrationSwitchedOn("twilio")) ? "Connect Twilio first." : integrationOffMessage("twilio") };
+  if (!account) return { ok: false, error: (await integrationSwitchedOn("twilio")) ? "Connect Twilio first." : await integrationOffMessage("twilio") };
   const sent = await sendThroughTwilio(account, { to, body: words, useKey: "test" });
   if (!sent.ok) return { ok: false, error: sent.error };
   await recordAudit({ userId: who.userId, action: "CREATE", entityType: "TwilioMessage", entityId: sent.sid, entityLabel: `Twilio test SMS to ${to}` });
