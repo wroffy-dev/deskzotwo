@@ -73,6 +73,9 @@ export const SETUP_MODELS = {
     // The company's MagicBricks Pull API key and push address (src/lib/magicbricks). Where its reads had got to stays,
     // so old enquiries don't come back.
     "MagicbricksConnection",
+    // The company's Housing.com API key and push address (src/lib/housing). Where its reads had got to stays, so old
+    // enquiries don't come back.
+    "HousingConnection",
     // The company's MSG91 auth key (src/lib/msg91).
     "Msg91Connection",
     // The company's Twilio account (src/lib/twilio).
@@ -271,6 +274,8 @@ export const RECORD_MODELS = [
   "NinetyNineAcresEnquiry",
   // Which MagicBricks enquiries were brought in (src/lib/magicbricks): with the leads they made.
   "MagicbricksEnquiry",
+  // Which Housing.com enquiries were brought in (src/lib/housing): with the leads they made.
+  "HousingEnquiry",
   // What happened, waiting to be posted to webhook subscriptions, and the posts' log (src/lib/api/hooks): with the records.
   "ApiHookEvent", "ApiHookDelivery",
   // Lookups made with Apollo.io (src/lib/apollo).

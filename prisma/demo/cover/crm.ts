@@ -1006,6 +1006,7 @@ function sourceDetail(source: LeadSource, book: BookCompany[], company: BookComp
     case "INDIAMART": return pick(["IndiaMART direct enquiry — laptops", "IndiaMART buy-lead — firewall appliances", "Called our IndiaMART number"]);
     case "NINETY_NINE_ACRES": return pick(["99acres enquiry — office space to let", "99acres project enquiry — commercial units"]);
     case "MAGICBRICKS": return pick(["MagicBricks enquiry — office space to let", "MagicBricks project enquiry — commercial units"]);
+    case "HOUSING": return pick(["Housing.com enquiry — office space to let", "Housing.com project enquiry — commercial units"]);
     case "OTHER": return pick(["Trade directory listing", "Old enquiry found in the shared inbox"]);
     case "SUPPORT": return pick(["Asked for more licences on a support call", "Mentioned a new office while a ticket was open"]);
   }

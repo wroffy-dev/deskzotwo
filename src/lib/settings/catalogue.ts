@@ -730,6 +730,17 @@ export const SETTINGS: SettingsSection[] = [
             countryFeature: "magicbricks",
           },
           {
+            // Owner, 4 Dec 2026: property enquiries from the company's Housing.com projects and listings, into Leads (src/lib/housing).
+            key: "housing",
+            label: "Housing.com",
+            description: "Connect your Housing.com account: every enquiry on your projects and listings comes into Leads on its own, assigned and scored as a website enquiry is.",
+            href: "/settings/housing",
+            icon: Building2,
+            permission: "settings.manage",
+            module: "leads",
+            countryFeature: "housing",
+          },
+          {
             key: "developers",
             label: "Developers & API",
             description: "Keys for the public API that act as you — for Zapier, Make or your own systems — and its documentation.",

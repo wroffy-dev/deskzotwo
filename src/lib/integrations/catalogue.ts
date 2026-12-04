@@ -214,16 +214,16 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     key: "housing",
     name: "Housing.com",
-    summary: "Property enquiries from your Housing.com listings, as requirements in Deskzo.",
+    summary: "Every enquiry on your Housing.com projects and listings, brought into Leads on its own — read with Housing.com's lead API every fifteen minutes, or pushed the moment it arrives. For builders and brokers.",
     category: "lead-sources",
     module: "leads",
-    settingsHref: null,
-    status: "soon",
+    settingsHref: "/settings/housing",
+    status: "live",
     countries: ["IN"],
     mark: "HC",
     tone: 3,
-    keywords: ["real estate", "property", "broker", "portal", "enquiry"],
-    offEffect: "",
+    keywords: ["real estate", "property", "broker", "builder", "developer", "portal", "enquiry", "push", "api"],
+    offEffect: "No new Housing.com enquiries come into Leads, and what Housing.com pushes meanwhile isn't kept. When it's switched back on, the enquiries from the time it was off are read in with the API key — up to a week back.",
   },
 
   // ─── Data enrichment ────────────────────────────────────────────────────────────────────────────────────────────
