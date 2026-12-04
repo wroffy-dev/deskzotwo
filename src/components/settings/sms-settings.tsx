@@ -3,13 +3,14 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BellRing, KeyRound } from "lucide-react";
-import { connectMsg91, disconnectMsg91, previewSmsTemplate, saveSmsUseAction, type SmsSettingsView } from "@/actions/msg91";
+import { BellRing, KeyRound, Route } from "lucide-react";
+import { chooseSmsProviderAction, connectMsg91, disconnectMsg91, previewSmsTemplate, saveSmsUseAction, type SmsSettingsView } from "@/actions/msg91";
 import type { Msg91TemplateDetail } from "@/lib/msg91/api";
 import { SMS_USES, smsTemplateProblem, type SmsUseDefinition } from "@/lib/msg91/uses";
 import { APPOINTMENT_HOURS, appointmentHours } from "@/lib/whatsapp-uses/catalogue";
+import { twilioWordsProblem } from "@/lib/twilio/words";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
+import { Input, Select, Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { confirmAction } from "@/components/ui/confirm";
 
@@ -17,12 +18,25 @@ import { confirmAction } from "@/components/ui/confirm";
  * Settings › SMS messages (owner, 4 Dec 2026 — src/lib/msg91): the company's MSG91 account, and the reminders that go by
  * SMS beside their email — renewals, payments, appointments — each switched on by an admin with the DLT-approved MSG91
  * template it goes as.
+ *
+ * Or through the company's Twilio account (owner, 4 Dec 2026 — src/lib/twilio), chosen here: each reminder then goes as
+ * words written for it here, since Twilio keeps no templates.
  */
 export function SmsSettings({ view: first }: { view: SmsSettingsView }) {
   const [view, setView] = useState(first);
+  const twilio = view.provider === "TWILIO";
   return (
     <div className="space-y-4">
-      {!view.switchedOn && (
+      {twilio && !view.twilio.switchedOn && (
+        <p className="rounded-base border border-warning/40 bg-warning-bg px-3 py-2 text-sm text-warning">
+          SMS goes through Twilio, and Twilio is switched off for this company, so no SMS goes. An admin can switch it back on in{" "}
+          <Link href="/settings/integrations" className="underline">
+            Settings › Integrations
+          </Link>
+          .
+        </p>
+      )}
+      {!twilio && !view.switchedOn && (
         <p className="rounded-base border border-warning/40 bg-warning-bg px-3 py-2 text-sm text-warning">
           MSG91 is switched off for this company, so no SMS goes. An admin can switch it back on in{" "}
           <Link href="/settings/integrations" className="underline">
@@ -31,6 +45,7 @@ export function SmsSettings({ view: first }: { view: SmsSettingsView }) {
           .
         </p>
       )}
+      <ProviderCard view={view} onSaved={setView} />
       <AccountCard view={view} />
       <Card>
         <CardHeader className="flex items-center gap-2 text-sm font-medium text-text">
@@ -38,13 +53,19 @@ export function SmsSettings({ view: first }: { view: SmsSettingsView }) {
           Reminders by SMS
         </CardHeader>
         <CardContent className="divide-y divide-line p-0">
-          {!view.setup.connected && <p className="px-5 py-3 text-xs text-muted">Connect MSG91 above to choose the templates these go as.</p>}
-          {view.templatesError && <p className="px-5 py-3 text-xs text-danger">MSG91&apos;s templates couldn&apos;t be read: {view.templatesError}</p>}
-          {view.templates?.length === 0 && (
+          {twilio && (
+            <p className="px-5 py-3 text-xs text-muted">
+              Through Twilio, each reminder goes as the words written for it here. In India they must match a template registered on DLT under your sender, word for
+              word, with a <code>##variable##</code> where the template has a value.
+            </p>
+          )}
+          {!twilio && !view.setup.connected && <p className="px-5 py-3 text-xs text-muted">Connect MSG91 above to choose the templates these go as.</p>}
+          {!twilio && view.templatesError && <p className="px-5 py-3 text-xs text-danger">MSG91&apos;s templates couldn&apos;t be read: {view.templatesError}</p>}
+          {!twilio && view.templates?.length === 0 && (
             <p className="px-5 py-3 text-xs text-muted">Your MSG91 account has no SMS templates yet. Add them in MSG91 under SMS › Templates, with the DLT template ID each was approved with.</p>
           )}
           {SMS_USES.map((u) => (
-            <UseRow key={u.key} use={u} view={view} onSaved={setView} />
+            <UseRow key={`${u.key}:${view.provider}`} use={u} view={view} onSaved={setView} />
           ))}
         </CardContent>
       </Card>
@@ -53,6 +74,55 @@ export function SmsSettings({ view: first }: { view: SmsSettingsView }) {
         MSG91 charges for each one.
       </p>
     </div>
+  );
+}
+
+/** Which account SMS goes through: MSG91, or the company's Twilio once it's connected in Settings › Twilio. */
+function ProviderCard({ view, onSaved }: { view: SmsSettingsView; onSaved: (v: SmsSettingsView) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const choose = (provider: "MSG91" | "TWILIO") =>
+    start(async () => {
+      setError(null);
+      const result = await chooseSmsProviderAction(provider);
+      if (!result.ok) return setError(result.error);
+      onSaved(result.data);
+    });
+  return (
+    <Card>
+      <CardHeader className="flex items-center gap-2 text-sm font-medium text-text">
+        <Route className="h-4 w-4 text-brand" aria-hidden="true" />
+        Send SMS through
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <div className="flex flex-wrap gap-4">
+          <label className="flex items-center gap-2 text-text">
+            <input type="radio" name="sms-provider" className="h-4 w-4" checked={view.provider === "MSG91"} disabled={pending} onChange={() => choose("MSG91")} />
+            MSG91
+          </label>
+          <label className={`flex items-center gap-2 ${view.twilio.connected ? "text-text" : "text-subtle"}`}>
+            <input type="radio" name="sms-provider" className="h-4 w-4" checked={view.provider === "TWILIO"} disabled={pending || !view.twilio.connected} onChange={() => choose("TWILIO")} />
+            Twilio{view.twilio.sender ? ` — from ${view.twilio.sender}` : ""}
+          </label>
+        </div>
+        <p className="text-xs text-muted">
+          {view.twilio.connected ? "Every reminder goes through the one chosen, from the next SMS on. " : "To send through Twilio instead, connect it first in "}
+          {!view.twilio.connected && (
+            <Link href="/settings/twilio" className="underline">
+              Settings › Twilio
+            </Link>
+          )}
+          {view.twilio.connected ? (
+            <Link href="/settings/twilio" className="underline">
+              Twilio&apos;s settings and a test SMS
+            </Link>
+          ) : (
+            "."
+          )}
+        </p>
+        {error && <p className="text-xs text-danger">{error}</p>}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -151,12 +221,19 @@ function UseRow({ use, view, onSaved }: { use: SmsUseDefinition; view: SmsSettin
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, start] = useTransition();
+  // Through Twilio (src/lib/twilio): the words it goes as, written here — the sample until some are saved.
+  const twilio = view.provider === "TWILIO";
+  const [words, setWords] = useState(saved.twilioText ?? use.sample);
 
   const listed = view.templates ?? [];
   const unlisted = templateId && !listed.some((t) => t.id === templateId);
-  const changed = enabled !== saved.enabled || templateId !== (saved.templateId ?? "") || (use.key === "remind.appointment" && hours.join() !== appointmentHours(saved.options).join());
-  const shown = preview && preview.id === templateId ? preview : null;
-  const problem = shown ? smsTemplateProblem(use, shown) : null;
+  const hoursChanged = use.key === "remind.appointment" && hours.join() !== appointmentHours(saved.options).join();
+  const changed = twilio
+    ? enabled !== saved.enabled || words.trim() !== (saved.twilioText ?? "") || hoursChanged
+    : enabled !== saved.enabled || templateId !== (saved.templateId ?? "") || hoursChanged;
+  const shown = !twilio && preview && preview.id === templateId ? preview : null;
+  const problem = twilio ? (enabled || words.trim() ? twilioWordsProblem(use, words) : null) : shown ? smsTemplateProblem(use, shown) : null;
+  const wordVariables = twilio ? [...new Set([...words.matchAll(/##([A-Za-z0-9_]+)##/g)].map((m) => m[1]))] : [];
 
   const choose = (id: string) => {
     setTemplateId(id);
@@ -177,7 +254,9 @@ function UseRow({ use, view, onSaved }: { use: SmsUseDefinition; view: SmsSettin
     start(async () => {
       setError(null);
       setDone(false);
-      const result = await saveSmsUseAction({ key: use.key, enabled, templateId: templateId || null, hours });
+      const result = twilio
+        ? await saveSmsUseAction({ key: use.key, enabled, templateId: saved.templateId, hours, twilioText: words })
+        : await saveSmsUseAction({ key: use.key, enabled, templateId: templateId || null, hours });
       if (!result.ok) return setError(result.error);
       onSaved(result.data);
       setDone(true);
@@ -194,8 +273,22 @@ function UseRow({ use, view, onSaved }: { use: SmsUseDefinition; view: SmsSettin
         <span className="text-xs text-subtle">Goes by itself</span>
       </div>
       <p className="text-muted">{use.description}</p>
+      {twilio && (
+        <Textarea
+          aria-label={`Words for ${use.label.toLowerCase()} through Twilio`}
+          rows={3}
+          value={words}
+          onChange={(e) => {
+            setWords(e.target.value);
+            setDone(false);
+          }}
+          disabled={pending}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        {view.templates ? (
+        {twilio ? (
+          <span className="text-xs text-subtle">Goes through Twilio as these words.</span>
+        ) : view.templates ? (
           <Select aria-label={`MSG91 template for ${use.label.toLowerCase()}`} value={templateId} onChange={(e) => choose(e.target.value)} className="max-w-xs" disabled={pending}>
             <option value="">Choose an MSG91 template…</option>
             {unlisted && <option value={templateId}>{saved.templateName ?? templateId} (not listed by MSG91 now)</option>}
@@ -225,6 +318,15 @@ function UseRow({ use, view, onSaved }: { use: SmsUseDefinition; view: SmsSettin
         </div>
       )}
       {problem && <p className="text-xs text-danger">{problem}</p>}
+      {twilio && !problem && wordVariables.length > 0 && (
+        <p className="text-xs text-muted">
+          {wordVariables.map((v, i) => (
+            <span key={v} className="mr-3 inline-block">
+              <code>##{v}##</code> ← {use.values[i]}
+            </span>
+          ))}
+        </p>
+      )}
       {shown && !problem && (
         <div className="space-y-1 rounded-base bg-surface-sunken px-3 py-2 text-xs text-muted">
           <p className="whitespace-pre-line text-text">{shown.text}</p>

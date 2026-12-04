@@ -72,6 +72,8 @@ export const SETUP_MODELS = {
     "NinetyNineAcresConnection",
     // The company's MSG91 auth key (src/lib/msg91).
     "Msg91Connection",
+    // The company's Twilio account (src/lib/twilio).
+    "TwilioConnection",
     // Credits per person with Apollo and Lusha (src/lib/enrich/credits.ts).
     "EnrichmentAllowance",
   ],
@@ -113,6 +115,8 @@ export const SETUP_MODELS = {
     "WhatsAppUse",
     // What SMS is used for, and with which MSG91 template (owner, 4 Dec 2026 — src/lib/msg91).
     "SmsUse",
+    // Which account SMS goes through, MSG91 or Twilio (owner, 4 Dec 2026 — src/lib/twilio).
+    "SmsSettings",
   ],
   "Marketing set-up": [
     "MessagingProvider", "MarketingTemplate", "MarketingAsset", "Audience", "Journey", "JourneyStep", "InboundForm",
@@ -301,6 +305,8 @@ export const RECORD_MODELS = [
   "WhatsAppUseSend",
   // The SMS reminders already sent (src/lib/msg91) — about bookings, orders and invoices that go.
   "SmsSend",
+  // Each SMS sent through Twilio and what Twilio said of it (src/lib/twilio) — with the mail log they're on.
+  "TwilioMessage",
   // What won and lost leads taught the lead score, and each closed lead's last score (src/lib/leads/score-learn.ts) —
   // learned from leads that go.
   "LeadScoreModel", "LeadScoreOutcome",

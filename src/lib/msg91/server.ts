@@ -6,8 +6,10 @@ import { notMigratedYet } from "@/lib/not-migrated";
 import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
 import { marketingSettings, resolveRecipients } from "@/lib/marketing/pipeline";
 import type { UseOptions } from "@/lib/whatsapp-uses/catalogue";
-import { fillTemplate, listTemplates, msg91Number, sendSms, type Fetcher, type Msg91TemplateDetail } from "@/lib/msg91/api";
+import { fillTemplate, listTemplates, msg91Number, sendSms, templateVariables, type Fetcher, type Msg91TemplateDetail } from "@/lib/msg91/api";
 import { smsInSentence, smsTemplateProblem, smsUseDefinition, smsValues, SMS_USES, type SmsUseKey } from "@/lib/msg91/uses";
+import { linkTwilioMessage, sendThroughTwilio, smsProvider, twilioAccount, twilioNumberHere, type TwilioAccount } from "@/lib/twilio/server";
+import { twilioWordsProblem } from "@/lib/twilio/words";
 
 /**
  * SMS through the company's MSG91 account (owner, 4 Dec 2026 — src/lib/msg91/api.ts): the connection, what each use is
@@ -21,6 +23,9 @@ import { smsInSentence, smsTemplateProblem, smsUseDefinition, smsValues, SMS_USE
  *     number, and — for a renewal reminder — the person's own opt-outs stop it.
  *   · **Once.** An automatic one names what it is about (`claim`), and that key is taken before anything is sent.
  *   · **Seen.** Each goes on the customer's mail log as an SMS, sent or failed with why.
+ *   · **Or Twilio.** Where the company chose Twilio in Settings › SMS messages (owner, 4 Dec 2026 — src/lib/twilio), every
+ *     use goes through its Twilio account instead, as the words written for it there; MSG91 otherwise, as before. The
+ *     rest — who it goes to, once, the mail log — is the same either way.
  */
 
 // ─── The connection ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -84,6 +89,8 @@ export type SmsUseSetting = {
   senderId: string | null;
   dltTemplateId: string | null;
   options: UseOptions;
+  /** The words it goes as through Twilio (src/lib/twilio/words.ts); null until written. */
+  twilioText: string | null;
 };
 
 function readOptions(raw: Prisma.JsonValue | null | undefined): UseOptions {
@@ -102,7 +109,7 @@ export async function smsUseSettings(): Promise<SmsUseSetting[] | null> {
   }
   return SMS_USES.map((u) => {
     const row = rows.find((r) => r.key === u.key);
-    if (!row) return { key: u.key, enabled: false, templateId: null, templateName: null, variables: [], text: null, senderId: null, dltTemplateId: null, options: {} };
+    if (!row) return { key: u.key, enabled: false, templateId: null, templateName: null, variables: [], text: null, senderId: null, dltTemplateId: null, options: {}, twilioText: null };
     return {
       key: u.key,
       enabled: row.enabled,
@@ -113,6 +120,7 @@ export async function smsUseSettings(): Promise<SmsUseSetting[] | null> {
       senderId: row.senderId,
       dltTemplateId: row.dltTemplateId,
       options: readOptions(row.options),
+      twilioText: row.twilioText,
     };
   });
 }
@@ -121,8 +129,15 @@ export async function smsUseSetting(key: SmsUseKey): Promise<SmsUseSetting | nul
   return (await smsUseSettings())?.find((u) => u.key === key) ?? null;
 }
 
-/** Saves a use: the template as MSG91 described it when it was chosen, or none. */
-export async function saveSmsUse(userId: string, key: SmsUseKey, input: { enabled: boolean; template: Msg91TemplateDetail | null; options: UseOptions }): Promise<void> {
+/**
+ * Saves a use: the template as MSG91 described it when it was chosen, or none — and, where given, the words it goes as
+ * through Twilio. Words not given stay as they were.
+ */
+export async function saveSmsUse(
+  userId: string,
+  key: SmsUseKey,
+  input: { enabled: boolean; template: Msg91TemplateDetail | null; options: UseOptions; twilioText?: string | null },
+): Promise<void> {
   const t = input.template;
   const data = {
     enabled: input.enabled,
@@ -133,23 +148,41 @@ export async function saveSmsUse(userId: string, key: SmsUseKey, input: { enable
     senderId: t?.senderId ?? null,
     dltTemplateId: t?.dltTemplateId ?? null,
     options: input.options as Prisma.InputJsonValue,
+    ...(input.twilioText !== undefined ? { twilioText: input.twilioText?.trim() || null } : {}),
     updatedById: userId,
   };
   await db.smsUse.upsert({ where: { key }, create: { key, ...data }, update: data, select: { key: true } });
 }
 
-/** The key and template it goes as, when it's on and can: or why not, in words. */
-export async function readySms(key: SmsUseKey): Promise<{ ok: true; setting: SmsUseSetting & { templateId: string; text: string }; authKey: string } | { ok: false; error: string; off?: boolean }> {
+type ReadySms =
+  | { ok: true; via: "msg91"; setting: SmsUseSetting & { templateId: string; text: string }; authKey: string }
+  | { ok: true; via: "twilio"; setting: SmsUseSetting; account: TwilioAccount; text: string; variables: string[] }
+  | { ok: false; error: string; off?: boolean };
+
+/**
+ * The account and words it goes as, when it's on and can: or why not, in words. Through the provider chosen in
+ * Settings › SMS messages — MSG91 unless it's Twilio (src/lib/twilio).
+ */
+export async function readySms(key: SmsUseKey): Promise<ReadySms> {
   const setting = await smsUseSetting(key);
   const use = smsUseDefinition(key);
   if (!setting?.enabled) return { ok: false, off: true, error: `SMS for ${smsInSentence(use)} is off — an admin switches it on in Settings › SMS messages.` };
+  if ((await smsProvider()) === "TWILIO") {
+    if (!(await integrationSwitchedOn("twilio"))) return { ok: false, off: true, error: integrationOffMessage("twilio") };
+    const problem = twilioWordsProblem(use, setting.twilioText);
+    if (problem) return { ok: false, error: `${problem} (Settings › SMS messages)` };
+    const account = await twilioAccount();
+    if (!account) return { ok: false, error: "Twilio isn't connected — connect it in Settings › Twilio." };
+    const text = setting.twilioText!.trim();
+    return { ok: true, via: "twilio", setting, account, text, variables: templateVariables(text) };
+  }
   if (!(await integrationSwitchedOn("msg91"))) return { ok: false, off: true, error: integrationOffMessage("msg91") };
   if (!setting.templateId || !setting.text) return { ok: false, error: `No MSG91 template is chosen for ${smsInSentence(use)} in Settings › SMS messages.` };
   const problem = smsTemplateProblem(use, { name: setting.templateName ?? setting.templateId, variables: setting.variables, approved: true });
   if (problem) return { ok: false, error: problem };
   const authKey = await msg91Key();
   if (!authKey) return { ok: false, error: "MSG91 isn't connected — connect it in Settings › SMS messages." };
-  return { ok: true, setting: { ...setting, templateId: setting.templateId, text: setting.text }, authKey };
+  return { ok: true, via: "msg91", setting: { ...setting, templateId: setting.templateId, text: setting.text }, authKey };
 }
 
 // ─── A send ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -179,7 +212,8 @@ const TOPIC: Partial<Record<SmsUseKey, MarketingTopic>> = { "remind.renewal": "R
 /** Where the person's own opt-outs stop it too: a renewal reminder, as its email and WhatsApp are. */
 const REMINDER: ReadonlySet<SmsUseKey> = new Set(["remind.renewal"]);
 
-export async function sendSmsUse(input: SmsUseSend): Promise<SmsSent> {
+/** The one way any use sends an SMS — through MSG91, or Twilio where it's chosen. `fetcher` is for the checks' fakes. */
+export async function sendSmsUse(input: SmsUseSend, fetcher?: Fetcher): Promise<SmsSent> {
   const ready = await readySms(input.key);
   if (!ready.ok) return { ok: false, error: ready.error, skipped: ready.off };
 
@@ -200,7 +234,7 @@ export async function sendSmsUse(input: SmsUseSend): Promise<SmsSent> {
     phone = resolved.recipient.phone ?? null;
     name = resolved.recipient.name ?? null;
   }
-  const mobile = phone ? msg91Number(phone) : null;
+  const mobile = phone ? (ready.via === "twilio" ? await twilioNumberHere(phone) : msg91Number(phone)) : null;
   if (!phone || !mobile) return { ok: false, error: `${name ?? "They"} ${name ? "has" : "have"} no phone number an SMS can go to.` };
 
   if (input.claim) {
@@ -212,25 +246,42 @@ export async function sendSmsUse(input: SmsUseSend): Promise<SmsSent> {
     }
   }
 
-  const values = smsValues(ready.setting.variables, input.values);
-  const out = await sendSms(ready.authKey, { templateId: ready.setting.templateId, mobile, values });
-  const error = out.ok ? null : out.error;
-  // A key MSG91 stopped accepting shows on the settings page until a send goes right.
-  if (!out.ok && out.unauthorised) await noteMsg91(out.error);
-  else if (out.ok) await noteMsg91(null);
+  let values: Record<string, string>;
+  let sent: { ok: true; providerMessageId: string | null } | { ok: false; error: string };
+  let words: string;
+  let subject: string;
+  if (ready.via === "twilio") {
+    // Through Twilio: the words written for it, filled; its statuses come back to src/app/api/twilio/status.
+    values = smsValues(ready.variables, input.values);
+    words = fillTemplate(ready.text, values);
+    subject = smsUseDefinition(input.key).label;
+    const out = await sendThroughTwilio(ready.account, { to: mobile, body: words, useKey: input.key }, fetcher);
+    sent = out.ok ? { ok: true, providerMessageId: out.sid } : { ok: false, error: out.error };
+  } else {
+    values = smsValues(ready.setting.variables, input.values);
+    words = fillTemplate(ready.setting.text, values);
+    subject = ready.setting.templateName ?? ready.setting.templateId;
+    const out = await sendSms(ready.authKey, { templateId: ready.setting.templateId, mobile, values }, fetcher);
+    // A key MSG91 stopped accepting shows on the settings page until a send goes right.
+    if (!out.ok && out.unauthorised) await noteMsg91(out.error);
+    else if (out.ok) await noteMsg91(null);
+    sent = out.ok ? { ok: true, providerMessageId: out.data.requestId } : { ok: false, error: out.error };
+  }
+  const error = sent.ok ? null : sent.error;
   if (input.claim) await db.smsSend.update({ where: { key: input.claim }, data: { ok: !error, error: error?.slice(0, 300) ?? null } }).catch(() => undefined);
 
   if (input.companyId) {
     const now = new Date();
-    await db.marketingMessage.create({
+    const logged = await db.marketingMessage.create({
+      select: { id: true },
       data: {
         token: randomBytes(24).toString("base64url"),
         companyId: input.companyId,
         contactId: input.contactId,
         channel: "SMS",
         messageClass: "TRANSACTIONAL",
-        subject: ready.setting.templateName ?? ready.setting.templateId,
-        body: fillTemplate(ready.setting.text, values),
+        subject,
+        body: words,
         textBody: `${smsUseDefinition(input.key).label}: ${input.label}`,
         toPhone: phone,
         status: error ? "FAILED" : "SENT",
@@ -239,12 +290,13 @@ export async function sendSmsUse(input: SmsUseSend): Promise<SmsSent> {
         sentAt: error ? null : now,
         attempts: 1,
         sentByUserId: input.sentByUserId ?? null,
-        providerMessageId: out.ok ? out.data.requestId : null,
+        providerMessageId: sent.ok ? sent.providerMessageId : null,
         tradeDocumentId: input.tradeDocumentId ?? null,
         companyProductId: input.companyProductId ?? null,
         noticeKind: input.noticeKind ?? null,
       },
     });
+    if (ready.via === "twilio" && sent.ok && sent.providerMessageId) await linkTwilioMessage(sent.providerMessageId, logged.id);
   }
   if (error) return { ok: false, error };
   return { ok: true, to: name ?? phone };

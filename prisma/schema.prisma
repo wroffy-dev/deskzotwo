@@ -23430,6 +23430,8 @@ model SmsUse {
   dltTemplateId String?
   /// The use's own choices — an appointment's hours before, say.
   options       Json     @default("{}")
+  /// The words it goes as when SMS goes through Twilio (src/lib/twilio), with ##variables## filled as a template's are.
+  twilioText    String?
   updatedById   String?
   updatedAt     DateTime @updatedAt
 
@@ -23449,6 +23451,81 @@ model SmsSend {
 
   @@index([useKey, createdAt])
   @@map("sms_sends")
+}
+
+/// Which account SMS goes through (owner, 4 Dec 2026 — src/lib/twilio): MSG91, as before, or the company's Twilio.
+enum SmsProvider {
+  MSG91
+  TWILIO
+}
+
+/**
+ * How the workspace sends SMS (owner, 4 Dec 2026 — src/lib/twilio): which provider every use goes through. One a
+ * workspace; none means MSG91, as it was before Twilio.
+ */
+model SmsSettings {
+  id          String      @id @default("default")
+  provider    SmsProvider @default(MSG91)
+  updatedById String?
+  updatedAt   DateTime    @updatedAt
+
+  @@map("sms_settings")
+}
+
+/// The company's Twilio account (owner, 4 Dec 2026 — src/lib/twilio): its Account SID, its Auth Token kept encrypted
+/// with the workspace's key, and what SMS goes from — one of its numbers, or a Messaging Service. One a workspace.
+model TwilioConnection {
+  id                  String    @id @default("default")
+  accountSid          String
+  authTokenEnc        String
+  /// The account's name on Twilio, read when it was checked.
+  accountName         String?
+  /// A trial account sends only to numbers verified on it.
+  trial               Boolean   @default(false)
+  /// The number SMS goes from, as Twilio writes it (+14155550100) — or null, with a Messaging Service instead.
+  fromNumber          String?
+  /// The Messaging Service SMS goes through (MG…), when it isn't one number.
+  messagingServiceSid String?
+  /// The Messaging Service's name on Twilio.
+  senderName          String?
+  active              Boolean   @default(true)
+  /// What went wrong the last time Twilio was asked, in words, until a call goes right.
+  lastError           String?
+  checkedAt           DateTime?
+  connectedById       String?
+  connectedAt         DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("twilio_connections")
+}
+
+/**
+ * One SMS Twilio accepted (owner, 4 Dec 2026 — src/lib/twilio), by Twilio's id for it: where it went and what Twilio last
+ * said of it. Twilio posts each status to `callbackUrl`, signed; each one it posts is kept in `history`.
+ */
+model TwilioMessage {
+  /// Twilio's id for the message (SM…).
+  sid                String   @id
+  /// The use it went for (src/lib/msg91/uses.ts), or "test" for Settings › Twilio's test.
+  useKey             String
+  toPhone            String
+  /// Twilio's word for where it is — queued, sent, delivered, undelivered, failed…
+  status             String
+  /// Twilio's error code, when it couldn't be delivered.
+  errorCode          String?
+  error              String?
+  /// The address its statuses are posted to, exactly as it was given to Twilio — what Twilio signs them with.
+  callbackUrl        String
+  /// Its line on the customer's mail log, where it has one.
+  marketingMessageId String?
+  /// Every status Twilio posted, in the order it came: {status, errorCode, at}.
+  history            Json     @default("[]")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([marketingMessageId])
+  @@map("twilio_messages")
 }
 
 /**
