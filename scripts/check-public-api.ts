@@ -101,6 +101,7 @@ async function cleanup() {
   await db.leadCaptureKey.deleteMany({ where: { name: { startsWith: TAG } } });
   await db.ipRule.deleteMany({ where: { label: { startsWith: TAG } } });
   await db.user.deleteMany({ where: { id: { in: ids } } });
+  await db.department.deleteMany({ where: { name: { startsWith: TAG } } });
 }
 
 /** /api/v1 paths to their route modules — as Next would route them. */
@@ -293,7 +294,14 @@ async function main() {
     const K = ticket.body.data as { ref: string };
     ok("getTicket", asDocumented("getTicket", await call("GET", `/tickets/${K.ref}`, { token: all.token })));
     ok("listTickets", asDocumented("listTickets", await call("GET", `/tickets?company=${C.ref}`, { token: all.token })));
-    const ticketPatched = await call("PATCH", `/tickets/${K.ref}`, { token: all.token, body: op("updateTicket").bodyExample });
+    // Status and priority are the agent's (src/lib/tickets/who-updates.ts): unassigned, refused, and nothing changed.
+    const notYours = await call("PATCH", `/tickets/${K.ref}`, { token: all.token, body: { priority: "URGENT" } });
+    ok("updateTicket on a ticket nobody has: refused, saying to assign it", notYours.status === 422 && /Assign this ticket first/.test(notYours.body.error?.message ?? ""), detail(notYours));
+    // As documented, with the key's person as the assignee: assigned first, then changed, in one call. Only the support
+    // team takes tickets, so they join it.
+    const supportTeam = await db.department.create({ data: { name: `${TAG} Support`, isSupportTeam: true }, select: { id: true } });
+    await db.user.update({ where: { id: boss.id }, data: { departmentId: supportTeam.id } });
+    const ticketPatched = await call("PATCH", `/tickets/${K.ref}`, { token: all.token, body: { ...(op("updateTicket").bodyExample as object), assignee: boss.email } });
     ok("updateTicket", asDocumented("updateTicket", ticketPatched) && (ticketPatched.body.data as { priority: string }).priority === "URGENT", detail(ticketPatched));
     ok("commentTicket", asDocumented("commentTicket", await call("POST", `/tickets/${K.ref}/comments`, { token: all.token, body: op("commentTicket").bodyExample })));
 
