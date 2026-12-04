@@ -156,6 +156,8 @@ export const SOURCE_POINTS: Record<LeadSource, number> = {
   INDIAMART: 8,
   // Somebody who found the listing on JustDial and asked: an enquiry, often sent to several listings at once.
   JUSTDIAL: 8,
+  // Somebody who asked about a property on 99acres: an enquiry too — and as often sent to several brokers at once.
+  NINETY_NINE_ACRES: 8,
   // An existing customer told support what they need: as warm as asking directly.
   SUPPORT: 12,
   EVENT: 8,
@@ -331,6 +333,7 @@ export function sourceWords(source: LeadSource): string {
       LIVE_CHAT: "the website chat",
       INDIAMART: "IndiaMART",
       JUSTDIAL: "JustDial",
+      NINETY_NINE_ACRES: "99acres",
       OTHER: "another route",
       SUPPORT: "the support team",
     } satisfies Record<LeadSource, string>

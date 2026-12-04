@@ -70,6 +70,8 @@ export const SETUP_MODELS = {
     "IndiamartConnection",
     // The company's JustDial listing's secret address (src/lib/justdial) — kept, so what JustDial was given stays right.
     "JustdialConnection",
+    // The company's 99acres sign-in (src/lib/99acres). Where its reads had got to stays, so old enquiries don't come back.
+    "NinetyNineAcresConnection",
     // The company's MSG91 auth key (src/lib/msg91).
     "Msg91Connection",
     // Credits per person with Apollo and Lusha (src/lib/enrich/credits.ts).
@@ -260,6 +262,8 @@ export const RECORD_MODELS = [
   "IndiamartEnquiry",
   // Which JustDial enquiries were brought in (src/lib/justdial): with the leads they made.
   "JustdialEnquiry",
+  // Which 99acres enquiries were brought in (src/lib/99acres): with the leads they made.
+  "NinetyNineAcresEnquiry",
   // Lookups made with Apollo.io (src/lib/apollo).
   "EnrichmentLookup",
   // Owner, 18 Nov 2026 — tables added since, each with what it belongs to: a vendor's MSME details (with VendorTds); a
