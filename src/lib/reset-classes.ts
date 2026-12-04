@@ -24,6 +24,8 @@ export const SETUP_MODELS = {
     // Which Microsoft, Google or Zoho identity each account signs in with: kept with the account it belongs to.
     "UserSsoIdentity",
     "TablePreference", "PageLayout", "NotificationPreference", "DesktopAlertChoice", "DigitalCard",
+    // Which kinds of notification a person reads in the morning summary instead (29 Nov 2026): a preference, as above.
+    "NotificationDigestPick",
     // Which menu pages a role doesn't see: part of what the role is.
     "RoleHiddenPage",
   ],
@@ -44,6 +46,10 @@ export const SETUP_MODELS = {
     "Industry", "CompanyTypeOption", "CustomerCategory", "CustomFieldDefinition", "LeadPipeline", "LeadStage", "PipelineAutomation",
     // Required, format, range and unique rules on fields (src/lib/field-rules), as the fields themselves are.
     "FieldRule",
+    // Which brands' products a field belongs to (29 Nov 2026), with the field.
+    "CustomFieldBrandScope",
+    // Whether leads show their stage path (28 Nov 2026): the workspace's choice.
+    "LeadStagePath",
     "OrderStep", "LeadAssignmentRule", "LeadCaptureKey", "ForecastStageWeight", "SalesCelebrationSettings",
     "ActivityAwardSettings", "Target", "IncentiveScheme", "IncentiveSlab", "ProjectType",
     "ProjectTemplateMilestone", "BookingPage", "BookingPageForm",
@@ -290,6 +296,12 @@ export const RECORD_MODELS = [
   // Resellers' links to ask for a quotation, and what they asked for (owner, 26 Nov 2026 — src/lib/quote-requests): with
   // the resellers and contacts they belong to.
   "QuoteRequestLink", "QuoteRequest", "QuoteRequestLine",
+  // Tables added 28–30 Nov 2026, each with what it belongs to: a notification's snooze; a Smart List's follow settings
+  // and the companies it has already seen (with the list); a terminal's last refusals (a log, the terminal is kept); a
+  // pay-now link's gateway charge (with the link); how a visit ended (with the visit); a customer's remarks, news watch
+  // and news (with the customer); reactions on a lead's notes (with the notes).
+  "NotificationSnooze", "WorkbookFollow", "WorkbookMemberSeen", "BiometricDeviceRefusal", "PaymentLinkCharge", "VisitorExit",
+  "CompanyRemark", "CompanyNewsWatch", "CompanyNewsItem", "ActivityReaction",
 ] as const;
 
 /** Every setup model, flat. */
