@@ -4,12 +4,15 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   connectCallerdesk,
+  deleteTelephonyRoute,
   disconnectTelephony,
   newWebhookAddress,
   saveMissedCallsPerson,
   saveTelephonyAgent,
+  saveTelephonyRoute,
   syncTelephonyNow,
   telephonyMembers,
+  type TelephonyRouteView,
   type TelephonyView,
 } from "@/actions/telephony";
 import type { TelephonyMember } from "@/lib/telephony/types";
@@ -35,6 +38,7 @@ export function TelephonySettings({ view }: { view: TelephonyView }) {
         <>
           <WebhookCard url={view.connection.webhookUrl} />
           <MembersCard view={view} />
+          <RoutesCard view={view} />
           <MissedCallsCard view={view} />
         </>
       )}
@@ -395,6 +399,211 @@ function MissedCallsCard({ view }: { view: TelephonyView }) {
             ))}
           </SearchSelect>
         </div>
+        {messages}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ─── Who sees which calls ────────────────────────────────────────────────────────────────────
+
+type RouteDraft = {
+  id?: string;
+  label: string;
+  number: string;
+  keyPressed: string;
+  callGroup: string;
+  departmentId: string;
+  userIds: string[];
+  accountManager: boolean;
+  missedCallsUserId: string;
+};
+
+const blankRoute: RouteDraft = { label: "", number: "", keyPressed: "", callGroup: "", departmentId: "", userIds: [], accountManager: true, missedCallsUserId: "" };
+
+const draftOf = (r: TelephonyRouteView): RouteDraft => ({
+  id: r.id,
+  label: r.label,
+  number: r.number ?? "",
+  keyPressed: r.keyPressed ?? "",
+  callGroup: r.callGroup ?? "",
+  departmentId: r.departmentId ?? "",
+  userIds: r.userIds,
+  accountManager: r.accountManager,
+  missedCallsUserId: r.missedCallsUserId ?? "",
+});
+
+/**
+ * Who sees which calls (owner, 4 Dec 2026: the tech number's callers to the tech people, the sales number's to sales —
+ * src/lib/telephony/routes.ts). Each rule: the number dialled, the IVR key, the call group — any of them — and who its
+ * calls' cards go to while they ring when CallerDesk hasn't said which member it's ringing.
+ */
+function RoutesCard({ view }: { view: TelephonyView }) {
+  const { pending, run, messages } = useSave();
+  const [draft, setDraft] = useState<RouteDraft | null>(null);
+  const [filter, setFilter] = useState("");
+  const nameOf = (id: string | null) => view.people.find((p) => p.id === id)?.name ?? "somebody who has left";
+  const departmentOf = (id: string | null) => view.departments.find((d) => d.id === id)?.name ?? "a department";
+  const set = (patch: Partial<RouteDraft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+  const shownPeople = view.people.filter((p) => !filter || p.name.toLowerCase().includes(filter.toLowerCase()));
+
+  return (
+    <Card>
+      <CardHeader className="text-sm font-medium text-text">Who sees which calls</CardHeader>
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted">
+          When CallerDesk rings a member linked above, only they see the call. When it doesn&apos;t say who it&apos;s ringing (a group ringing everyone, or an IVR), these rules decide who
+          sees the call&apos;s card: by the number the customer dialled, the IVR key they pressed, or CallerDesk&apos;s call group. With no rule, it goes to the caller&apos;s account
+          manager.
+        </p>
+
+        {view.routes.length > 0 && (
+          <ul className="divide-y divide-line rounded-base border border-line">
+            {view.routes.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 p-3 text-sm">
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium text-text">{r.label}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {r.number && <Badge>Dialled {r.number}</Badge>}
+                    {r.keyPressed && <Badge>IVR key {r.keyPressed}</Badge>}
+                    {r.callGroup && <Badge>Group {r.callGroup}</Badge>}
+                  </div>
+                  <p className="text-xs text-muted">
+                    {r.accountManager ? "The caller's account manager first, then " : "Never the account manager; "}
+                    {[r.departmentId ? `the ${departmentOf(r.departmentId)} department` : null, r.userIds.length ? r.userIds.map(nameOf).join(", ") : null].filter(Boolean).join(" and ") ||
+                      "nobody else"}
+                    {r.missedCallsUserId ? ` · missed calls to ${nameOf(r.missedCallsUserId)}` : ""}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => setDraft(draftOf(r))}>
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={pending}
+                    onClick={async () => {
+                      if (!(await confirmAction(`Remove the rule "${r.label}"? Its calls go to the caller's account manager again.`))) return;
+                      run(() => deleteTelephonyRoute(r.id).then((x) => (x.ok ? { ok: true as const } : x)), "Rule removed.");
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {draft ? (
+          <form
+            className="space-y-4 rounded-base border border-line p-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const sent = draft;
+              run(
+                () =>
+                  saveTelephonyRoute(sent).then((x) => {
+                    if (!x.ok) return x;
+                    setDraft(null);
+                    return { ok: true as const };
+                  }),
+                sent.id ? "Rule saved." : "Rule added.",
+              );
+            }}
+          >
+            <div className="max-w-sm space-y-1.5">
+              <Label htmlFor="rt-label">Name</Label>
+              <Input id="rt-label" value={draft.label} maxLength={60} placeholder="e.g. Tech support" onChange={(e) => set({ label: e.target.value })} />
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-text">Which calls — any of these; a call must match all you fill in</legend>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="rt-number">Number dialled</Label>
+                  <Input id="rt-number" value={draft.number} inputMode="tel" placeholder="Your tech or sales number" onChange={(e) => set({ number: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rt-key">IVR key pressed</Label>
+                  <Input id="rt-key" value={draft.keyPressed} maxLength={10} placeholder="e.g. 2" onChange={(e) => set({ keyPressed: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rt-group">CallerDesk call group</Label>
+                  <Input id="rt-group" value={draft.callGroup} maxLength={80} placeholder="As named in CallerDesk" onChange={(e) => set({ callGroup: e.target.value })} />
+                </div>
+              </div>
+            </fieldset>
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium text-text">Who sees them</legend>
+              <label className="flex items-start gap-2.5 text-sm">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={draft.accountManager} onChange={(e) => set({ accountManager: e.target.checked })} />
+                <span>
+                  The caller&apos;s account manager first
+                  <span className="block text-xs text-muted">Good for sales. Off for a support line: the team below always sees its calls.</span>
+                </span>
+              </label>
+              <div className="max-w-sm space-y-1.5">
+                <Label htmlFor="rt-dept">Department</Label>
+                <select
+                  id="rt-dept"
+                  className="h-9 w-full rounded-base border border-line bg-surface px-2 text-sm"
+                  value={draft.departmentId}
+                  onChange={(e) => set({ departmentId: e.target.value })}
+                >
+                  <option value="">None</option>
+                  {view.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="max-w-sm space-y-1.5">
+                <Label htmlFor="rt-filter">People {draft.userIds.length > 0 && <span className="text-muted">({draft.userIds.length} picked)</span>}</Label>
+                <Input id="rt-filter" value={filter} placeholder="Search people…" onChange={(e) => setFilter(e.target.value)} />
+                <div className="max-h-44 space-y-1 overflow-y-auto rounded-base border border-line p-2">
+                  {shownPeople.map((p) => (
+                    <label key={p.id} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4"
+                        checked={draft.userIds.includes(p.id)}
+                        onChange={(e) => set({ userIds: e.target.checked ? [...draft.userIds, p.id] : draft.userIds.filter((x) => x !== p.id) })}
+                      />
+                      {p.name}
+                    </label>
+                  ))}
+                  {shownPeople.length === 0 && <p className="text-xs text-muted">Nobody by that name.</p>}
+                </div>
+              </div>
+              <div className="max-w-sm space-y-1.5">
+                <Label htmlFor="rt-missed">Missed calls go to</Label>
+                <SearchSelect id="rt-missed" searchPlaceholder="Search people…" value={draft.missedCallsUserId} onChange={(e) => set({ missedCallsUserId: e.target.value })}>
+                  <option value="">As for every other call (below)</option>
+                  {view.people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </SearchSelect>
+              </div>
+            </fieldset>
+            <div className="flex gap-2">
+              <Button type="submit" size="sm" disabled={pending}>
+                {draft.id ? "Save rule" : "Add rule"}
+              </Button>
+              <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => setDraft(null)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={() => setDraft({ ...blankRoute })}>
+            Add a rule
+          </Button>
+        )}
         {messages}
       </CardContent>
     </Card>

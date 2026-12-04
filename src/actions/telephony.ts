@@ -83,12 +83,28 @@ export type TelephonyView = {
   } | null;
   agents: TelephonyAgentView[];
   people: { id: string; name: string; phone: string | null }[];
+  /** Who sees which calls (owner, 4 Dec 2026 — src/lib/telephony/routes.ts). */
+  routes: TelephonyRouteView[];
+  departments: { id: string; name: string }[];
+};
+
+export type TelephonyRouteView = {
+  id: string;
+  label: string;
+  number: string | null;
+  keyPressed: string | null;
+  callGroup: string | null;
+  departmentId: string | null;
+  userIds: string[];
+  accountManager: boolean;
+  missedCallsUserId: string | null;
 };
 
 export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
   const { error } = await settingsUser();
   if (error) return { ok: false, error };
   const people = await db.user.findMany({ where: { active: true, ...PEOPLE_ONLY }, orderBy: { name: "asc" }, select: { id: true, name: true, phone: true } });
+  const departments = await db.department.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } });
   let row;
   try {
     row = await db.telephonyConnection.findFirst({
@@ -110,10 +126,20 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
       },
     });
   } catch (err) {
-    if (notMigratedYet(err)) return { ok: true, data: { migrated: false, connection: null, agents: [], people } };
+    if (notMigratedYet(err)) return { ok: true, data: { migrated: false, connection: null, agents: [], people, routes: [], departments } };
     throw err;
   }
-  if (!row) return { ok: true, data: { migrated: true, connection: null, agents: [], people } };
+  if (!row) return { ok: true, data: { migrated: true, connection: null, agents: [], people, routes: [], departments } };
+  const routes = await db.telephonyRoute
+    .findMany({
+      where: { connectionId: row.id },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      select: { id: true, label: true, number: true, keyPressed: true, callGroup: true, departmentId: true, userIds: true, accountManager: true, missedCallsUserId: true },
+    })
+    .catch((err) => {
+      if (notMigratedYet(err)) return [];
+      throw err;
+    });
   // The balance as the page opens; CallerDesk not answering is no balance shown, never a page that fails.
   const key = await connectionKey(row.id).catch(() => null);
   const balance = key
@@ -143,6 +169,8 @@ export async function telephonyView(): Promise<ActionResult<TelephonyView>> {
       },
       agents: row.agents.map((a) => ({ userId: a.userId, name: a.user.name, memberId: a.memberId, memberName: a.memberName, memberNumber: a.memberNumber })),
       people,
+      routes,
+      departments,
     },
   };
 }
@@ -343,6 +371,96 @@ export async function saveMissedCallsPerson(userId: string | null): Promise<Acti
   if (userId && !person) return { ok: false, error: "That person isn't on the team any more." };
   await db.telephonyConnection.update({ where: { id: connection.id }, data: { missedCallsUserId: person?.id ?? null } });
   await recordAudit({ userId: user.id, action: "UPDATE", entityType: "TelephonyConnection", entityId: "CALLERDESK", entityLabel: person ? `Missed calls nobody else owns go to ${person.name}` : "Missed calls nobody owns stay on the business line's list" });
+  revalidatePath("/settings/telephony");
+  return { ok: true, data: null };
+}
+
+// ─── Who sees which calls ───────────────────────────────────────────────────────────────────
+
+const routeSchema = z.object({
+  id: z.string().max(40).optional(),
+  label: z.string().trim().min(1, "Give the rule a name, e.g. Tech support.").max(60),
+  number: z.string().trim().max(30).default(""),
+  keyPressed: z.string().trim().max(10).default(""),
+  callGroup: z.string().trim().max(80).default(""),
+  departmentId: z.string().max(40).default(""),
+  userIds: z.array(z.string().max(40)).max(50).default([]),
+  accountManager: z.boolean().default(true),
+  missedCallsUserId: z.string().max(40).default(""),
+});
+
+/**
+ * Adds or changes a rule for who sees which calls (owner, 4 Dec 2026 — src/lib/telephony/routes.ts): the number dialled,
+ * the IVR key and the call group it is for, and the team, people and missed-calls person it goes to.
+ */
+export async function saveTelephonyRoute(input: unknown): Promise<ActionResult<{ id: string }>> {
+  const { user, error } = await settingsUser();
+  if (error) return { ok: false, error };
+  const connection = await activeConnection();
+  if (!connection) return { ok: false, error: "Connect CallerDesk first." };
+  const parsed = routeSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the details." };
+  const r = parsed.data;
+  const numberKey = r.number ? phoneKey(r.number) : null;
+  if (r.number && !numberKey) return { ok: false, error: `${r.number} isn't a phone number Deskzo can match.` };
+  if (!numberKey && !r.keyPressed && !r.callGroup) return { ok: false, error: "Say which calls it's for: the number dialled, the IVR key, or the call group." };
+
+  const department = r.departmentId ? await db.department.findUnique({ where: { id: r.departmentId }, select: { id: true, name: true } }) : null;
+  if (r.departmentId && !department) return { ok: false, error: "That department isn't there any more." };
+  const people = r.userIds.length ? await db.user.findMany({ where: { id: { in: r.userIds }, active: true, ...PEOPLE_ONLY }, select: { id: true } }) : [];
+  if (people.length !== new Set(r.userIds).size) return { ok: false, error: "Somebody picked isn't on the team any more." };
+  const missed = r.missedCallsUserId ? await db.user.findFirst({ where: { id: r.missedCallsUserId, active: true, ...PEOPLE_ONLY }, select: { id: true, name: true } }) : null;
+  if (r.missedCallsUserId && !missed) return { ok: false, error: "The missed-calls person isn't on the team any more." };
+  if (!department && !people.length && !missed) return { ok: false, error: "Pick who sees these calls: a department, people, or a missed-calls person." };
+
+  const data = {
+    label: r.label,
+    number: r.number || null,
+    numberKey,
+    keyPressed: r.keyPressed || null,
+    callGroup: r.callGroup || null,
+    departmentId: department?.id ?? null,
+    userIds: people.map((p) => p.id),
+    accountManager: r.accountManager,
+    missedCallsUserId: missed?.id ?? null,
+  };
+  let id: string;
+  try {
+    if (r.id) {
+      const existing = await db.telephonyRoute.findFirst({ where: { id: r.id, connectionId: connection.id }, select: { id: true } });
+      if (!existing) return { ok: false, error: "That rule isn't there any more." };
+      id = (await db.telephonyRoute.update({ where: { id: existing.id }, data, select: { id: true } })).id;
+    } else {
+      const last = await db.telephonyRoute.aggregate({ where: { connectionId: connection.id }, _max: { position: true } });
+      id = (await db.telephonyRoute.create({ data: { connectionId: connection.id, position: (last._max.position ?? -1) + 1, ...data }, select: { id: true } })).id;
+    }
+  } catch (err) {
+    if (notMigratedYet(err)) return { ok: false, error: "This workspace is still being updated for this. Try again in a few minutes." };
+    throw err;
+  }
+  const what = [numberKey ? `number ${r.number}` : null, r.keyPressed ? `IVR key ${r.keyPressed}` : null, r.callGroup ? `call group ${r.callGroup}` : null].filter(Boolean).join(", ");
+  const to = [department ? `the ${department.name} department` : null, people.length ? `${people.length} ${people.length === 1 ? "person" : "people"}` : null].filter(Boolean).join(" and ");
+  await recordAudit({
+    userId: user.id,
+    action: r.id ? "UPDATE" : "CREATE",
+    entityType: "TelephonyConnection",
+    entityId: "CALLERDESK",
+    entityLabel: `Calls rule "${r.label}" (${what}): shown to ${to || "nobody"}${r.accountManager ? ", the account manager first" : ""}${missed ? `; missed calls to ${missed.name}` : ""}`,
+  });
+  revalidatePath("/settings/telephony");
+  return { ok: true, data: { id } };
+}
+
+/** Removes a rule: its calls go as if it were never there. */
+export async function deleteTelephonyRoute(id: string): Promise<ActionResult<null>> {
+  const { user, error } = await settingsUser();
+  if (error) return { ok: false, error };
+  const connection = await activeConnection();
+  if (!connection || typeof id !== "string") return { ok: false, error: "Connect CallerDesk first." };
+  const existing = await db.telephonyRoute.findFirst({ where: { id, connectionId: connection.id }, select: { id: true, label: true } });
+  if (!existing) return { ok: false, error: "That rule isn't there any more." };
+  await db.telephonyRoute.delete({ where: { id: existing.id } });
+  await recordAudit({ userId: user.id, action: "DELETE", entityType: "TelephonyConnection", entityId: "CALLERDESK", entityLabel: `Calls rule "${existing.label}" removed` });
   revalidatePath("/settings/telephony");
   return { ok: true, data: null };
 }

@@ -8,6 +8,7 @@ import { STILL_THERE } from "@/lib/contacts/left";
 import { contactIdsByKey, obviousLead, openLeadsFor, type PhoneMatch } from "@/lib/app/match";
 import { callOutcomeLabels } from "@/lib/calls";
 import type { ReportedCall } from "@/lib/telephony/types";
+import { routeFor } from "@/lib/telephony/routes";
 
 /**
  * A call the business's cloud telephony reported (owner, 26 Oct 2026 — src/lib/telephony), kept and logged.
@@ -21,7 +22,8 @@ import type { ReportedCall } from "@/lib/telephony/types";
  *     and only then logged — so a forged notice at the webhook's address logs nothing.
  *   · Logged on Calls (source CLOUD) when its number is a contact here, as whoever took it: the agent the
  *     provider rang, else whoever asked for it from a dialog, else — a customer's call nobody answered — the
- *     company's owner, else whoever the connection sends missed calls to. A call nobody can be given stays on
+ *     company's owner (unless the rule for the number dialled or the IVR key says not), else the rule's missed-calls
+ *     person, else whoever the connection sends missed calls to. A call nobody can be given stays on
  *     the line's list, as does one from a number on nobody.
  *   · A customer's call nobody answered is a callback owed, as from the Deskzo app: due at once, on the calls
  *     list and the person's tasks — once, however often they rang. Not for a call over two days old, which
@@ -211,7 +213,16 @@ async function logCloudCall(call: TelephonyCall): Promise<string | null> {
 
   const owner = found ? found.companyOwnerId : (await db.company.findUnique({ where: { id: companyId }, select: { ownerUserId: true } }))?.ownerUserId ?? null;
   const connection = missed && !taker ? await db.telephonyConnection.findUnique({ where: { id: call.connectionId }, select: { missedCallsUserId: true } }) : null;
-  const person = taker ?? (missed ? ((await activePerson(owner)) ?? (await activePerson(connection?.missedCallsUserId))) : null);
+  // A missed call's callback follows the rule for the number dialled, the IVR key or the call group (owner, 4 Dec 2026 —
+  // src/lib/telephony/routes.ts): the account manager where the rule allows them, else the rule's missed-calls person.
+  const route = missed && !taker ? await routeFor(call.connectionId, call) : null;
+  const person =
+    taker ??
+    (missed
+      ? (((route?.accountManager ?? true) ? await activePerson(owner) : null) ??
+        (await activePerson(route?.missedCallsUserId)) ??
+        (await activePerson(connection?.missedCallsUserId)))
+      : null);
   if (!person) return null;
 
   if (found && !context.leadId) context.leadId = obviousLead(person, found, await openLeadsFor(person, companyId));

@@ -20,11 +20,29 @@ import { cn } from "@/lib/utils";
  * brand's colour with rings spreading from the caller's icon, a ring sound every few seconds while it rings (the speaker
  * button mutes it, remembered in this browser), and the tab's title flashing. Missed: red, and it stays until closed.
  * Answered and over: it says so for a few seconds and goes.
+ *
+ * Rung at once with others (owner, 4 Dec 2026): when somebody else answers, the card says who and stops ringing, then
+ * goes. A call still "ringing" after a minute stops ringing and reads as not answered, should the word that it's over
+ * never come.
  */
 
 const GONE_AFTER_MS = 10_000;
 const MAX_SHOWN = 2;
 const RING_EVERY_MS = 3_000;
+/** A call still ringing after this long stops ringing here — its "over" may never have come. */
+const RING_FOR_MS = 60_000;
+
+type Shown = "ringing" | "missed" | "taken" | "oncall" | "ended";
+
+/** What the card shows: ringing, missed, answered by somebody else, on this person's call, or over. */
+function shownAs(call: IncomingCall, now: number): Shown {
+  if (call.takenBy) return "taken";
+  if (call.state === "LIVE") {
+    if (call.answered) return "oncall";
+    return now - new Date(call.startedAt).getTime() > RING_FOR_MS ? "missed" : "ringing";
+  }
+  return call.answered ? "ended" : "missed";
+}
 const MUTE_KEY = "deskzo.callRing";
 
 function savedMuted(): boolean {
@@ -69,6 +87,7 @@ export function IncomingCallPopup() {
   // Read on first render: the pop-up renders nothing until a call arrives, so the server's render never shows it.
   const [muted, setMuted] = useState(() => typeof window !== "undefined" && savedMuted());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     if (!live) return;
@@ -88,8 +107,8 @@ export function IncomingCallPopup() {
               onOpen: () => window.focus(),
             });
           }
-          // Answered and over: goes by itself. Missed: stays until somebody closes it.
-          if (call.state === "ENDED" && call.answered && !running.has(call.id)) {
+          // Answered and over, or answered by somebody else: goes by itself. Missed: stays until somebody closes it.
+          if (((call.state === "ENDED" && call.answered) || call.takenBy) && !running.has(call.id)) {
             running.set(
               call.id,
               setTimeout(() => {
@@ -109,7 +128,15 @@ export function IncomingCallPopup() {
     };
   }, [live]);
 
-  const ringing = calls.find((c) => c.state === "LIVE") ?? null;
+  // The clock the one-minute stop reads, ticking only while a call might be ringing.
+  const anyLive = calls.some((c) => c.state === "LIVE" && !c.answered && !c.takenBy);
+  useEffect(() => {
+    if (!anyLive) return;
+    const t = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, [anyLive]);
+
+  const ringing = calls.find((c) => shownAs(c, now) === "ringing") ?? null;
   const ringingName = ringing ? nameOf(ringing) : null;
 
   // The ring, every few seconds while a call rings and the sound is on.
@@ -146,8 +173,9 @@ export function IncomingCallPopup() {
   return (
     <div className="pointer-events-none fixed bottom-4 left-4 z-[200] flex w-[26rem] max-w-[calc(100vw-2rem)] flex-col gap-3" aria-live="assertive">
       {calls.map((call) => {
-        const isRinging = call.state === "LIVE";
-        const missed = !isRinging && !call.answered;
+        const shown = shownAs(call, now);
+        const isRinging = shown === "ringing";
+        const missed = shown === "missed";
         const card = call.card;
         const digits = call.number.replace(/[^\d+]/g, "");
         const headTone = isRinging ? "bg-brand text-brand-contrast" : missed ? "bg-danger text-white" : "bg-surface-sunken text-text";
@@ -156,7 +184,17 @@ export function IncomingCallPopup() {
           <div
             key={call.id}
             role="alertdialog"
-            aria-label={isRinging ? `Incoming call from ${nameOf(call)}` : missed ? `Missed call from ${nameOf(call)}` : `Call with ${nameOf(call)} ended`}
+            aria-label={
+              isRinging
+                ? `Incoming call from ${nameOf(call)}`
+                : missed
+                  ? `Missed call from ${nameOf(call)}`
+                  : shown === "taken"
+                    ? `Call from ${nameOf(call)} answered by ${call.takenBy}`
+                    : shown === "oncall"
+                      ? `On a call with ${nameOf(call)}`
+                      : `Call with ${nameOf(call)} ended`
+            }
             className={cn(
               "animate-scale-in pointer-events-auto overflow-hidden rounded-2xl bg-surface shadow-2xl",
               isRinging ? "ring-4 ring-brand/25" : missed ? "ring-4 ring-danger/20" : "border border-line",
@@ -172,8 +210,12 @@ export function IncomingCallPopup() {
                     </>
                   ) : missed ? (
                     <>
-                      Missed call · <Ago at={call.startedAt} />
+                      {call.state === "LIVE" ? "Not answered" : "Missed call"} · <Ago at={call.startedAt} />
                     </>
+                  ) : shown === "taken" ? (
+                    `Answered by ${call.takenBy}`
+                  ) : shown === "oncall" ? (
+                    "On the call"
                   ) : (
                     "Call ended"
                   )}
