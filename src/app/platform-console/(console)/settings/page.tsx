@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BellRing, Check, Clock, CreditCard, Globe, HardDrive, LifeBuoy, Link2, Mail, MessageCircle, Network, ReceiptText, Server, ShieldCheck, Sparkles, UserPlus, Waypoints, Workflow, type LucideIcon } from "lucide-react";
+import { ArrowRight, BellRing, Bot, Check, Clock, CreditCard, Globe, HardDrive, LifeBuoy, Link2, Mail, MessageCircle, Network, ReceiptText, Server, ShieldCheck, Sparkles, UserPlus, Waypoints, Workflow, type LucideIcon } from "lucide-react";
 import { InvoicingSettingsForm } from "@/components/console/settings/invoicing-settings";
 import { bankProblem, readBank, readSeller, sellerProblem } from "@/lib/billing/tax-invoice";
 import { GST_STATE_CODES } from "@/lib/gst-engine";
@@ -16,6 +16,8 @@ import { CloudflareConnectionEditor } from "@/components/console/settings/cloudf
 import { WhatsAppAppEditor } from "@/components/console/settings/whatsapp-app";
 import { metaWebhookUrl } from "@/lib/inbox/meta-app";
 import { DomainsOfferedSwitch } from "@/components/console/settings/domains-offered-setting";
+import { McpAccessSetting } from "@/components/console/settings/mcp-access-setting";
+import { mcpAccessView } from "@/lib/platform/mcp-access-console";
 import { ConsoleTimeZoneSetting } from "@/components/console/settings/time-zone-setting";
 import { AlertRecipientsSetting } from "@/components/console/settings/alert-recipients-setting";
 import { consoleZone } from "@/lib/platform/console-clock";
@@ -59,6 +61,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: "linked-sign-in", label: "Linked sign-in", icon: Link2 },
   { id: "automate", label: "Automate", icon: Workflow },
   { id: "ai", label: "Deskzo AI", icon: Sparkles },
+  { id: "mcp", label: "MCP server", icon: Bot },
   { id: "domains", label: "Domains", icon: Network },
   { id: "custom-domains", label: "Custom domains", icon: Globe },
   { id: "time-zone", label: "Time zone", icon: Clock },
@@ -90,7 +93,7 @@ export default async function ConsoleSettingsPage() {
   const caps = capsFor(staff.role);
   const [seller, bank, waitingInvoices] = await Promise.all([readSeller(), readBank(), waitingTaxInvoices()]);
   const sellerIssue = sellerProblem(seller);
-  const [rows, modes, policy, open, days, people, autoClose, presence, tick, facts, support, linked, domainsOffered, timeZone, mail, automate, ai, offsite] = await Promise.all([
+  const [rows, modes, policy, open, days, people, autoClose, presence, tick, facts, support, linked, domainsOffered, timeZone, mail, automate, ai, offsite, mcp] = await Promise.all([
     settingsOverview(),
     gatewayModes(),
     staffTwoFactorPolicy(),
@@ -112,6 +115,7 @@ export default async function ConsoleSettingsPage() {
     aiSetup().catch(() => null),
     // Null until the release's migration has made the off-site tables.
     offsiteStatus().catch(() => null),
+    mcpAccessView(),
   ]);
   const env = platformEnv();
   const production = env.key === "production";
@@ -423,6 +427,14 @@ export default async function ConsoleSettingsPage() {
             ) : (
               <p className="text-sm text-muted">{"Deskzo AI settings appear once this release's migrations have run."}</p>
             )}
+          </Panel>
+
+          <Panel
+            id="mcp"
+            title="MCP server"
+            description="AI assistants — Claude, ChatGPT, Cursor and others that speak the Model Context Protocol — working in a workspace's companies, contacts, leads, tasks and tickets, with an API key from its Settings › Developers & API, as the key's person."
+          >
+            <McpAccessSetting view={mcp} change={changeOf(row("mcp.access"))} canDefault={caps.owner} canEach={caps.manage} />
           </Panel>
 
           <Panel

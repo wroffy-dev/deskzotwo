@@ -280,6 +280,7 @@
     "check:lead-capture": "tsx scripts/check-lead-capture.ts",
     "check:lead-quotes": "tsx scripts/check-lead-quotes.ts",
     "check:public-api": "tsx scripts/check-public-api.ts",
+    "check:mcp": "tsx scripts/check-mcp.ts",
     "check:phone-app": "tsx scripts/check-phone-app.ts",
     "check:telephony": "tsx scripts/check-telephony.ts",
     "check:lead-assignment": "tsx scripts/check-lead-assignment.ts",

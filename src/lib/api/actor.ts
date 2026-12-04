@@ -26,9 +26,10 @@ export type ApiActor = {
   /**
    * "app": the Deskzo app on the person's phone (src/lib/app/handler.ts, owner 18 Oct 2026) — the same
    * acting-as, entered there once the phone's secret and its device are checked; keyId and keyName are
-   * the phone's.
+   * the phone's. "mcp": an AI assistant through the MCP server (src/lib/mcp, owner 4 Dec 2026), with a key as
+   * the API's.
    */
-  channel?: "app";
+  channel?: "app" | "mcp";
 };
 
 // One store for the process, whichever bundle loads this module.

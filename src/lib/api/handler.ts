@@ -157,16 +157,98 @@ export function zodFields(err: ZodError): Record<string, string> {
   return fields;
 }
 
+/** A thrown error as the caller sees it — its status and `{ code, message, fields? }`; never a stack, never a database message. */
+export function failureOf(err: unknown): { status: number; code: string; message: string; fields?: Record<string, string> } {
+  if (err instanceof ApiError) return { status: err.status, code: err.code, message: err.message, ...(err.fields ? { fields: err.fields } : {}) };
+  if (err instanceof ZodError) return { status: 400, code: "invalid_request", message: err.issues[0]?.message ?? "The request isn't valid.", fields: zodFields(err) };
+  if (err instanceof UnauthorizedError) return { status: 403, code: "forbidden", message: "The key's person may not do that." };
+  console.error("[api] call failed", err);
+  return { status: 500, code: "internal", message: "Something went wrong on our side. Try again; if it keeps happening, write to support." };
+}
+
 /** A thrown error as the caller sees it — never a stack, never a database message. */
 function asFailure(err: unknown): Response {
-  if (err instanceof ApiError) return failure(err.status, err.code, err.message, err.fields);
-  if (err instanceof ZodError) return failure(400, "invalid_request", err.issues[0]?.message ?? "The request isn't valid.", zodFields(err));
-  if (err instanceof UnauthorizedError) return failure(403, "forbidden", "The key's person may not do that.");
-  console.error("[api] call failed", err);
-  return failure(500, "internal", "Something went wrong on our side. Try again; if it keeps happening, write to support.");
+  const f = failureOf(err);
+  return failure(f.status, f.code, f.message, f.fields);
 }
 
 const IDEMPOTENT = /^(POST|PATCH)$/;
+
+/** A key checked for one request: who it acts as, the rate headers, and a way to act as them. */
+export type CheckedKey = {
+  ok: true;
+  actor: ApiActor;
+  /** The key's row — what its Idempotency-Keys are kept under. */
+  keyRowId: string;
+  rateHeaders: Record<string, string>;
+  /** Runs `work` as the key's person — as `apiRoute` does — so the app's own checks apply inside it. */
+  run<T>(work: () => Promise<T>): Promise<T>;
+};
+
+/**
+ * Steps 1–5 of every keyed call (above): the workspace, the key, its person, the scope, the rate — `scope`
+ * undefined skips the scope, for a caller that checks it per thing it does (the MCP server, src/lib/mcp, per
+ * tool). A refusal comes back as the Response to send.
+ */
+export async function checkApiKey(req: Request, scope: ApiScope | null | undefined, channel?: "mcp"): Promise<CheckedKey | { ok: false; response: Response }> {
+  const refuse = (response: Response) => ({ ok: false as const, response });
+  const maintenance = await currentMaintenance();
+  if (maintenance.phase === "on") return refuse(failure(503, "maintenance", maintenance.message, undefined, { "retry-after": "300" }));
+
+  const ip = normaliseIp(clientIpFrom(req.headers));
+  /**
+   * Security audit, 11 Nov 2026 (SEC-50): the address's lockout used to be checked before the key, so somebody
+   * else's wrong keys from a shared office or cloud address refused a good key too — and an address nobody could
+   * know shared one "unknown" bucket. Now the key is checked first: a good key is served whatever its address has
+   * done, and only a wrong one is held against the address (as the phone app's tokens are, src/lib/app/handler.ts).
+   * No address known, no lockout — one bucket for everybody would let anybody lock everybody out.
+   */
+  const lockKeys = ip ? [`${await tenantKey()}|api|${ip}`] : [];
+
+  // The key. A digest is always worked out, so a key ID that doesn't exist takes as long as one that does.
+  const token = parseBearer(req.headers.get("authorization"));
+  const key = token
+    ? await db.apiKey.findUnique({
+        where: { keyId: token.keyId },
+        select: {
+          id: true,
+          name: true,
+          keyId: true,
+          secretDigest: true,
+          scopes: true,
+          expiresAt: true,
+          revokedAt: true,
+          createdAt: true,
+          user: { select: { id: true, name: true, email: true, role: true, isSuperAdmin: true, active: true, kind: true, lockedAt: true, lockedUntil: true } },
+        },
+      })
+    : null;
+  const matches = await apiSecretMatches(token?.secret ?? "dzs_none", key?.secretDigest ?? "x".repeat(44));
+  const now = new Date();
+  // Never longer than a year from when it was made, whatever its own expiry says (security audit, 11 Nov 2026, SEC-25).
+  if (!token || !key || !matches || key.revokedAt || keyExpiry(key) <= now) {
+    const locked = lockoutState(lockKeys);
+    if (locked.lockedOut) return refuse(failure(429, "too_many_failures", "Too many wrong keys from this address — wait and try again.", undefined, { "retry-after": String(Math.max(1, locked.retryInSeconds)) }));
+    recordFailure(lockKeys);
+    return refuse(UNAUTHORIZED());
+  }
+
+  // A key is a program on a computer, so a role that keeps people off computers keeps their keys off too; and the
+  // network it calls from is recorded as a browser's is (security review, 23 Oct 2026).
+  await noteNetworkFor(ip, key.user, { userAgent: req.headers.get("user-agent"), path: new URL(req.url).pathname }).catch(() => {});
+  const refusal = await personRefusal(key.user, ip, false, "COMPUTER");
+  if (refusal) return refuse(failure(403, "person_not_allowed", KEY_REFUSALS[refusal]));
+  // A key acts as its person only while they may still make keys: taking "Use the API" away stops the ones they made.
+  if (!(await can(key.user.id, "api.manage"))) return refuse(failure(403, "person_not_allowed", "The key's person may no longer use the API — whoever manages the workspace's roles took it away."));
+  if (scope && !key.scopes.includes(scope)) return refuse(failure(403, "insufficient_scope", `This key isn't allowed ${scope}. Give it that in Settings › Developers & API, or make a key that has it.`));
+
+  const used = await countCall(key.id, ip);
+  const rateHeaders = { "x-ratelimit-limit": String(API_RATE_PER_MINUTE), "x-ratelimit-remaining": String(Math.max(0, API_RATE_PER_MINUTE - used)) };
+  if (used > API_RATE_PER_MINUTE) return refuse(failure(429, "rate_limited", `More than ${API_RATE_PER_MINUTE} calls a minute from this key — wait a moment.`, undefined, { ...rateHeaders, "retry-after": "60" }));
+
+  const actor: ApiActor = { userId: key.user.id, name: key.user.name, email: key.user.email, role: key.user.role, keyId: key.keyId, keyName: key.name, scopes: key.scopes, ...(channel ? { channel } : {}) };
+  return { ok: true, actor, keyRowId: key.id, rateHeaders, run: (work) => runAsApiActor(actor, work) };
+}
 
 /**
  * A /api/v1 route handler. `scope` is the one the call needs (null: any live key — /me). The handler
@@ -175,59 +257,11 @@ const IDEMPOTENT = /^(POST|PATCH)$/;
 export function apiRoute(options: RouteOptions, handler: (call: ApiCall) => Promise<ApiAnswer>) {
   return async (req: Request, context?: RouteContext): Promise<Response> => {
     try {
-      const maintenance = await currentMaintenance();
-      if (maintenance.phase === "on") return failure(503, "maintenance", maintenance.message, undefined, { "retry-after": "300" });
-
-      const ip = normaliseIp(clientIpFrom(req.headers));
-      /**
-       * Security audit, 11 Nov 2026 (SEC-50): the address's lockout used to be checked before the key, so somebody
-       * else's wrong keys from a shared office or cloud address refused a good key too — and an address nobody could
-       * know shared one "unknown" bucket. Now the key is checked first: a good key is served whatever its address has
-       * done, and only a wrong one is held against the address (as the phone app's tokens are, src/lib/app/handler.ts).
-       * No address known, no lockout — one bucket for everybody would let anybody lock everybody out.
-       */
-      const lockKeys = ip ? [`${await tenantKey()}|api|${ip}`] : [];
-
-      // The key. A digest is always worked out, so a key ID that doesn't exist takes as long as one that does.
-      const token = parseBearer(req.headers.get("authorization"));
-      const key = token
-        ? await db.apiKey.findUnique({
-            where: { keyId: token.keyId },
-            select: {
-              id: true,
-              name: true,
-              keyId: true,
-              secretDigest: true,
-              scopes: true,
-              expiresAt: true,
-              revokedAt: true,
-              createdAt: true,
-              user: { select: { id: true, name: true, email: true, role: true, isSuperAdmin: true, active: true, kind: true, lockedAt: true, lockedUntil: true } },
-            },
-          })
-        : null;
-      const matches = await apiSecretMatches(token?.secret ?? "dzs_none", key?.secretDigest ?? "x".repeat(44));
+      const checked = await checkApiKey(req, options.scope);
+      if (!checked.ok) return checked.response;
+      const { actor, rateHeaders } = checked;
       const now = new Date();
-      // Never longer than a year from when it was made, whatever its own expiry says (security audit, 11 Nov 2026, SEC-25).
-      if (!token || !key || !matches || key.revokedAt || keyExpiry(key) <= now) {
-        const locked = lockoutState(lockKeys);
-        if (locked.lockedOut) return failure(429, "too_many_failures", "Too many wrong keys from this address — wait and try again.", undefined, { "retry-after": String(Math.max(1, locked.retryInSeconds)) });
-        recordFailure(lockKeys);
-        return UNAUTHORIZED();
-      }
-
-      // A key is a program on a computer, so a role that keeps people off computers keeps their keys off too; and the
-      // network it calls from is recorded as a browser's is (security review, 23 Oct 2026).
-      await noteNetworkFor(ip, key.user, { userAgent: req.headers.get("user-agent"), path: new URL(req.url).pathname }).catch(() => {});
-      const refusal = await personRefusal(key.user, ip, false, "COMPUTER");
-      if (refusal) return failure(403, "person_not_allowed", KEY_REFUSALS[refusal]);
-      // A key acts as its person only while they may still make keys: taking "Use the API" away stops the ones they made.
-      if (!(await can(key.user.id, "api.manage"))) return failure(403, "person_not_allowed", "The key's person may no longer use the API — whoever manages the workspace's roles took it away.");
-      if (options.scope && !key.scopes.includes(options.scope)) return failure(403, "insufficient_scope", `This key isn't allowed ${options.scope}. Give it that in Settings › Developers & API, or make a key that has it.`);
-
-      const used = await countCall(key.id, ip);
-      const rateHeaders = { "x-ratelimit-limit": String(API_RATE_PER_MINUTE), "x-ratelimit-remaining": String(Math.max(0, API_RATE_PER_MINUTE - used)) };
-      if (used > API_RATE_PER_MINUTE) return failure(429, "rate_limited", `More than ${API_RATE_PER_MINUTE} calls a minute from this key — wait a moment.`, undefined, { ...rateHeaders, "retry-after": "60" });
+      const key = { id: checked.keyRowId };
 
       const url = new URL(req.url);
       const raw = (await context?.params) ?? {};
@@ -251,10 +285,9 @@ export function apiRoute(options: RouteOptions, handler: (call: ApiCall) => Prom
         }
       }
 
-      const actor: ApiActor = { userId: key.user.id, name: key.user.name, email: key.user.email, role: key.user.role, keyId: key.keyId, keyName: key.name, scopes: key.scopes };
       let result: Response;
       try {
-        const out = await runAsApiActor(actor, () => handler({ req, url, params, actor, body: () => readBody(req) }));
+        const out = await checked.run(() => handler({ req, url, params, actor, body: () => readBody(req) }));
         const payload = out.page ? { data: out.data, page: out.page } : { data: out.data };
         result = answer(out.status ?? 200, payload, rateHeaders);
         if (holding) await db.apiIdempotency.update({ where: { id: holding }, data: { status: out.status ?? 200, body: payload as Prisma.InputJsonValue } });
