@@ -45,6 +45,7 @@ Placeholders like `[PRICING: to be filled by Deskzo team]` mark where Deskzo's o
 | marketing-campaigns-and-journeys.md | Mass mails, campaigns, approvals, campaign reports, journeys |
 | marketing-setup-templates-and-lists.md | Mail setup, templates, audiences, mailing lists, consent, suppression list |
 | marketing-forms-and-events.md | Forms, event invitations, RSVPs, surveys and leads from forms |
+| marketing-loyalty-and-offers.md | Loyalty & offers add-on: points on paid bills, coupons, rewards, birthday offers, referrals |
 | partners-vendors.md | Vendors, OEMs and distributors; onboarding and vendor codes |
 | partners-resellers.md | Resellers, partner tiers, special pricing, end customers, credit |
 | partners-commission-parties.md | Agents and referral partners you pay commission to |

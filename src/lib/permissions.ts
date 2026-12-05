@@ -616,6 +616,26 @@ export const PERMISSION_REGISTRY = [
       "Campaigns, journeys and what was sent to whom, including why somebody was left out. Read-only without the permissions above.",
     defaultRoles: ["MANAGEMENT", "SALES"],
   },
+  // Loyalty & offers (Phase 0 C, 5 Dec 2026 — src/lib/loyalty): a module that waits to be installed from the Marketplace.
+  {
+    key: "loyalty.view",
+    label: "See loyalty points and offers",
+    description: "Customers' points, what they earned and redeemed, and the coupons and rewards running. Read-only without the permissions below.",
+    defaultRoles: ["MANAGEMENT", "SALES", "ACCOUNTS"],
+  },
+  {
+    key: "loyalty.redeem",
+    label: "Take points and offers off a bill",
+    description: "Redeem a customer's points, apply a coupon or a personal code, or give a reward on a draft invoice — and take them off again. Needs editing the invoice as well.",
+    defaultRoles: ["MANAGEMENT", "SALES", "ACCOUNTS"],
+  },
+  {
+    key: "loyalty.manage",
+    label: "Run the loyalty programme",
+    description: "Set how points are earned, what they are worth and when they expire; create coupons and rewards with their limits; give or take points by hand; and give a customer a personal code.",
+    defaultRoles: ["MANAGEMENT"],
+    tier: "sensitive",
+  },
   {
     key: "access.approveDevices",
     label: "Approve devices",
@@ -1671,6 +1691,7 @@ export const PERMISSION_REGISTRY = [
   { key: "section.resellers", label: "Partners › Resellers", description: "See Resellers in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.commissionParties", label: "Partners › Commission Parties", description: "See Commission Parties in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.marketing", label: "Marketing › Marketing Automation", description: "See Marketing Automation in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
+  { key: "section.loyalty", label: "Marketing › Loyalty & offers", description: "See Loyalty & offers in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.forms", label: "Marketing › Forms & Events", description: "See Forms & Events in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.booking", label: "Sales › Booking pages", description: "See Booking pages in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.hr", label: "People › People (HR)", description: "See People (HR) in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
@@ -1799,6 +1820,7 @@ const GROUP_BY_PREFIX: Record<string, string> = {
   tasks: "Support",
   marketing: "Marketing",
   forms: "Marketing",
+  loyalty: "Marketing",
   forecast: "Sales & customers",
   wins: "Sales & customers",
   access: "Administration",

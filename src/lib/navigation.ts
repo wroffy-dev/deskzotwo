@@ -263,7 +263,7 @@ export function buildNavigation(access: NavAccess): VisibleNavSection[] {
 const ITEM_ORDER: Partial<Record<string, readonly string[]>> = {
   "My work": ["/notifications", "/approvals", "/tasks", "/help-desk", "/calendar", "/chat", "/notes"],
   Sales: ["/leads", "/contacts", "/companies", "/customers", "/forecast", "/wins", "/booking-pages", "/companies/duplicates", "/mail-log"],
-  Marketing: ["/marketing", "/marketing/send", "/marketing/journeys", "/marketing/forms", "/marketing/templates", "/marketing/audiences", "/marketing/lists", "/marketing/suppressions"],
+  Marketing: ["/marketing", "/marketing/send", "/marketing/journeys", "/marketing/forms", "/loyalty", "/loyalty/offers", "/loyalty/settings", "/marketing/templates", "/marketing/audiences", "/marketing/lists", "/marketing/suppressions"],
   Support: ["/tickets", "/tickets/inbox", "/inbox", "/customer-requests", "/feedback", "/customer-portal", "/tickets/load", "/inbox/reports", "/feedback/mine"],
   People: [
     "/people/overview", "/people/me", "/people", "/people/attendance", "/people/shifts", "/people/leave", "/people/reviews", "/people/learning", "/people/insurance", "/people/referrals", "/expenses", "/people/payroll", "/people/hiring", "/people/letters",

@@ -53,6 +53,8 @@ const KINDS: Record<string, readonly string[]> = {
   forms: ["InboundForm"],
   customer_portal: ["PortalLogin", "PortalSettings"],
   feedback: ["FeedbackRequest", "FeedbackResponse"],
+  // Loyalty & offers (Phase 0 C): a bill's points and codes are audited on the bill (documents); these are the module's own.
+  loyalty: ["LoyaltyMember", "LoyaltyOffer", "LoyaltyCode", "LoyaltyProgram"],
   projects: ["Project", "ProjectBillingMilestone", "ProjectCredential", "ProjectDocument", "ProjectType"],
   vault: ["VaultCredential"],
   cards: ["DigitalCard", "CardCampaign", "CardTemplate"],

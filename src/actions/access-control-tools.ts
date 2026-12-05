@@ -178,7 +178,7 @@ async function loadWorld(): Promise<World> {
   const byKey: Record<string, ModuleState> = {};
   for (const m of states) {
     modules.set(m.key, { key: m.key, label: m.label, core: m.core, viewPermission: m.viewPermission, entitled: m.entitled, switchedOn: m.switchedOn });
-    byKey[m.key] = { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn };
+    byKey[m.key] = { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn, offUntilInstalled: m.offUntilInstalled === true };
   }
   return { modules, states: byKey, maskingOn: masking.enabled, waiting };
 }

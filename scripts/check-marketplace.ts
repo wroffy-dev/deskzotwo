@@ -424,7 +424,8 @@ async function run(url: string) {
     await setModuleEnabled("feedback", false);
     await setModuleEnabled("site", false);
     const food = await actions.installIndustry("food_hospitality");
-    ok("Food & hospitality installs what it starts with that was off", food.ok && ["feedback", "site"].every((k) => food.data.installed.some((x) => x.key === k)) && food.data.notInPlan.length === 0, food);
+    // All but Loyalty & offers (Phase 0 C), which is sold separately and so not in Deskzo One.
+    ok("Food & hospitality installs what it starts with that was off", food.ok && ["feedback", "site"].every((k) => food.data.installed.some((x) => x.key === k)) && food.data.notInPlan.every((x) => x.key === "loyalty"), food);
     ok("…switched on", (await rowOf("feedback")) === true && (await rowOf("site")) === true);
     const none = await actions.installIndustry("zz_nowhere");
     ok("an unknown industry is refused", !none.ok);

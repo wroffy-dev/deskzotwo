@@ -58,6 +58,9 @@ export const SETUP_MODELS = {
     "Resource", "ReservationPage",
     // The loyalty tiers' rules (owner, 31 Oct 2026): how selling is judged, not a record of it.
     "LoyaltySettings",
+    // Loyalty & offers (Phase 0 C): the programme's rules and its coupons and rewards are how it's set up; the members,
+    // their points, codes and what was taken off bills are records, below.
+    "LoyaltyProgram", "LoyaltyOffer",
     // How renewals are chased, and the list Installed elsewhere files things under (its starter rows: data-reset.ts).
     "RenewalSettings", "ElsewhereCategoryOption",
     // The template the automatic renewal reminder uses.
@@ -251,6 +254,8 @@ export const RECORD_MODELS = [
   "MailReadLog",
   // Each customer's history with us (owner, 31 Oct 2026): worked out from the records above, so it goes with them.
   "CustomerStats",
+  // Loyalty & offers (Phase 0 C): customers' points and their ledger, personal codes, and offers taken off bills.
+  "LoyaltyMember", "LoyaltyEntry", "LoyaltyCode", "LoyaltyApplication",
   // Sales and collecting: what happened on leads, invoices and customers.
   "LeadAssignment", "LeadUsage", "LeadLimitWarning", "PaymentLink", "PaymentReminder", "PaymentReminderPause", "DocumentMailThread", "QuoteBillingStage",
   "VisitLocation", "TelephonyCall", "InstalledElsewhere", "ApprovalEvent", "RenderGrant", "RequestKey", "SavedReportView",

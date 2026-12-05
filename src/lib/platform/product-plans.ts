@@ -50,6 +50,8 @@ export const ADD_ON_PLAN_KEYS: Record<AddOnKey, string> = {
   inbox: "addon-customer-inbox",
   connect: "addon-connect",
   storage: "addon-storage",
+  // Loyalty & offers (Phase 0 C): priced by staff in the console's price book, as every plan is once made.
+  loyalty: "addon-loyalty",
 };
 
 /**

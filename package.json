@@ -284,6 +284,7 @@
     "check:zapier": "tsx scripts/check-zapier.ts",
     "check:marketplace": "tsx scripts/check-marketplace.ts",
     "check:reservations": "tsx scripts/check-reservations.ts",
+    "check:loyalty": "tsx scripts/check-loyalty.ts",
     "check:mcp": "tsx scripts/check-mcp.ts",
     "check:mcp-oauth": "tsx scripts/check-mcp-oauth.ts",
     "check:phone-app": "tsx scripts/check-phone-app.ts",

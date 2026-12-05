@@ -49,6 +49,9 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
     permissionsWaitingInstall(),
   ]);
   const roles = roleRows.ok ? roleRows.data : [];
+  const states: Record<string, ModuleState> = Object.fromEntries(
+    moduleStates.map((m) => [m.key, { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn, offUntilInstalled: m.offUntilInstalled === true }]),
+  );
   const role = roles.find((r) => r.key === sp.role) ?? roles.find((r) => r.key !== "ADMIN") ?? roles[0] ?? null;
 
   if (!asked && !role) {
@@ -171,7 +174,7 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
     roles: roles.map((r) => ({ id: r.key, name: r.active ? r.name : `${r.name} (switched off)` })),
     people,
     permissions,
-    moduleStates: Object.fromEntries(moduleStates.map((m) => [m.key, { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn }])),
+    moduleStates: states,
     scopes,
     hiddenPages,
     country: (await currentTenant()).country,
