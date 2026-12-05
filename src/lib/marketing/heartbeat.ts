@@ -50,6 +50,7 @@ import { fetchRatesInUse } from "@/lib/finance/rates";
 import { fillWebsitesFromEmail } from "@/lib/companies/website-from-email";
 import { tenantOrigin } from "@/lib/tenancy/resolve";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
+import { runLoyaltyDaily } from "@/lib/loyalty/daily";
 import type { TickResult } from "@/lib/marketing/tick";
 import { sweepWebActivity } from "@/lib/inbox/activity";
 import { openDueJobs } from "@/lib/service-cycles/server";
@@ -438,6 +439,16 @@ export async function runHeartbeat() {
       })
     : null;
   /**
+   * Loyalty & offers (Phase 0 C — src/lib/loyalty/daily.ts): points past their day expire, a paid bill that missed its
+   * points earns them, and offers on cancelled or deleted bills go back. Once a day, only where the module is installed.
+   */
+  const loyalty = (await moduleAvailableForTenant("loyalty").catch(() => false))
+    ? await runLoyaltyDaily().catch((err) => {
+        console.error("loyalty daily round failed", err);
+        return null;
+      })
+    : null;
+  /**
    * Exchange rates (src/lib/finance/rates.ts, owner 30 Oct 2026): the day's rate for each currency the workspace's
    * customers, vendors and documents use, fetched about once a day and kept — never over one somebody typed.
    */
@@ -508,6 +519,7 @@ export async function runHeartbeat() {
     elsewhereRemindersRaised: elsewhereReminders?.raised ?? 0,
     customerRenewalReminders: customerReminders?.sent ?? 0,
     customerStatsRefreshed: customerStats?.refreshed ?? 0,
+    loyaltyPointsExpired: loyalty?.expired ?? 0,
     exchangeRatesFetched: exchangeRates?.fetched ?? 0,
     zohoPullsWorked: zohoPull?.worked ?? 0,
     zohoNightly: zohoNightly?.started ? `started, since ${zohoNightly.started}` : zohoNightly?.imported === undefined ? null : zohoNightly.imported ? "imported" : "importing",

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BedDouble, CalendarCheck, CalendarClock, Gift, GraduationCap, LayoutGrid, Receipt, Search, ShoppingBag, Ticket, UtensilsCrossed, Wrench, type LucideIcon } from "lucide-react";
+import { BedDouble, CalendarCheck, CalendarClock, GraduationCap, LayoutGrid, Receipt, Search, ShoppingBag, Ticket, UtensilsCrossed, Wrench, type LucideIcon } from "lucide-react";
 import { installIndustry, installModule, uninstallModule, type MarketplaceModule, type MarketplaceState, type MarketplaceView } from "@/actions/marketplace";
 import { getModuleDefinition, navGroupRank } from "@/lib/modules";
 import type { SoonModule, SoonModuleKey } from "@/lib/marketplace/catalogue";
@@ -35,7 +35,6 @@ const SOON_ICONS: Record<SoonModuleKey, LucideIcon> = {
   service_bookings: CalendarClock,
   reservations: CalendarCheck,
   packages: Ticket,
-  loyalty: Gift,
   menu_ordering: UtensilsCrossed,
   online_store: ShoppingBag,
   counter_sale: Receipt,

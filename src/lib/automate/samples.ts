@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { companyAccess, documentAccess, leadAccess, orderAccess, paymentAccess, taskAccess, ticketAccess } from "@/lib/authz/access";
 import { workspaceClock } from "@/lib/time/workspace";
 import { customDateRows } from "@/lib/automate/custom-dates";
+import { LOYALTY_ANNIVERSARY, LOYALTY_BIRTHDAY, loyaltyOccasionSample } from "@/lib/loyalty/dates";
 import { eventAsOwner } from "@/lib/automate/trigger-reach";
 import { leadFacts } from "@/lib/automate/emit-leads";
 import { ticketFacts } from "@/lib/automate/emit-tickets";
@@ -157,6 +158,15 @@ export async function sampleTrigger(userId: string, type: string, now: Date = ne
       payload: { order: { ...facts.order, endDate: order!.endDate?.toISOString() ?? null }, company: { ...facts.company, ownerUserId: owner?.ownerUserId ?? null }, daysLeft: order!.endDate ? Math.round((order!.endDate.getTime() - day.getTime()) / DAY_MS) : null },
       about,
     };
+  }
+
+  // Loyalty & offers' birthdays and anniversaries (src/lib/loyalty/dates.ts): the soonest, on a customer the person sees.
+  if (type === LOYALTY_BIRTHDAY || type === LOYALTY_ANNIVERSARY) {
+    const sample = await loyaltyOccasionSample(type, clock.calendarDate(now));
+    if (!sample) return null;
+    const companyId = (sample.payload.company as { id: string }).id;
+    const payload = await eventAsOwner(userId, { recordType: "company", recordId: companyId, payload: sample.payload });
+    return payload ? { payload, about: sample.about } : null;
   }
 
   if (type === "custom_date.coming") {

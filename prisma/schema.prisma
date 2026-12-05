@@ -1480,6 +1480,8 @@ model Company {
   tdsCertificates     TdsCertificate[]     @relation("TdsCertificates")
   /// Its history with us and its loyalty tier, worked out daily (src/lib/customers/stats.ts; owner, 31 Oct 2026).
   customerStats       CustomerStats?
+  /// Its points and offers, once it has earned or been given any (Loyalty & offers, Phase 0 C — src/lib/loyalty).
+  loyaltyMember       LoyaltyMember?
   /// What it uses that it didn't buy from us — another reseller's firewall, a maker's own subscription (owner, 2 Nov 2026).
   installedElsewhere  InstalledElsewhere[]
   /// The Insights tab (owner, 30 Nov 2026 — src/lib/customers/insights): remarks, the news watch, news found.
@@ -5291,6 +5293,232 @@ model LoyaltySettings {
   updatedAt            DateTime  @updatedAt
 
   @@map("loyalty_settings")
+}
+
+// ─── Loyalty & offers (Phase 0 C, 5 Dec 2026 — src/lib/loyalty) ─────────────────────────────────────────
+// Points on paid bills, redeemed as a discount; coupons and rewards with limits; birthday and anniversary codes;
+// referrals. A module that waits to be installed (`offUntilInstalled`): a workspace that never installs it has these
+// tables empty. Not the loyalty *tiers* above, which are worked out from a customer's history and stay as they are.
+
+/**
+ * The points programme's settings (Loyalty › Settings). One row, "default", made the first time the programme is used;
+ * `startedAt` is then, so bills paid before the module was installed never earn.
+ */
+model LoyaltyProgram {
+  id                 String   @id @default("default")
+  /** Points for every ₹100 of a paid bill's value before tax. */
+  pointsPer100       Decimal  @default(5) @db.Decimal(10, 2)
+  /** What one point takes off a bill, in rupees. */
+  pointValue         Decimal  @default(0.25) @db.Decimal(10, 4)
+  /** The fewest points redeemed at once. */
+  minRedeemPoints    Int      @default(100)
+  /** The most of a bill (before tax) points may pay for, in percent. */
+  maxRedeemPercent   Int      @default(50)
+  /** Days points last from the day they are earned; 0 is never. */
+  expiryDays         Int      @default(365)
+  /** Points a customer earns when somebody they referred has a first bill paid. */
+  referrerPoints     Int      @default(100)
+  /** Points the referred customer gets with that first bill, on top of the bill's own. */
+  referredPoints     Int      @default(0)
+  /** The offers given as a personal code on a birthday and on an anniversary (Automate's date triggers). */
+  birthdayOfferId    String?
+  anniversaryOfferId String?
+  startedAt          DateTime @default(now())
+  updatedById        String?
+  updatedAt          DateTime @updatedAt
+
+  @@map("loyalty_programs")
+}
+
+/**
+ * A customer in the programme — a company, a walk-in included (a CONSUMER company with one contact). Made when it first
+ * earns, is given points or a code, or has its birthday or a referrer noted.
+ */
+model LoyaltyMember {
+  id                 String              @id @default(cuid())
+  companyId          String              @unique
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /** Points to spend now: the sum of its entries, kept here so a bill and a list read one figure. */
+  pointsBalance      Int                 @default(0)
+  /** Every point it has earned, by bills, referrals and by hand. */
+  pointsEarned       Int                 @default(0)
+  /** The code it gives a friend: the friend's first paid bill earns it points. */
+  referralCode       String              @unique
+  referredById       String?
+  referredBy         LoyaltyMember?      @relation("LoyaltyReferral", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals          LoyaltyMember[]     @relation("LoyaltyReferral")
+  /** When the referrer was given its points for this one. */
+  referralRewardedAt DateTime?
+  /** Typed days; the day and month are what count. */
+  birthday           DateTime?           @db.Date
+  anniversary        DateTime?           @db.Date
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  entries            LoyaltyEntry[]
+  codes              LoyaltyCode[]
+
+  @@index([birthday])
+  @@index([anniversary])
+  @@map("loyalty_members")
+}
+
+enum LoyaltyEntryKind {
+  /** A paid bill's points. */
+  EARN
+  /** Somebody it referred had a first bill paid — or, for the newcomer, its welcome. */
+  REFERRAL
+  /** Given or taken by hand, with a reason. */
+  ADJUST
+  /** Taken off a bill. */
+  REDEEM
+  /** Put back: the bill they were taken off was cancelled or deleted, or they were taken off it again. */
+  RESTORE
+  /** A paid bill went back to unpaid: what is left of its points is taken back. */
+  REVERSE
+  EXPIRE
+}
+
+/**
+ * The points ledger: every change to a member's points, signed. A credit (EARN, REFERRAL, an ADJUST up) is a lot with
+ * what is `remaining` of it and when it `expiresAt`; a REDEEM takes from the lots that expire soonest and says which in
+ * `lots`, so a RESTORE puts the same points back with the same expiry.
+ */
+model LoyaltyEntry {
+  id          String           @id @default(cuid())
+  memberId    String
+  member      LoyaltyMember    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind        LoyaltyEntryKind
+  points      Int
+  remaining   Int              @default(0)
+  expiresAt   DateTime?
+  /** The bill it was earned on or taken off. */
+  documentId  String?
+  /** A once-only fact: "earn:<documentId>", "referral:<memberId>". */
+  key         String?          @unique
+  /** On a REDEEM: [{ id, points }], the lots it took from. */
+  lots        Json?
+  note        String?
+  createdById String?
+  createdAt   DateTime         @default(now())
+
+  @@index([memberId, createdAt])
+  @@index([expiresAt])
+  @@index([documentId])
+  @@map("loyalty_entries")
+}
+
+enum LoyaltyOfferKind {
+  /** A code quoted at the counter. */
+  COUPON
+  /** Bought with points, picked from the list. */
+  REWARD
+}
+
+enum LoyaltyDiscountKind {
+  PERCENT
+  AMOUNT
+}
+
+/**
+ * A coupon or a reward: what it takes off a bill (before tax), when it can be used, and how often — in all and by one
+ * customer. Uses are its applications to bills not taken off again.
+ */
+model LoyaltyOffer {
+  id               String               @id @default(cuid())
+  kind             LoyaltyOfferKind
+  name             String
+  description      String?
+  /** What a customer quotes, upper case. None on a reward, or on an offer only ever given as personal codes. */
+  code             String?              @unique
+  discountKind     LoyaltyDiscountKind
+  discountValue    Decimal              @db.Decimal(12, 2)
+  /** The most a percent off takes off a bill. */
+  maxDiscount      Decimal?             @db.Decimal(12, 2)
+  /** The bill before tax must come to at least this. */
+  minBill          Decimal?             @db.Decimal(12, 2)
+  /** A reward's price in points. */
+  pointsCost       Int?
+  validFrom        DateTime?
+  validUntil       DateTime?
+  /** Uses in all; null is no limit. */
+  usageLimit       Int?
+  /** Uses by one customer; null is no limit. */
+  perCustomerLimit Int?
+  /** How long a personal code for it lasts (a birthday's), in days. */
+  codeValidDays    Int                  @default(30)
+  active           Boolean              @default(true)
+  createdById      String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  codes            LoyaltyCode[]
+  applications     LoyaltyApplication[]
+
+  @@map("loyalty_offers")
+}
+
+enum LoyaltyCodeReason {
+  BIRTHDAY
+  ANNIVERSARY
+  /** Given to one customer by hand. */
+  GIVEN
+}
+
+/** A code only one customer can use, for an offer: a birthday's, an anniversary's, or one given by hand. Used once. */
+model LoyaltyCode {
+  id           String               @id @default(cuid())
+  offerId      String
+  offer        LoyaltyOffer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  memberId     String
+  member       LoyaltyMember        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  code         String               @unique
+  reason       LoyaltyCodeReason
+  /** "birthday:2026": one a year for each occasion. */
+  occasion     String?
+  validUntil   DateTime?
+  createdById  String?
+  createdAt    DateTime             @default(now())
+  applications LoyaltyApplication[]
+
+  @@unique([memberId, occasion])
+  @@map("loyalty_codes")
+}
+
+enum LoyaltyApplicationKind {
+  /** Points redeemed for money off. */
+  POINTS
+  /** A coupon, a personal code or a reward. */
+  OFFER
+}
+
+/**
+ * Points or an offer taken off a draft invoice, before tax, as a discount spread over its lines
+ * (src/lib/gst-engine.ts `offers`). Released — points back, not a use — when the bill is cancelled, deleted or moved
+ * to another customer, or it is taken off again.
+ */
+model LoyaltyApplication {
+  id          String                 @id @default(cuid())
+  documentId  String
+  companyId   String
+  kind        LoyaltyApplicationKind
+  offerId     String?
+  offer       LoyaltyOffer?          @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  codeId      String?
+  code        LoyaltyCode?           @relation(fields: [codeId], references: [id], onDelete: SetNull)
+  /** Points it spends: those redeemed, or a reward's price. */
+  points      Int                    @default(0)
+  /** What it takes off the bill before tax, as last worked out. */
+  amount      Decimal                @default(0) @db.Decimal(12, 2)
+  /** The REDEEM entry its points were taken by. */
+  entryId     String?
+  releasedAt  DateTime?
+  releasedWhy String?
+  createdById String?
+  createdAt   DateTime               @default(now())
+
+  @@index([documentId])
+  @@index([offerId, companyId])
+  @@index([codeId])
+  @@map("loyalty_applications")
 }
 
 model CollectionSettings {

@@ -684,6 +684,13 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   NetworkAddress: { disposition: "excluded", reason: "A cache of addresses and their looked-up places, rebuilt as people sign in. Nothing in it is a record of anything." },
   CustomerStats: { disposition: "excluded", reason: "A cache of each customer's history with us and its loyalty tier (owner, 31 Oct 2026), worked out daily from the orders, invoices and payments that are exported themselves." },
   LoyaltySettings: { disposition: "specification", reason: "Configuration rather than records: the numbers each loyalty tier is decided by (Settings › Customer loyalty). Described in the workflow specification." },
+  // Loyalty & offers (Phase 0 C — src/lib/loyalty).
+  LoyaltyProgram: { disposition: "specification", reason: "Configuration rather than records: how points are earned, what they are worth and when they expire (Loyalty › Settings). Described in the workflow specification." },
+  LoyaltyOffer: { disposition: "specification", reason: "Configuration rather than records: the coupons and rewards running, with their dates and limits. Described in the workflow specification, to be set up again in the target's own loyalty tool." },
+  LoyaltyMember: { disposition: "archive", reason: "Each customer's points balance, birthday and referrer. Exported to the archive bundle: no target CRM loads another system's points, and what a customer is owed has to be honoured from the record." },
+  LoyaltyEntry: { disposition: "archive", reason: "Immutable history: every point earned, redeemed and expired. Exported to the archive bundle with the bills it names; no target CRM has a place for it." },
+  LoyaltyCode: { disposition: "archive", reason: "Personal codes given to customers (birthdays, anniversaries, by hand) and whether they were used. Exported to the archive bundle; codes don't work anywhere else." },
+  LoyaltyApplication: { disposition: "archive", reason: "What points and offers were taken off which bill. Already in the bills' own discounts, which are exported; kept in the archive bundle as their history." },
   RoleAccessPolicy: { disposition: "specification", reason: "Who may sign in on what and from where, per role. Configuration, and keyed on roles by id — rebuilt deliberately rather than loaded." },
   PasswordResetToken: { disposition: "excluded", reason: "One-hour links to set a new password — secrets, and gone within the hour anyway." },
   SignIn: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },

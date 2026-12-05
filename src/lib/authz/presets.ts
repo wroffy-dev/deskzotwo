@@ -587,6 +587,10 @@ export const ROLE_PRESETS: RolePreset[] = [
       "marketing.viewAll",
       "forms.create",
       "forms.manageAll",
+      // Loyalty & offers (Phase 0 C): the programme's rates, coupons and rewards are a marketing manager's.
+      "loyalty.view",
+      "loyalty.redeem",
+      "loyalty.manage",
       "feedback.request",
       "feedback.viewAll",
       "contacts.viewRestricted",

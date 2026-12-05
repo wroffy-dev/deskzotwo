@@ -9,7 +9,7 @@ import { ACCESS_MODULES } from "@/lib/staff/access-modules";
 import { hiddenPagesOfRole } from "@/lib/staff/hidden-pages";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import { workspaceClock } from "@/lib/time/workspace";
-import { permissionModules } from "@/lib/staff/permission-modules";
+import { hiddenUntilInstalled, permissionModules, permissionModulesOf, type ModuleState } from "@/lib/staff/permission-modules";
 import { listRolesForScreen } from "@/actions/role";
 import { effectivePermissionsFor, getPermissionMatrix } from "@/actions/permission";
 import { userPermissionOverrides } from "@/actions/access";
@@ -47,6 +47,9 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
       : null,
   ]);
   const roles = roleRows.ok ? roleRows.data : [];
+  const states: Record<string, ModuleState> = Object.fromEntries(
+    moduleStates.map((m) => [m.key, { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn, offUntilInstalled: m.offUntilInstalled === true }]),
+  );
   const role = roles.find((r) => r.key === sp.role) ?? roles.find((r) => r.key !== "ADMIN") ?? roles[0] ?? null;
 
   if (!asked && !role) {
@@ -151,6 +154,9 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
     hiddenPages = hidden;
   }
 
+  // A module waiting to be installed from the Marketplace has no permissions here until it is (src/lib/staff/permission-modules.ts).
+  permissions = permissions.filter((p) => !hiddenUntilInstalled(permissionModulesOf(p.key, states), states));
+
   // Which of the two keys that open these screens the viewer holds *through their role*: locked on
   // their own role, as `assertKeepsOwnAccessAdmin` would refuse taking them away.
   const ownAccessThroughRole = OWN_ACCESS_KEYS.filter((key) => {
@@ -166,7 +172,7 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
     roles: roles.map((r) => ({ id: r.key, name: r.active ? r.name : `${r.name} (switched off)` })),
     people,
     permissions,
-    moduleStates: Object.fromEntries(moduleStates.map((m) => [m.key, { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn }])),
+    moduleStates: states,
     scopes,
     hiddenPages,
     country: (await currentTenant()).country,

@@ -4,6 +4,7 @@ import { emitInvoicePaid } from "@/lib/automate/emit-records";
 import { settleInvoice, settledStatus } from "@/lib/receivables";
 import { syncBillingMilestones } from "@/lib/projects/billing-sync";
 import { writeOffsFor } from "@/lib/receivables/write-off";
+import { loyaltyAfterSettlement } from "@/lib/loyalty/ledger";
 
 /**
  * Brings an invoice's stored status back in line with what has actually been settled against it.
@@ -57,6 +58,9 @@ export async function syncInvoiceStatus(invoiceId: string) {
       // For Automate's workflows: paid in full, the moment it becomes so — never when it was written off instead.
       if (next === "PAID" && writtenOff === 0) await emitInvoicePaid(tx, invoiceId, null);
     });
+    // Loyalty & offers (src/lib/loyalty/ledger.ts): points for a bill paid in full, back for one that no longer is.
+    // Nothing where the module isn't installed, and never a reason for this to fail.
+    if ((next === "PAID" && writtenOff === 0) || invoice.status === "PAID") await loyaltyAfterSettlement(invoiceId, next === "PAID" && writtenOff === 0);
   }
   // A project billing stage raised on this invoice follows it: paid, or back to invoiced.
   await syncBillingMilestones(invoiceId);

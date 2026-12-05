@@ -1,6 +1,6 @@
 # Deskzo Knowledge Base — Index
 
-79 knowledge files in Q&A format, written for Deskzo end users and admins, plus this index and `_open-questions.md`.
+80 knowledge files in Q&A format, written for Deskzo end users and admins, plus this index and `_open-questions.md`.
 Upload every file except `_open-questions.md` (which is for the Deskzo team) to Open WebUI Knowledge. This index can be uploaded too; it helps the assistant point people to the right topic.
 
 Placeholders like `[PRICING: to be filled by Deskzo team]` mark where Deskzo's own prices, policies, contact details and links belong.
@@ -45,6 +45,7 @@ Placeholders like `[PRICING: to be filled by Deskzo team]` mark where Deskzo's o
 | marketing-campaigns-and-journeys.md | Mass mails, campaigns, approvals, campaign reports, journeys |
 | marketing-setup-templates-and-lists.md | Mail setup, templates, audiences, mailing lists, consent, suppression list |
 | marketing-forms-and-events.md | Forms, event invitations, RSVPs, surveys and leads from forms |
+| marketing-loyalty-and-offers.md | Loyalty & offers add-on: points on paid bills, coupons, rewards, birthday offers, referrals |
 | partners-vendors.md | Vendors, OEMs and distributors; onboarding and vendor codes |
 | partners-resellers.md | Resellers, partner tiers, special pricing, end customers, credit |
 | partners-commission-parties.md | Agents and referral partners you pay commission to |

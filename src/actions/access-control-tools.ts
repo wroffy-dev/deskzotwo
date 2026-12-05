@@ -10,7 +10,7 @@ import { ACCESS_ACTIONS, ACCESS_RECORDS, accessRecordDefinition, explainAccess, 
 import { LEVEL_WORDS, UNDER } from "@/lib/authz/level-order";
 import { ACCESS_MODULES, accessModule, actionRowsOf, isSectionKey, moduleOfPermission, moduleStanding, RECORD_VIEW_KEY, type ModuleIcon, type ModuleStanding } from "@/lib/staff/access-modules";
 import { rowAllowed, type AccessFacts } from "@/lib/staff/access-explain";
-import { moduleNote, permissionModules, type ModuleState } from "@/lib/staff/permission-modules";
+import { hiddenUntilInstalled, moduleNote, permissionModules, permissionModulesOf, type ModuleState } from "@/lib/staff/permission-modules";
 import {
   closedPolicy,
   describePolicy,
@@ -176,7 +176,7 @@ async function loadWorld(): Promise<World> {
   const byKey: Record<string, ModuleState> = {};
   for (const m of states) {
     modules.set(m.key, { key: m.key, label: m.label, core: m.core, viewPermission: m.viewPermission, entitled: m.entitled, switchedOn: m.switchedOn });
-    byKey[m.key] = { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn };
+    byKey[m.key] = { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn, offUntilInstalled: m.offUntilInstalled === true };
   }
   return { modules, states: byKey, maskingOn: masking.enabled };
 }
@@ -845,6 +845,8 @@ export async function compareSubjects(aRef?: string, bRef?: string): Promise<Com
   const rows: CompareRow[] = [];
 
   for (const def of PERMISSIONS) {
+    // A module waiting to be installed from the Marketplace isn't compared until it is, as the matrix leaves it out.
+    if (hiddenUntilInstalled(permissionModulesOf(def.key, world.states), world.states)) continue;
     const pa = a.perm.get(def.key) ?? NOT_HELD;
     const pb = b.perm.get(def.key) ?? NOT_HELD;
     const say = (p: PermFact): CompareAnswer => ({ text: answer(p.held), on: p.held, tone: p.held ? "green" : "red", src: SRC_WORDS[p.via](p.held), why: p.why });

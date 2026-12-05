@@ -477,7 +477,8 @@ async function main() {
     const E3 = await makeTenant("zzprod-e3", "IN", "INR");
     await plans.setWorkspacePlans(E3, [{ planKey: "deskzo-one", quantity: 1 }], ACTOR);
     const e3 = await ent.computeEntitlements(E3);
-    ok("Deskzo One: every module", e3.all && rules.entitledModuleKeys(e3, "IN").length === modules.MODULE_REGISTRY.length);
+    // Every module but those sold separately (Loyalty & offers, Phase 0 C): those come only as an add-on.
+    ok("Deskzo One: every module", e3.all && rules.entitledModuleKeys(e3, "IN").length === modules.MODULE_REGISTRY.filter((m) => !m.soldSeparately).length && !rules.moduleEntitled(e3, "IN", "loyalty"));
     const E4 = await makeTenant("zzprod-e4", "AE", "AED");
     await plans.setWorkspacePlans(E4, [{ planKey: "deskzo-one", quantity: 1 }], ACTOR);
     const e4 = await ent.computeEntitlements(E4);

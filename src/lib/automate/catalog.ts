@@ -9,7 +9,7 @@ import type { ActionRisk } from "@/lib/automate/action-types";
 import { connectorLevelOf, connectorRefusal } from "@/lib/automate/limits";
 import { limitsHere } from "@/lib/automate/usage";
 import { getModuleDefinition } from "@/lib/modules";
-import { switchedOn } from "@/lib/modules-access";
+import { moduleAvailableForTenant } from "@/lib/modules-access";
 
 /**
  * Everything the builder offers (Deskzo Automate, Phase 3), as plain data for the browser: the
@@ -60,11 +60,14 @@ const GROUPS: Record<string, string> = { schedule: "Time", manual: "Time", webho
 
 type JsonProp = { type?: string; enum?: string[]; default?: unknown; minimum?: number; maximum?: number; maxLength?: number; format?: string; items?: JsonProp };
 
-/** The triggers whose module waits to be installed from Settings › Marketplace and isn't (`offUntilInstalled`). */
+/**
+ * The triggers whose module waits to be installed from Settings › Marketplace (`offUntilInstalled`) and isn't — or is
+ * switched on but no longer in the plan (a paid add-on given up), which leaves it as unusable as never installed.
+ */
 export async function triggersWaitingToInstall(): Promise<Set<string>> {
   const out = new Set<string>();
   for (const t of TRIGGERS) {
-    if (t.module && getModuleDefinition(t.module)?.offUntilInstalled && !(await switchedOn(t.module))) out.add(t.type);
+    if (t.module && getModuleDefinition(t.module)?.offUntilInstalled && !(await moduleAvailableForTenant(t.module))) out.add(t.type);
   }
   return out;
 }

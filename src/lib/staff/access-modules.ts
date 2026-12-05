@@ -166,7 +166,8 @@ export const ACCESS_MODULES: readonly AccessModule[] = [
     records: [],
     keys: [],
     groups: ["Marketing"],
-    sections: ["section.marketing", "section.forms"],
+    // Loyalty & offers' (Phase 0 C) menu switch beside Marketing's: its keys are in the Marketing group.
+    sections: ["section.marketing", "section.forms", "section.loyalty"],
   },
   {
     key: "people",

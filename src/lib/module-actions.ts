@@ -213,6 +213,9 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "finance.ts": ["accounting"],
   "forecast.ts": ["forecast"],
   "forms.ts": ["forms"],
+  // Loyalty & offers (Phase 0 C — src/lib/loyalty): its own pages, and the panel on a sales invoice (loyalty-bill.ts).
+  "loyalty.ts": ["loyalty"],
+  "loyalty-bill.ts": ["loyalty"],
   "geo.ts": "core",
   "handover.ts": "core",
   "help.ts": "core",
@@ -493,6 +496,12 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
  * on an action used outside them that asks for the section.
  */
 export const SHARED_ACTIONS: Record<string, string> = {
+  // The Loyalty & offers panel on a sales invoice (Phase 0 C), shown only where the module is open to the person.
+  "loyalty-bill.ts billLoyaltyView": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts redeemPointsOnBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts applyCodeOnBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts applyRewardOnBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts removeFromBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
   "lead-unmask.ts unmaskLead": "\"Show\" on the contacts directory, commission parties and a company's page (contacts_library, commission_parties, companies)",
   "order-prices.ts fillMissingPrices": "the side rail's pro-rata tool (RailProrata), in every page's layout",
   "quick-lead.ts quickCreateLead": "the app's layout (CreateMenu)",

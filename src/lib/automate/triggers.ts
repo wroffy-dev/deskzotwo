@@ -57,6 +57,9 @@ export const TRIGGERS: readonly TriggerDefinition[] = [
   // Smart Lists (owner, 20 Nov 2026 — phase 3; src/lib/automate/emit-smart-lists.ts): a value in words, as the list shows it.
   { type: "smartlist.row_added", label: "A row is added to a Smart List", fields: ["list", "row", "addedVia", "addedBy"], event: true },
   { type: "smartlist.value_changed", label: "A column changes on a Smart List row", fields: ["list", "row", "column", "from", "to", "changedBy"], event: true },
+  // Loyalty & offers (Phase 0 C — src/lib/loyalty/dates.ts): a week ahead to the day, with the customer's personal code.
+  { type: "loyalty.birthday", label: "A customer's birthday is coming up (daily)", fields: ["member", "company", "contact", "offer", "occasion", "daysLeft"], event: true, module: "loyalty" },
+  { type: "loyalty.anniversary", label: "A customer's anniversary is coming up (daily)", fields: ["member", "company", "contact", "offer", "occasion", "daysLeft"], event: true, module: "loyalty" },
 ];
 
 export function triggerByType(type: string): TriggerDefinition | null {
@@ -88,6 +91,8 @@ const PARTS: Record<string, readonly Field[]> = {
   row: [f("id", "id"), f("title", "title")],
   column: [f("id", "id"), f("name", "name"), f("kind", "kind")],
   submission: [f("id", "id")],
+  member: [f("id", "id"), f("points", "points to spend"), f("referralCode", "referral code"), f("birthday", "birthday"), f("anniversary", "anniversary")],
+  offer: [f("code", "code"), f("name", "name"), f("description", "what it gives"), f("validUntil", "valid until")],
   visit: [f("path", "page"), f("title", "page title"), f("host", "site"), f("visits", "visits so far"), f("city", "city"), f("country", "country"), f("device", "device"), f("network", "network")],
   conversation: [
     f("id", "id"),
@@ -123,6 +128,9 @@ const LABELS: Record<string, string> = {
   changedBy: "Changed by",
   submission: "Response",
   conversation: "Conversation",
+  member: "Loyalty member",
+  offer: "Offer",
+  occasion: "Occasion (birthday or anniversary)",
   visit: "Visit",
   from: "From",
   to: "To",

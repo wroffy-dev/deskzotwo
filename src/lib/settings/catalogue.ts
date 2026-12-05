@@ -70,6 +70,7 @@ import {
   CalendarClock,
   MessageSquareMore,
   BookOpen,
+  Gift,
 } from "lucide-react";
 import { deskzoAppReady } from "@/lib/app/ready";
 import { workspaceCountry, workspacePack } from "@/lib/country-pack";
@@ -1081,6 +1082,17 @@ export const SETTINGS: SettingsSection[] = [
             icon: Star,
             permission: "marketing.manage",
             module: "marketing",
+            external: true,
+          },
+          {
+            // Loyalty & offers (Phase 0 C — src/lib/loyalty): only where it is installed.
+            key: "loyalty",
+            label: "Loyalty & offers",
+            description: "Points for every ₹100 of a paid bill, what a point is worth and when it expires, referrals, and the birthday and anniversary offers.",
+            href: "/loyalty/settings",
+            icon: Gift,
+            permission: "loyalty.manage",
+            module: "loyalty",
             external: true,
           },
         ],

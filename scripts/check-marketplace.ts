@@ -366,7 +366,9 @@ async function run(url: string) {
     const catalog = await builderCatalog(owner.id);
     const spec = catalog.triggers.find((t) => t.type === "zz_table.reserved");
     ok("Automate keeps its trigger for workflows that have it, but doesn't offer it", spec?.offered === false, spec);
-    ok("…while every other trigger is offered", catalog.triggers.filter((t) => t.type !== "zz_table.reserved").every((t) => t.offered === undefined));
+    // Loyalty & offers (Phase 0 C) is sold separately, so not in Deskzo One: its triggers wait too (scripts/check-loyalty.ts).
+    const loyaltyTriggers = new Set(TRIGGERS.filter((t) => t.module === "loyalty").map((t) => t.type));
+    ok("…while every other trigger is offered", catalog.triggers.filter((t) => t.type !== "zz_table.reserved" && !loyaltyTriggers.has(t.type)).every((t) => t.offered === undefined));
     const prompt = draftingSystemPrompt(new Set(["task.create"]), await triggersWaitingToInstall());
     ok("the AI drafting a workflow isn't told about it", !prompt.includes("zz_table.reserved") && prompt.includes("lead.created"));
 
@@ -420,7 +422,8 @@ async function run(url: string) {
     await setModuleEnabled("feedback", false);
     await setModuleEnabled("site", false);
     const food = await actions.installIndustry("food_hospitality");
-    ok("Food & hospitality installs what it starts with that was off", food.ok && ["feedback", "site"].every((k) => food.data.installed.some((x) => x.key === k)) && food.data.notInPlan.length === 0, food);
+    // All but Loyalty & offers (Phase 0 C), which is sold separately and so not in Deskzo One.
+    ok("Food & hospitality installs what it starts with that was off", food.ok && ["feedback", "site"].every((k) => food.data.installed.some((x) => x.key === k)) && food.data.notInPlan.every((x) => x.key === "loyalty"), food);
     ok("…switched on", (await rowOf("feedback")) === true && (await rowOf("site")) === true);
     const none = await actions.installIndustry("zz_nowhere");
     ok("an unknown industry is refused", !none.ok);
