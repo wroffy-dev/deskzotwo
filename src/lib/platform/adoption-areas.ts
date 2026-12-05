@@ -52,6 +52,7 @@ const KINDS: Record<string, readonly string[]> = {
   forms: ["InboundForm"],
   customer_portal: ["PortalLogin", "PortalSettings"],
   feedback: ["FeedbackRequest", "FeedbackResponse"],
+  digital_menu: ["DigitalMenuItem"],
   projects: ["Project", "ProjectBillingMilestone", "ProjectCredential", "ProjectDocument", "ProjectType"],
   vault: ["VaultCredential"],
   cards: ["DigitalCard", "CardCampaign", "CardTemplate"],

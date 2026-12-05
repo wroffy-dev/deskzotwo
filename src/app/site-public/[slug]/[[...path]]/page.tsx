@@ -5,6 +5,7 @@ import { cache } from "react";
 import { db } from "@/lib/db";
 import { moduleEntitled } from "@/lib/entitlements";
 import { liveSpec } from "@/lib/sites/content";
+import { siteLive } from "@/lib/sites/live-blocks";
 import { classifySiteHost } from "@/lib/sites/host";
 import { pageAt } from "@/lib/sites/spec";
 import { requestHost } from "@/lib/tenancy/host";
@@ -19,6 +20,9 @@ import { SiteView } from "@/components/sites/render";
  *
  * Shows only what was published (src/lib/sites/content.ts liveSpec) — never the draft — and only for a
  * workspace that is running and whose plan has the "site" module. Anything else is a plain 404.
+ *
+ * A business's own blocks (booking, menu, enquiry form) read what they show as the workspace, here, when the page is
+ * drawn (src/lib/sites/live-blocks.ts); one whose module isn't installed is left out.
  */
 
 type Params = { slug: string; path?: string[] };
@@ -30,10 +34,12 @@ const load = cache(async (slug: string, path: string[] | undefined) => {
   const tenant = await tenantBySlug(slug);
   if (!tenant || tenant.status !== "ACTIVE" || tenant.moving) return null;
   if (!moduleEntitled(tenant.entitlements, tenant.country, "site")) return null;
-  const live = await runAsTenant(tenant, () => liveSpec(db));
-  if (!live) return null;
-  const page = pageAt(live.spec, (path ?? []).join("/"));
-  return page ? { spec: live.spec, page } : null;
+  return runAsTenant(tenant, async () => {
+    const live = await liveSpec(db);
+    if (!live) return null;
+    const page = pageAt(live.spec, (path ?? []).join("/"));
+    return page ? { spec: live.spec, page, blocks: await siteLive(page) } : null;
+  });
 });
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
@@ -54,5 +60,5 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   const { slug, path } = await params;
   const found = await load(slug, path);
   if (!found) notFound();
-  return <SiteView spec={found.spec} page={found.page} />;
+  return <SiteView spec={found.spec} page={found.page} live={found.blocks} />;
 }

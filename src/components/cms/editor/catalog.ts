@@ -28,6 +28,8 @@ import {
   Route,
   Bot,
   UsersRound,
+  CalendarCheck,
+  UtensilsCrossed,
 } from "lucide-react";
 import { BLOCK_TYPES, type BlockPropsMap, type BlockType, type SiteBlock } from "@/components/site/blocks/types";
 import { DEFAULT_SITE_PAGES } from "@/components/site/defaults";
@@ -156,6 +158,11 @@ export const BLOCK_INFO: Record<BlockType, BlockInfo> = {
     icon: Grid3x3,
     group: "Sections",
   },
+  // A business's own website only (SITE_ONLY_BLOCK_TYPES): never offered on deskzo.com — listed because every type is.
+  booking: { label: "Booking", description: "A business's reservation page, as a button or on the page. Deskzo Sites only.", icon: CalendarCheck, group: "Live data and forms" },
+  menu: { label: "Menu", description: "A business's Digital menu, by category, with prices. Deskzo Sites only.", icon: UtensilsCrossed, group: "Live data and forms" },
+  plans: { label: "Plans", description: "Memberships, packages or courses with their prices. Deskzo Sites only.", icon: CreditCard, group: "Sections" },
+  enquiryForm: { label: "Enquiry form", description: "One of a business's own forms, whose answers make leads. Deskzo Sites only.", icon: Mail, group: "Live data and forms" },
 };
 
 export const BLOCK_GROUPS: BlockGroup[] = ["Top of page", "Sections", "Text", "Live data and forms"];
@@ -306,6 +313,11 @@ const STARTERS: { [K in BlockType]: () => BlockPropsMap[K] } = {
       heading: "Talk to us",
       items: [{ icon: "calendar", title: "Book a demo", body: "Twenty minutes, on your own data questions.", action: { kind: "link", label: "Pick a time", href: "/contact?topic=demo" } }],
     },
+  // A business's own website only (src/components/sites/site-editor.tsx starts its own); here because every type has one.
+  booking: () => ({ heading: "Book a table", display: "button", label: "Book a table" }),
+  menu: () => ({ heading: "Our menu", categories: [], showPrices: true, showSoldOut: true }),
+  plans: () => ({ heading: "Plans", items: [{ name: "Monthly", price: "₹1,500", period: "a month", features: [""] }] }),
+  enquiryForm: () => ({ heading: "Send us an enquiry", form: "", display: "embed" }),
 };
 
 /** A new block of `type`, with a fresh id. Call from an event handler (the id is random). */

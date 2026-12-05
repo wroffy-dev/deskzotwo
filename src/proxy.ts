@@ -236,8 +236,11 @@ function harden(response: NextResponse, pathname: string): NextResponse {
  */
 const OWN_POLICY = /^\/(platform-site\/|platform-cms\/|platform-console\/)?(media|brand|support-files)\//;
 
-/** The public pages a business's own website may show in a frame: a form's, a booking page's. */
-const framedOnWebsites = (pathname: string) => pathname.startsWith("/forms/") || pathname.startsWith("/book/");
+/**
+ * The public pages a business's own website may show in a frame: a form's, a booking page's — and a reservation page's
+ * (Phase 0 B), which a Deskzo Sites booking block frames (Phase 0 D, src/components/sites/render.tsx).
+ */
+const framedOnWebsites = (pathname: string) => pathname.startsWith("/forms/") || pathname.startsWith("/book/") || pathname.startsWith("/reserve/");
 
 function contentSecurityPolicyFor(pathname: string): string | null {
   if (OWN_POLICY.test(pathname)) return null;

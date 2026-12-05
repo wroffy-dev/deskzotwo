@@ -503,6 +503,7 @@ export type ModelDisposition = "archive" | "specification" | "excluded";
 export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition; reason: string }> = {
   Site: { disposition: "specification", reason: "The workspace's Deskzo Sites website (src/lib/sites): a design and its content as one document, with no counterpart in another CRM. Goes with the workspace's backups." },
   SiteRevision: { disposition: "archive", reason: "The website's published versions, frozen: history of what the public saw, exported to the archive bundle rather than migrated." },
+  DigitalMenuItem: { disposition: "specification", reason: "Which items are on the Digital menu (src/lib/digital-menu), marked veg, non-veg or egg and sold out or not: the menu's setup, over the catalogue's own items." },
   TallySettings: { disposition: "specification", reason: "How the Tally export is set up (src/lib/tally): where the books are kept and which Tally company." },
   TallyMaster: { disposition: "excluded", reason: "A copy of the company's own Tally masters, uploaded again whenever needed." },
   TallyMapping: { disposition: "specification", reason: "Which Tally ledger each Deskzo account, customer and item goes to — the Tally export's own setup." },

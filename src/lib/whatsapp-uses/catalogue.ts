@@ -7,16 +7,39 @@
  * fewer than all of them (the first ones), never more. A document goes in the template's Document header, so a template
  * for a document must have been approved with one.
  *
+ * Customer messages (owner, 5 Dec 2026 — Phase 0 D): what a consumer business sends its own customers — a booking
+ * confirmed, reminded or cancelled, a deposit received, an order ready, points earned, a membership ending, a fee due.
+ * Each belongs to the module that sends it (`modules`), and shows in the settings only once one of those is installed:
+ * a software reseller's settings look as they did. The modules send them; nothing here sends anything.
+ *
  * Pure: the settings screen shows this list and the server checks against it.
  */
 
-export const USE_KEYS = ["doc.quote", "doc.proforma", "doc.invoice", "pay.link", "remind.renewal", "remind.payment", "chase.payment", "remind.appointment"] as const;
+export const USE_KEYS = [
+  "doc.quote",
+  "doc.proforma",
+  "doc.invoice",
+  "pay.link",
+  "remind.renewal",
+  "remind.payment",
+  "chase.payment",
+  "remind.appointment",
+  // Customer messages (Phase 0 D).
+  "booking.confirmed",
+  "booking.reminder",
+  "booking.cancelled",
+  "deposit.received",
+  "order.ready",
+  "points.earned",
+  "membership.expiring",
+  "fee.due",
+] as const;
 export type UseKey = (typeof USE_KEYS)[number];
 export const isUseKey = (v: unknown): v is UseKey => typeof v === "string" && (USE_KEYS as readonly string[]).includes(v);
 
 export type UseDefinition = {
   key: UseKey;
-  group: "documents" | "reminders";
+  group: "documents" | "reminders" | "customers";
   label: string;
   /** Where it happens, in a line. */
   description: string;
@@ -28,6 +51,13 @@ export type UseDefinition = {
   automatic: boolean;
   /** A sample of the words, for an admin writing the template. */
   sample: string;
+  /**
+   * Shown, and switched on, only where one of these modules is installed — a customer message of an industry module.
+   * A key this build's registry doesn't know yet (a module still being built) counts as not installed.
+   */
+  modules?: readonly string[];
+  /** The category the template is submitted to Meta under. Every customer message is a utility one: about something the customer did. */
+  metaCategory?: "UTILITY" | "MARKETING";
 };
 
 export const USES: readonly UseDefinition[] = [
@@ -112,7 +142,112 @@ export const USES: readonly UseDefinition[] = [
     automatic: true,
     sample: "Hi {{1}}, a reminder of your {{2}} with {{4}} on {{3}}. To change it, use the link in your booking email.",
   },
+  // ─── Customer messages (Phase 0 D). Sent by their modules, each only to a customer who gave WhatsApp consent. ───
+  {
+    key: "booking.confirmed",
+    group: "customers",
+    label: "Booking confirmations",
+    description: "When a table, room or court is booked — online, or by staff — to the phone number the guest gave.",
+    values: ["Their first name", "What is booked (\"a table for 4\")", "When (their day and time)", "The business's name", "The link to change or cancel it (or \"–\")"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, your booking at {{4}} is confirmed: {{2}} on {{3}}. To change or cancel it: {{5}}",
+    modules: ["reservations", "service_bookings", "rooms"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "booking.reminder",
+    group: "customers",
+    label: "Booking reminders",
+    description: "Before a booking, to the phone number the guest gave.",
+    values: ["Their first name", "What is booked", "When (their day and time)", "The business's name", "The link to change or cancel it (or \"–\")"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, a reminder of your booking at {{4}}: {{2}}, {{3}}. To change or cancel it: {{5}}",
+    modules: ["reservations", "service_bookings", "rooms"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "booking.cancelled",
+    group: "customers",
+    label: "Booking cancellations",
+    description: "When a booking is cancelled, by the guest or the business, with what is refunded of a deposit.",
+    values: ["Their first name", "What was booked", "When it was for", "The business's name", "What is refunded (or \"–\")"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, your booking at {{4}} for {{2}} on {{3}} is cancelled. Refund: {{5}}",
+    modules: ["reservations", "service_bookings", "rooms"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "deposit.received",
+    group: "customers",
+    label: "Deposit received",
+    description: "When a deposit or advance is paid — online, or recorded at the counter — as its receipt.",
+    values: ["Their first name", "The amount", "What it is for", "The receipt's number", "The business's name"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, {{5}} has received your deposit of {{2}} for {{3}}. Receipt {{4}}. Thank you!",
+    modules: ["reservations", "service_bookings", "rooms"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "order.ready",
+    group: "customers",
+    label: "Order ready",
+    description: "When an order for pickup is ready, to the customer who placed it.",
+    values: ["Their first name", "The order's number", "Where to collect it (or \"–\")", "The business's name"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, your order {{2}} at {{4}} is ready. Collect it from {{3}}.",
+    modules: ["menu_ordering", "counter_sale"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "points.earned",
+    group: "customers",
+    label: "Points earned",
+    description: "When a paid bill earns loyalty points, with the new balance.",
+    values: ["Their first name", "The points earned", "The bill's number", "Their points balance", "The business's name"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, you earned {{2}} points on bill {{3}} at {{5}}. Your balance is {{4}} points.",
+    modules: ["loyalty"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "membership.expiring",
+    group: "customers",
+    label: "Membership ending",
+    description: "Before a membership or package ends, with the link to renew it.",
+    values: ["Their first name", "The membership or package", "When it ends", "Days left", "The link to renew it (or \"–\")"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, your {{2}} ends on {{3}}, {{4}} days from now. Renew it here: {{5}}",
+    modules: ["packages"],
+    metaCategory: "UTILITY",
+  },
+  {
+    key: "fee.due",
+    group: "customers",
+    label: "Fee reminders",
+    description: "Before a fee or an instalment is due, to whoever pays it.",
+    values: ["The payer's first name", "The student's name", "What the fee is for", "The amount due", "When it is due", "The pay-now link (or \"–\")"],
+    document: false,
+    automatic: true,
+    sample: "Hi {{1}}, {{4}} for {{2}}'s {{3}} is due on {{5}}. Pay online: {{6}}",
+    modules: ["courses"],
+    metaCategory: "UTILITY",
+  },
 ];
+
+/** The customer messages, for the settings and the checks. */
+export const CUSTOMER_USE_KEYS = USES.filter((u) => u.group === "customers").map((u) => u.key);
+
+/** Whether a use shows in this workspace's settings, given the modules installed there. A use of no module always does. */
+export function isUseShown(use: Pick<UseDefinition, "modules">, installed: ReadonlySet<string>): boolean {
+  return !use.modules?.length || use.modules.some((m) => installed.has(m));
+}
 
 export const whatsappUseDefinition = (key: UseKey): UseDefinition => USES.find((u) => u.key === key)!;
 

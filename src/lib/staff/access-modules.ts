@@ -124,7 +124,7 @@ export const ACCESS_MODULES: readonly AccessModule[] = [
     records: [],
     keys: ["products.edit", "products.delete", "catalog.manage"],
     groups: [],
-    sections: ["section.items"],
+    sections: ["section.items", "section.digitalMenu"],
   },
   {
     key: "projects",

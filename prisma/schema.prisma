@@ -4295,11 +4295,41 @@ model Item {
   unitConversions    ItemUnit[]
   stockDocumentLines StockDocumentLine[]
   currencyPrices     ItemPrice[]
+  /// On the Digital menu (src/lib/digital-menu), when it is.
+  digitalMenuItem    DigitalMenuItem?
 
   @@index([type])
   @@index([brandId])
   @@index([productFamilyId])
   @@map("items")
+}
+
+// ─── Digital menu (owner, 5 Dec 2026 — Phase 0 D, src/lib/digital-menu) ──────────────────────────────────
+// A view-only menu of the workspace's own items, shown on its website (the menu block) and, later, at the table.
+// A module off until installed, so a B2B workspace's table stays empty; the items themselves are untouched.
+
+/// How a dish is marked on an Indian menu: the green dot, the red one, or egg.
+enum MenuDiet {
+  VEG
+  NON_VEG
+  EGG
+}
+
+/// An item on the menu. A row is what puts it there; taking it off deletes the row and leaves the item as it was.
+model DigitalMenuItem {
+  id        String    @id @default(cuid())
+  itemId    String    @unique
+  item      Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  diet      MenuDiet?
+  /// Sold out for now: shown marked, or left out, as the menu block chooses.
+  soldOut   Boolean   @default(false)
+  /// Its place within its category, smallest first; then by name.
+  position  Int       @default(0)
+  addedById String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("digital_menu_items")
 }
 
 model LeadRequirement {

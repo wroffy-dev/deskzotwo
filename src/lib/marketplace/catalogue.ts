@@ -156,7 +156,7 @@ export const MARKETPLACE_INDUSTRIES: readonly MarketplaceIndustry[] = [
     label: "Food & hospitality",
     examples: "Bakeries, cloud kitchens, cafés, restaurants, caterers, homestays, boutique hotels",
     conversion: "Order, reserve a table, request a room or a catering quote",
-    modules: ["inbox", "marketing", "feedback", "site", "forms", "items", "sales_documents", "purchase_documents", "vendors", "payments", "hr", "payroll"],
+    modules: ["inbox", "marketing", "feedback", "site", "forms", "items", "digital_menu", "sales_documents", "purchase_documents", "vendors", "payments", "hr", "payroll"],
     templates: [],
     soon: ["menu_ordering", "reservations", "counter_sale", "loyalty", "rooms"],
   },

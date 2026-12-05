@@ -41,6 +41,8 @@ export const SETUP_MODELS = {
     "ItemCategory", "Brand", "ProductFamily", "Item", "ItemUnit", "ItemPrice", "UnitOfMeasure", "Warehouse", "Transporter",
     // The kinds of asset the register offers (Settings › Asset types; its starter rows: data-reset.ts), as the catalogue is.
     "AssetType",
+    // Which items are on the Digital menu, marked veg or not (Phase 0 D, src/lib/digital-menu): the catalogue's, kept with it.
+    "DigitalMenuItem",
   ],
   "How selling is set up": [
     "Industry", "CompanyTypeOption", "CustomerCategory", "CustomFieldDefinition", "LeadPipeline", "LeadStage", "PipelineAutomation",
