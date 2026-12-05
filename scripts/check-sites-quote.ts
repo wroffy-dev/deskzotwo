@@ -282,8 +282,10 @@ async function main(): Promise<void> {
 
   await part("B. The wiring", () => {
     const market = src("src/app/platform-site/sites/page.tsx");
-    const preview = src("src/app/platform-site/sites/[design]/[[...page]]/page.tsx");
-    ok("the marketplace and a design's preview open the configurator, for every design", /href=\{configureHref\(t\.key\)\}/.test(market) && /href=\{configureHref\(template\.key\)\}/.test(preview) && !/designSignupHref/.test(market + preview));
+    // A design has its own page and an interactive preview (check:sites-templates); both offer the configurator.
+    const design = src("src/app/platform-site/sites/[design]/page.tsx");
+    const preview = src("src/app/platform-site/sites/[design]/preview/[[...page]]/page.tsx");
+    ok("the marketplace, a design's page and its preview open the configurator, for every design", /href=\{configureHref\(t\.key\)\}/.test(market) && /href=\{configureHref\(t\.key\)\}/.test(design) && /configureHref=\{configureHref\(template\.key\)\}/.test(preview) && !/designSignupHref/.test(market + design + preview));
     ok("the signup page passes a quote on only as a reference", /if \(QUOTE_REFERENCE\.test\(quote\)\) query\.quote = quote;/.test(src("src/app/platform-site/signup/page.tsx")) && /quote=\{quoteFrom\(ctx\.searchParams\)\}/.test(src("src/components/site/blocks/signup-form.tsx")));
     const signup = src("src/actions/platform/signup.ts");
     ok("  signup checks it, keeps it on the pending signup, and binds it once the code is entered", /quoteForSignup\(controlDb\(\), quoteReference/.test(signup) && /siteQuoteId: quote\?\.ok \? quote\.quoteId : null/.test(signup) && /bindQuote\(controlDb\(\), pending\.siteQuoteId, tenantId\)/.test(signup));
