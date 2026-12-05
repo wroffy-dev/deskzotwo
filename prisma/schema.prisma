@@ -23904,10 +23904,14 @@ model Site {
   liveRevisionId     String?  @unique
   previousRevisionId String?
   publishedAt        DateTime?
+  /// What publishing waits for, if anything: "plan" for a premium version-2 design started before it was bought.
+  publishNeeds       String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   revisions SiteRevision[]
+  data      SiteData?
+  snapshots SiteDraftSnapshot[]
 
   @@map("sites")
 }
@@ -23927,4 +23931,34 @@ model SiteRevision {
 
   @@unique([siteId, number])
   @@map("site_revisions")
+}
+
+/// A version-2 site's business data (src/lib/sites/studio/data.ts): products, treatments, team, hours, booking and
+/// pickup rules. Saved apart from the pages, so publishing or rolling the pages back never changes it.
+model SiteData {
+  id          String   @id @default(cuid())
+  siteId      String   @unique
+  site        Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  data        Json
+  /// Bumped on every save: a save made from an older copy is refused.
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  @@map("site_data")
+}
+
+/// A copy of a version-2 draft as it was, for the editor's History: kept now and then, and before every AI change.
+model SiteDraftSnapshot {
+  id           String   @id @default(cuid())
+  siteId       String
+  site         Site     @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  draftVersion Int
+  doc          Json
+  label        String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@index([siteId, createdAt])
+  @@map("site_draft_snapshots")
 }

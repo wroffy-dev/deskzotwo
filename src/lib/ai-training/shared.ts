@@ -27,6 +27,7 @@ export const FEATURE_TEAMMATE: Record<AiFeature, TeammateKey> = {
   "copilot.chat": "deskzo",
   "copilot.escalate": "deskzo",
   "marketing.design": "deskzo",
+  "sites.edit": "deskzo",
   "automate.draft": "mira",
   "inbox.answer": "kabir",
   "research.brief": "ved",
