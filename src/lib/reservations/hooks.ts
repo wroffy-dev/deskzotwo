@@ -62,13 +62,16 @@ export type ReservationHooks = {
     | null;
 };
 
-/** Filled once session A's code is on this branch (see above). Each part on its own: a missing one is simply not used. */
+/**
+ * Filled now that session A's code is on this branch (6 Dec 2026 — Phase 0 A's walk-ins and deposits, imported when
+ * called so neither side pulls the other in). Each part on its own: a missing one is simply not used.
+ */
 export const RESERVATION_HOOKS: ReservationHooks = {
-  findOrCreateWalkIn: null,
-  createDeposit: null,
-  depositPayLink: null,
-  confirmDeposit: null,
-  cancelDeposit: null,
+  findOrCreateWalkIn: (input) => import("@/lib/walk-ins/server").then((m) => m.findOrCreateWalkIn(input)),
+  createDeposit: (input) => import("@/lib/deposits/server").then((m) => m.createDeposit(input)),
+  depositPayLink: (id, by) => import("@/lib/deposits/server").then((m) => m.depositPayLink(id, by)),
+  confirmDeposit: (id) => import("@/lib/deposits/server").then((m) => m.confirmDeposit(id)),
+  cancelDeposit: (input) => import("@/lib/deposits/server").then((m) => m.cancelDeposit(input)),
 };
 
 /** Deposits can be asked: a deposit can be made and paid by a link. */

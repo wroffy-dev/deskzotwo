@@ -65,6 +65,13 @@ const SOONEST_MS = 20 * 60_000;
 
 // ── The policy ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** How a change to the policy reads in Activity. */
+const TERM_LABELS: Record<keyof DepositTerms, string> = {
+  freeCancelHours: "All refunded up to (hours before)",
+  lateCancelKeepPercent: "Kept on a late cancellation (%)",
+  noShowKeepPercent: "Kept for a no-show (%)",
+};
+
 function termsError(t: DepositTerms): string | null {
   if (![t.freeCancelHours, t.lateCancelKeepPercent, t.noShowKeepPercent].every((n) => Number.isInteger(n))) return "Give whole numbers.";
   if (t.freeCancelHours < 0 || t.freeCancelHours > 24 * 60) return "Free cancellation is between 0 hours and 60 days before.";
@@ -96,7 +103,7 @@ export async function saveDepositPolicy(terms: DepositTerms, userId: string): Pr
     entityType: "DepositPolicy",
     entityId: "default",
     entityLabel: `Deposit refund policy: all back up to ${t.freeCancelHours} hours before, ${t.lateCancelKeepPercent}% kept later, ${t.noShowKeepPercent}% for a no-show`,
-    changes: (Object.keys(t) as (keyof DepositTerms)[]).filter((k) => before[k] !== t[k]).map((k) => ({ field: k, from: String(before[k]), to: String(t[k]) })),
+    changes: (Object.keys(t) as (keyof DepositTerms)[]).filter((k) => before[k] !== t[k]).map((k) => ({ field: k, label: TERM_LABELS[k], from: String(before[k]), to: String(t[k]) })),
   });
   return { ok: true };
 }
@@ -404,7 +411,10 @@ export type CancelDepositInput = {
   reason: string;
   at?: Date;
   noShow?: boolean;
-  /** How what's due back goes back: through Razorpay to where it came from, or recorded as paid back by `method`. */
+  /**
+   * How what's due back goes back: `throughGateway`, through Razorpay to where it came from when it was paid by a Razorpay
+   * link (`refundsOnline`) — a deposit paid any other way is then recorded as paid back by `method`, as it is without it.
+   */
   refund?: { throughGateway?: boolean; method?: PaymentMethod; reference?: string | null; refundedOn?: Date };
   /** Rupees the business keeps instead of what the terms say: 0 refunds all that's left. */
   keepOverride?: number;
@@ -457,7 +467,8 @@ export async function cancelDeposit(input: CancelDepositInput): Promise<{ ok: tr
       method,
       reference: tidy(input.refund?.reference, 120) || null,
       reason: `Deposit ${ref} cancelled: ${reason}`.slice(0, 300),
-      throughGateway: input.refund?.throughGateway === true,
+      // Back the way it came: through Razorpay when it was paid by its link, else recorded as paid back by hand.
+      throughGateway: input.refund?.throughGateway === true && deposit.refundsOnline,
       books: await moduleAvailableForTenant("accounting"),
       userId: input.userId,
     });

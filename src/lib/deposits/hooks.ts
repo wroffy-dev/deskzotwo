@@ -5,8 +5,9 @@ import type { DepositView } from "@/lib/deposits/view";
  * the deposit's `source.type`, run once after its payment is recorded — by link (the gateway's notice, the sweep, or
  * `confirmDeposit`) or by hand. A hook that throws is logged; the payment stands.
  *
- * Each entry imports its module when called, so this file never pulls a module in, nor makes an import cycle:
- *
- *   reservation: async (d) => (await import("@/lib/reservations/deposits")).onDepositPaid(d),
+ * Each entry imports its module when called, so this file never pulls a module in, nor makes an import cycle.
  */
-export const DEPOSIT_PAID: Record<string, (deposit: DepositView) => Promise<void>> = {};
+export const DEPOSIT_PAID: Record<string, (deposit: DepositView) => Promise<void>> = {
+  // A table or room booking's deposit (Phase 0 B): the reservation marked paid.
+  reservation: async (d) => (await import("@/lib/reservations/deposits")).onDepositPaid(d),
+};

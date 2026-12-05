@@ -11,6 +11,8 @@
  *      confirmDeposit — recorded once as a payment on account, posted to the books, its hook run once; paid at the
  *      counter; settled against a later invoice; cancelled — before it's paid, or refunded under its terms (through
  *      Razorpay, or by hand), the rest kept and settled against an invoice for it.
+ *   Then reservations (Phase 0 B) through these for real: a booking's guest made a walk-in, its deposit asked, paid at
+ *      Razorpay and the booking told, cancelled and refunded through Razorpay — or, paid in cash, refunded by hand.
  *   3. B2B as before: an invoice's pay-now link is made, paid and recorded as it always was; a link must have a document
  *      or a deposit; no walk-in option where walk-ins aren't offered.
  *
@@ -462,6 +464,60 @@ async function main() {
     payAtGateway((await db.paymentLink.findFirstOrThrow({ where: { depositId: d9!.id } })).providerLinkId);
     const cancel9 = await deposits.cancelDeposit({ depositId: d9!.id, reason: "Changed their mind", userId: counter.id });
     ok("paid at the moment it was cancelled: the payment recorded, then refunded under its terms", cancel9.ok && cancel9.refunded === 200 && cancel9.deposit.paymentId !== null && cancel9.deposit.state === "refunded", cancel9);
+
+    section("Reservations (Phase 0 B) through these, for real");
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const { RESERVATION_HOOKS } = require("../src/lib/reservations/hooks") as typeof import("../src/lib/reservations/hooks");
+    const bookings = require("../src/lib/reservations/deposits") as typeof import("../src/lib/reservations/deposits");
+    const { linkGuest } = require("../src/lib/reservations/guests") as typeof import("../src/lib/reservations/guests");
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    const hooks = [RESERVATION_HOOKS.findOrCreateWalkIn, RESERVATION_HOOKS.createDeposit, RESERVATION_HOOKS.depositPayLink, RESERVATION_HOOKS.confirmDeposit, RESERVATION_HOOKS.cancelDeposit];
+    ok("reservations' hooks are filled with these, and a paid deposit tells its reservation", hooks.every((h) => typeof h === "function") && typeof DEPOSIT_PAID.reservation === "function");
+    const tableAt = new Date(Date.now() + 72 * HOUR);
+    const booking = await db.reservation.create({
+      data: { source: "ONLINE", startsAt: tableAt, endsAt: new Date(tableAt.getTime() + 90 * 60_000), partySize: 4, guestName: "Anil Kapoor", guestPhone: "+91 99887 76655", guestConsent: { marketing: false, whatsapp: true, how: "FORM" } },
+      select: { id: true },
+    });
+    const linkedGuest = await linkGuest(booking.id, null);
+    const guestWalkIn = await walkIns.findWalkInByPhone("99887 76655");
+    ok(
+      "a booking's guest becomes a walk-in: by the booking page, WhatsApp yes, offers no, the booking as evidence",
+      !!linkedGuest && linkedGuest.companyId === guestWalkIn?.companyId && guestWalkIn.consent.whatsapp.status === "GIVEN" && guestWalkIn.consent.marketing.status === "NOT_GIVEN" && /Reservation R-\d+/.test(guestWalkIn.consent.whatsapp.evidence ?? ""),
+      guestWalkIn,
+    );
+    const askedFor = await bookings.askDeposit(booking.id, 800, null);
+    const depositRef = (await db.reservation.findUniqueOrThrow({ where: { id: booking.id }, select: { depositRef: true } })).depositRef;
+    const tableDeposit = depositRef ? await deposits.getDeposit(depositRef) : null;
+    ok(
+      "its deposit asked: a deposit for the booking on the guest's account, its link in the business's Razorpay",
+      askedFor?.amount === 800 && !!askedFor.payUrl?.startsWith("https://rzp.io/") && tableDeposit?.source?.type === "reservation" && tableDeposit.source.id === booking.id && tableDeposit.companyId === guestWalkIn?.companyId && /^Table for 4/.test(tableDeposit.purpose),
+      { askedFor, tableDeposit },
+    );
+    const tableLink = await db.paymentLink.findFirstOrThrow({ where: { depositId: depositRef! } });
+    payAtGateway(tableLink.providerLinkId);
+    await db.paymentLink.update({ where: { id: tableLink.id }, data: { checkedAt: new Date(Date.now() - 60_000) } });
+    await notice({ event: "payment_link.paid", payload: { payment_link: { entity: { id: tableLink.providerLinkId } } } });
+    ok("paid at Razorpay: the deposit paid, and the booking says so", (await deposits.getDeposit(depositRef!))?.status === "PAID" && !!(await db.reservation.findUniqueOrThrow({ where: { id: booking.id } })).depositPaidAt);
+    const refundsBefore = fake.refunds.size;
+    const dropped = await bookings.dropDeposit(booking.id, "Guest cancelled", false, counter.id);
+    ok("the booking cancelled three days ahead: all 800 back through Razorpay", dropped?.refunded === 800 && dropped.kept === 0 && fake.refunds.size === refundsBefore + 1 && [...fake.refunds.values()].at(-1)?.amount === 80000, dropped);
+
+    const soonAt = new Date(Date.now() + 2 * HOUR);
+    const booking2 = await db.reservation.create({
+      data: { startsAt: soonAt, endsAt: new Date(soonAt.getTime() + 90 * 60_000), partySize: 2, guestName: "Anil Kapoor", guestPhone: "+91 99887 76655", companyId: guestWalkIn!.companyId, contactId: guestWalkIn!.contactId },
+      select: { id: true },
+    });
+    await bookings.askDeposit(booking2.id, 400, counter.id);
+    const deposit2 = (await db.reservation.findUniqueOrThrow({ where: { id: booking2.id }, select: { depositRef: true } })).depositRef!;
+    const cashPaid = await deposits.recordDepositPaidByHand(deposit2, { method: "CASH" }, counter.id);
+    ok("paid in cash at the desk: the booking says so too", cashPaid.ok && !!(await db.reservation.findUniqueOrThrow({ where: { id: booking2.id } })).depositPaidAt);
+    const dropped2 = await bookings.dropDeposit(booking2.id, "Cancelled on the day", false, counter.id);
+    const cashBack = await db.customerRefund.findFirst({ where: { paymentId: cashPaid.ok ? cashPaid.deposit.paymentId! : "" }, select: { method: true, gatewayId: true, amount: true } });
+    ok(
+      "cancelled two hours ahead, paid in cash: 25% kept, the rest recorded as paid back in cash — there's no gateway to send it through",
+      dropped2?.refunded === 300 && dropped2.kept === 100 && cashBack?.method === "CASH" && cashBack.gatewayId === null && Number(cashBack.amount) === 300 && fake.refunds.size === refundsBefore + 1,
+      { dropped2, cashBack },
+    );
 
     section("3. B2B as before");
     const b2bInvoice = await invoice(business.id, 11800);

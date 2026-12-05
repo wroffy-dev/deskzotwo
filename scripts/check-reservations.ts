@@ -244,6 +244,10 @@ async function run(url: string) {
   const { runReservationReminders } = require("../src/lib/reservations/messages") as typeof import("../src/lib/reservations/messages");
   const { reservationsSource } = require("../src/lib/reservations/report") as typeof import("../src/lib/reservations/report");
   /* eslint-enable @typescript-eslint/no-require-imports */
+  // Phase 0 A's code is on this branch, so the hooks come filled (check:walk-ins drives them for real): emptied here to
+  // prove the side that works without them, and put back after the stand-ins below.
+  const wired = { ...RESERVATION_HOOKS };
+  Object.assign(RESERVATION_HOOKS, { findOrCreateWalkIn: null, createDeposit: null, depositPayLink: null, confirmDeposit: null, cancelDeposit: null });
 
   const ONE = tenantOf(url);
   const events = (type: string, recordId: string) => db.automationEvent.count({ where: { type, recordId } });
@@ -474,11 +478,7 @@ async function run(url: string) {
       const off = await staff.markReservation(withDep!.id, "CANCELLED", { reason: "Changed plans" });
       ok("cancelled: the deposit is cancelled, refunded through the gateway", off.ok && refunds.length === 1 && refunds[0]!.throughGateway === true && refunds[0]!.noShow === false, refunds);
     } finally {
-      RESERVATION_HOOKS.findOrCreateWalkIn = null;
-      RESERVATION_HOOKS.createDeposit = null;
-      RESERVATION_HOOKS.depositPayLink = null;
-      RESERVATION_HOOKS.confirmDeposit = null;
-      RESERVATION_HOOKS.cancelDeposit = null;
+      Object.assign(RESERVATION_HOOKS, wired);
     }
 
     section("Reminders");
