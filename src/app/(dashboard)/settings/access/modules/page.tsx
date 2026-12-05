@@ -9,7 +9,7 @@ import { ACCESS_MODULES } from "@/lib/staff/access-modules";
 import { hiddenPagesOfRole } from "@/lib/staff/hidden-pages";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import { workspaceClock } from "@/lib/time/workspace";
-import { permissionModules } from "@/lib/staff/permission-modules";
+import { permissionModules, type ModuleState } from "@/lib/staff/permission-modules";
 import { permissionsWaitingInstall } from "@/lib/staff/not-installed";
 import { listRolesForScreen } from "@/actions/role";
 import { effectivePermissionsFor, getPermissionMatrix } from "@/actions/permission";

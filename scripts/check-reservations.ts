@@ -283,7 +283,10 @@ async function run(url: string) {
     ok("its triggers aren't offered in Automate", catalog.triggers.filter((tr) => tr.type.startsWith("reservation.")).every((tr) => tr.offered === false));
     const waiting = await permissionsWaitingInstall();
     ok("its permissions aren't in the role editor", ["reservations.view", "reservations.manage", "reservations.setup", sectionPermission("reservations")].every((k) => waiting.has(k)), [...waiting]);
-    ok("…and nothing else is hidden", [...waiting].every((k) => k.startsWith("reservations.") || k === sectionPermission("reservations")), [...waiting]);
+    // Other install-only modules (loyalty, the digital menu, …) wait too; nothing of a module that is there does.
+    const installOnly = modules.MODULE_REGISTRY.filter((m) => m.offUntilInstalled).map((m) => m.key);
+    const ofInstallOnly = (k: string) => installOnly.some((m) => k === sectionPermission(m)) || (permissionModules(k).length > 0 && permissionModules(k).every((m) => installOnly.includes(m)));
+    ok("…and nothing else is hidden", [...waiting].every(ofInstallOnly), [...waiting]);
     ok("the desk's actions refuse", (await refused(() => staff.reservationDay())) && (await refused(() => staff.takeReservation({ party: 2, name: "x" }))));
     ok("the public actions say it's closed", (await pub.reservationTimes("anything")) === null);
 
