@@ -1,6 +1,6 @@
 # Deskzo Knowledge Base — Index
 
-79 knowledge files in Q&A format, written for Deskzo end users and admins, plus this index and `_open-questions.md`.
+80 knowledge files in Q&A format, written for Deskzo end users and admins, plus this index and `_open-questions.md`.
 Upload every file except `_open-questions.md` (which is for the Deskzo team) to Open WebUI Knowledge. This index can be uploaded too; it helps the assistant point people to the right topic.
 
 Placeholders like `[PRICING: to be filled by Deskzo team]` mark where Deskzo's own prices, policies, contact details and links belong.
@@ -86,6 +86,7 @@ Placeholders like `[PRICING: to be filled by Deskzo team]` mark where Deskzo's o
 | people-payroll.md | Salary structures, running payroll, payslips, PF/ESI/PT/TDS, full and final |
 | people-speak-up-and-forms.md | Anonymous Speak up, forms and polls, anonymous feedback |
 | front-desk-visitors.md | Visitor sign-in, reception tablets, expected visitors |
+| front-desk-reservations.md | Table and room reservations, walk-ins, the waitlist, no-shows and covers |
 | it-assets.md | IT asset register, who holds what, warranties and AMCs, consignments |
 | projects.md | Projects, milestones, billing stages, risks, team, project credentials |
 

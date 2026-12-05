@@ -92,9 +92,13 @@ export const ACCESS_MODULES: readonly AccessModule[] = [
       "workspace.manageAny",
       "pipeline.manage",
       "booking.manage",
+      // Reservations (owner, 5 Dec 2026): a guest's table or room, beside booking pages.
+      "reservations.view",
+      "reservations.manage",
+      "reservations.setup",
     ],
     groups: ["Sales & customers"],
-    sections: ["section.leads", "section.companies", "section.workspace", "section.domains", "section.calls", "section.booking", "section.contactsLibrary", "section.resellers", "section.commissionParties", "section.visits"],
+    sections: ["section.leads", "section.companies", "section.workspace", "section.domains", "section.calls", "section.booking", "section.reservations", "section.contactsLibrary", "section.resellers", "section.commissionParties", "section.visits"],
   },
   {
     key: "sales",

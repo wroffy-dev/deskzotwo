@@ -1468,6 +1468,8 @@ model Company {
   paymentFollowUps    PaymentFollowUp[]
   calendarEvents      CalendarEvent[]
   bookings            Booking[]
+  /// Reservations made by this customer — a walk-in's tables, rooms and courts (src/lib/reservations).
+  reservations        Reservation[]        @relation("ReservationCompany")
   conversations       Conversation[]       @relation("ConversationCompany")
   /// TDS (src/lib/tds): the section a vendor's bills start from, and its lower deduction certificates.
   vendorTds           VendorTds?           @relation("VendorTds")
@@ -1816,6 +1818,7 @@ model Contact {
   portalLogins     PortalLogin[]         @relation("PortalLoginContact")
   calendarEvents   CalendarEvent[]
   bookings         Booking[]
+  reservations     Reservation[]         @relation("ReservationContact")
   conversations    Conversation[]        @relation("ConversationContact")
   webVisitors      WebVisitor[]
 
@@ -19590,6 +19593,173 @@ model BookingDetail {
   createdAt     DateTime  @default(now())
 
   @@map("booking_details")
+}
+
+// ─── Reservations (owner, 5 Dec 2026 — Phase 0 B, src/lib/reservations) ──────────────────────────────────
+// Tables, rooms, chairs and courts, booked by a time slot or by the night. An industry module: off until a workspace
+// installs it from Settings › Marketplace, so a B2B workspace's tables stay empty.
+
+/// What a reservable thing is, in the words the screens use.
+enum ResourceKind {
+  TABLE
+  ROOM
+  CHAIR
+  COURT
+  CLASS
+  DESK
+  VENUE
+  OTHER
+}
+
+/// How a resource is booked: by a time slot (a table, a court, a class) or by the night (a room).
+enum ReservationMode {
+  SLOT
+  NIGHTS
+}
+
+enum ReservationState {
+  /// Taken, and coming.
+  BOOKED
+  /// Asked for a time nothing was free at: no resource yet. Staff give them one, or it lapses.
+  WAITLIST
+  /// At the table, or checked in to the room.
+  SEATED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum ReservationSource {
+  /// The public page, /reserve/<slug>.
+  ONLINE
+  /// Taken by staff, on the phone or at the desk.
+  STAFF
+  /// Somebody who came in without one, seated straight away.
+  WALK_IN
+}
+
+/// Something a guest reserves: a table, a room, a chair, a court.
+model Resource {
+  id        String          @id @default(cuid())
+  kind      ResourceKind    @default(TABLE)
+  name      String
+  mode      ReservationMode @default(SLOT)
+  /// The most people it holds, and the fewest it is given to online (a table for six isn't given to one).
+  capacity  Int             @default(2)
+  minParty  Int             @default(1)
+  /// Where it is: "Terrace", "First floor".
+  area      String?
+  /// Its own weekly hours (WeekHours, src/lib/booking/rules.ts); none: the page's.
+  hours     Json?
+  active    Boolean         @default(true)
+  /// Offered on the public page; off: staff give it out themselves.
+  online    Boolean         @default(true)
+  sortOrder Int             @default(0)
+  notes     String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  reservations Reservation[]
+
+  @@index([active, sortOrder])
+  @@map("resources")
+}
+
+/// A public reservation page, /reserve/<slug>: which resources it offers, when, and its rules.
+model ReservationPage {
+  id               String          @id @default(cuid())
+  slug             String          @unique
+  title            String
+  description      String?
+  mode             ReservationMode @default(SLOT)
+  /// The resources it offers; none listed: every active, online resource of its mode.
+  resourceIds      String[]
+  /// Weekly hours a booking may start in, in the workspace's zone (WeekHours).
+  hours            Json
+  /// How long a slot booking holds its resource, and how often a booking may start.
+  durationMinutes  Int             @default(90)
+  stepMinutes      Int             @default(30)
+  /// Kept clear after each booking: the table cleared and laid again.
+  bufferMinutes    Int             @default(0)
+  daysAhead        Int             @default(30)
+  minNoticeMinutes Int             @default(60)
+  maxPartySize     Int             @default(8)
+  /// By the night: when a stay starts and ends ("HH:MM"), and the longest one booked online.
+  checkInTime      String          @default("14:00")
+  checkOutTime     String          @default("11:00")
+  maxNights        Int             @default(14)
+  /// A guest may join the waitlist when nothing is free.
+  waitlist         Boolean         @default(true)
+  /// A deposit asked per person online (src/lib/reservations/deposit.ts); none: no deposit.
+  depositPerPerson Decimal?        @db.Decimal(14, 2)
+  /// What the guest reads before booking: how long a table is held, the cancellation rule.
+  policy           String?
+  active           Boolean         @default(true)
+  createdById      String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  reservations Reservation[]
+
+  @@map("reservation_pages")
+}
+
+/// A booking of a resource: a slot or a run of nights, for a party.
+model Reservation {
+  id             String            @id @default(cuid())
+  reservationSeq Int               @unique @default(autoincrement())
+  pageId         String?
+  page           ReservationPage?  @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  /// None while on the waitlist.
+  resourceId     String?
+  resource       Resource?         @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  mode           ReservationMode   @default(SLOT)
+  status         ReservationState  @default(BOOKED)
+  source         ReservationSource @default(STAFF)
+  /// A slot's start and end; a stay's check-in and check-out.
+  startsAt       DateTime
+  endsAt         DateTime
+  nights         Int?
+  partySize      Int
+  guestName      String
+  guestPhone     String?
+  guestEmail     String?
+  /// The guest as a customer (a walk-in: a Company with GstTreatment.CONSUMER and one contact), once linked.
+  companyId      String?
+  company        Company?          @relation("ReservationCompany", fields: [companyId], references: [id], onDelete: SetNull)
+  contactId      String?
+  contact        Contact?          @relation("ReservationContact", fields: [contactId], references: [id], onDelete: SetNull)
+  /// What the guest agreed to when they booked — { whatsapp, marketing, how } — kept to link them to a customer later.
+  guestConsent   Json?
+  /// The guest's words, and the staff's own.
+  notes          String?
+  staffNotes     String?
+  /// The zone the guest booked in (IANA).
+  zone           String?
+  /// The guest's change-or-cancel link, kept only as a hash (/reserve/manage/<token>).
+  tokenHash      String?           @unique
+  /// A one-way hash of the address it came from, to count how many one place makes.
+  sourceHash     String?
+  /// The deposit asked, the payment link that asks it, and when it was paid (src/lib/reservations/deposit.ts).
+  depositDue     Decimal?          @db.Decimal(14, 2)
+  depositRef     String?
+  depositPaidAt  DateTime?
+  seatedAt       DateTime?
+  completedAt    DateTime?
+  noShowAt       DateTime?
+  cancelledAt    DateTime?
+  /// "guest" or "staff".
+  cancelledBy    String?
+  cancelReason   String?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([resourceId, startsAt])
+  @@index([status, startsAt])
+  @@index([pageId, createdAt])
+  @@index([guestPhone])
+  @@map("reservations")
 }
 
 enum CalendarEventStatus {

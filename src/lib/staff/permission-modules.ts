@@ -55,6 +55,7 @@ const BY_PREFIX: Record<string, ModuleRef> = {
   wins: "wins",
   tickets: "helpdesk",
   visitors: "visitors",
+  reservations: "reservations",
   targets: "targets",
   incentives: "incentives",
   hr: "hr",
@@ -78,6 +79,22 @@ export function permissionModules(key: string): string[] {
   const named = BY_KEY[key] ?? BY_PREFIX[key.split(".")[0] ?? ""];
   if (!named) return [];
   return typeof named === "string" ? [named] : [...named];
+}
+
+/**
+ * Whether a permission belongs only to modules this workspace hasn't installed — a module that waits to be installed from
+ * Settings › Marketplace (`offUntilInstalled`, owner, 5 Dec 2026) and isn't. The role screens leave such a permission
+ * out rather than note it, so a workspace that never installed an industry module reads its roles as it always did. A
+ * menu section's switch (`section.<module>`, as `sectionPermission` spells it) goes with its module.
+ */
+export function waitsToInstall(key: string, notInstalled: ReadonlySet<string>): boolean {
+  if (notInstalled.size === 0) return false;
+  if (key.startsWith("section.")) {
+    for (const m of notInstalled) if (key === `section.${m.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())}`) return true;
+    return false;
+  }
+  const modules = permissionModules(key);
+  return modules.length > 0 && modules.every((m) => notInstalled.has(m));
 }
 
 /** A module as the dialog needs it: its name, and whether the company can use it now. */

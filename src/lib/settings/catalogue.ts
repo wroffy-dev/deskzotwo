@@ -1057,6 +1057,18 @@ export const SETTINGS: SettingsSection[] = [
             module: "visitors",
             external: true,
           },
+          {
+            // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the tables, rooms and courts guests reserve, and
+            // the public pages they reserve on. Only where the module is installed.
+            key: "reservations",
+            label: "Tables & reservation pages",
+            description: "The tables, rooms and courts guests reserve, and the pages they reserve on: hours, slot length, party sizes, waitlist and deposit.",
+            href: "/reservations/setup",
+            icon: CalendarDays,
+            permission: "reservations.setup",
+            module: "reservations",
+            external: true,
+          },
         ],
       },
       {

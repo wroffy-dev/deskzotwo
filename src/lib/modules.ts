@@ -528,6 +528,26 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     ],
   },
   {
+    /**
+     * Reservations (owner, 5 Dec 2026 — Phase 0 B, src/lib/reservations): tables, rooms, chairs and courts, booked by time
+     * slot or by the night, on a public page or by the desk. An industry module: free in every plan (the suggested split,
+     * a proposal) but off until a workspace installs it from Settings › Marketplace, so a B2B workspace never sees it.
+     */
+    key: "reservations",
+    label: "Reservations",
+    description:
+      "Tables, rooms, chairs and courts booked by time slot or by the night: a public page guests reserve on and change or cancel from, a day view by table for the desk, seating, no-shows and a waitlist, reminders, deposits, and the covers you served each day.",
+    navGroup: "Front desk",
+    viewPermission: "reservations.view",
+    inEveryPlan: true,
+    offUntilInstalled: true,
+    navItems: [
+      { href: "/reservations", label: "Reservations", icon: CalendarDays, permission: "reservations.view" },
+      { href: "/reservations/list", label: "All reservations", icon: ListChecks, permission: "reservations.view" },
+      { href: "/reservations/setup", label: "Tables & pages", icon: SlidersHorizontal, permission: "reservations.setup" },
+    ],
+  },
+  {
     key: "engagement",
     label: "Speak Up & Forms",
     description:

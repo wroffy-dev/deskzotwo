@@ -89,6 +89,9 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "booking.ts": ["booking"],
   "site.ts": ["site"],
   "booking-public.ts": "public",
+  // Reservations (src/lib/reservations): the desk's, the setup's, and the public page's and its manage link.
+  "reservations.ts": ["reservations"],
+  "reservations-public.ts": "public",
   "bank.ts": ["accounting"],
   "biometric.ts": ["hr"],
   "books.ts": ["accounting"],

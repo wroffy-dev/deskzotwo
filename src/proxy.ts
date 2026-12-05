@@ -119,10 +119,12 @@ const SIGNATURE_CLICK = /^\/s\/[A-Za-z0-9._-]{20,120}$/;
  * every page and action there signs them in by their own cookie first (src/lib/connect/guest-auth.ts).
  * "/list-forms" is a Smart List form's public link (/list-forms/<slug>, src/lib/smart-lists/public-forms.ts): the address
  * is its only key, and its page shows the form alone.
+ * "/reserve" is a reservation page and a guest's own link to their reservation (/reserve/<slug>, /reserve/manage/<token>,
+ * src/actions/reservations-public.ts): the slug is meant to be shared, the token is the link's secret.
  * "/sw.js" is the home-screen app's service worker (src/lib/pwa.ts): it keeps nothing of the workspace, and a
  * browser must fetch it without being sent to sign-in, which it can't follow.
  */
-const PUBLIC_PREFIXES = ["/login", "/handoff", "/switch", "/link/start", "/link/complete", "/forgot-password", "/reset-password", "/join", "/review", "/preferences", "/forms", "/track", "/kiosk", "/portal", "/c", "/id", "/v", "/verify", "/book", "/q", "/rfq", "/connect", "/list-forms", "/sw.js"];
+const PUBLIC_PREFIXES = ["/login", "/handoff", "/switch", "/link/start", "/link/complete", "/forgot-password", "/reset-password", "/join", "/review", "/preferences", "/forms", "/track", "/kiosk", "/portal", "/c", "/id", "/v", "/verify", "/book", "/reserve", "/q", "/rfq", "/connect", "/list-forms", "/sw.js"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -236,8 +238,8 @@ function harden(response: NextResponse, pathname: string): NextResponse {
  */
 const OWN_POLICY = /^\/(platform-site\/|platform-cms\/|platform-console\/)?(media|brand|support-files)\//;
 
-/** The public pages a business's own website may show in a frame: a form's, a booking page's. */
-const framedOnWebsites = (pathname: string) => pathname.startsWith("/forms/") || pathname.startsWith("/book/");
+/** The public pages a business's own website may show in a frame: a form's, a booking page's, a reservation page's. */
+const framedOnWebsites = (pathname: string) => pathname.startsWith("/forms/") || pathname.startsWith("/book/") || (pathname.startsWith("/reserve/") && !pathname.startsWith("/reserve/manage/"));
 
 function contentSecurityPolicyFor(pathname: string): string | null {
   if (OWN_POLICY.test(pathname)) return null;

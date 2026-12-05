@@ -49,6 +49,7 @@ const KINDS: Record<string, readonly string[]> = {
   wins: ["Celebration", "SalesCelebrationSettings", "Prize", "PrizeAnnouncement", "PrizeWinner", "TvScreen"],
   forecast: ["ForecastCommit", "ForecastStageWeight"],
   booking: ["Booking", "BookingPage"],
+  reservations: ["Reservation", "Resource", "ReservationPage"],
   forms: ["InboundForm"],
   customer_portal: ["PortalLogin", "PortalSettings"],
   feedback: ["FeedbackRequest", "FeedbackResponse"],
