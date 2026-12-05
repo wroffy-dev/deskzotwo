@@ -1115,5 +1115,17 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   SignatureOutlook: {
     disposition: "excluded",
     reason: "When the Outlook add-in last asked for each person's signature, and which it got. Working state of this installation's add-in; nothing to carry.",
+  },  // Phase 0 A (5 Dec 2026): walk-in customers and deposits.
+  WalkInCustomer: {
+    disposition: "excluded",
+    reason: "Which company a walk-in's phone number is (src/lib/walk-ins/server.ts): the company and its contact, with the number, go with accounts and contacts; this index is rebuilt from them.",
+  },
+  CustomerDeposit: {
+    disposition: "archive",
+    reason: "A deposit asked of a customer before an invoice, and the terms it was taken on (src/lib/deposits). Its money is a payment, which goes with payments; the request and its terms are history kept with the archive.",
+  },
+  DepositPolicy: {
+    disposition: "specification",
+    reason: "The business's deposit refund policy: hours of free cancellation and the shares kept. Configuration, described rather than loaded.",
   },
 };

@@ -525,6 +525,7 @@
     "check:extra-seats": "tsx scripts/check-extra-seats.ts",
     "check:refunds": "tsx scripts/check-refunds.ts",
     "check:customer-refunds": "tsx scripts/check-customer-refunds.ts",
+    "check:walk-ins": "tsx scripts/check-walk-ins.ts",
     "check:verifiable": "tsx scripts/check-verifiable.ts",
     "check:products": "tsx scripts/check-products.ts",
     "check:hardening": "tsx scripts/check-hardening.ts",

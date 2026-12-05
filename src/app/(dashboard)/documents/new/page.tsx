@@ -22,6 +22,7 @@ import { invoiceStartFromOrders } from "@/lib/orders/invoice-draft";
 import { formatOrderId } from "@/lib/order-id";
 import { documentWriteKey } from "@/lib/documents/write-permission";
 import { quoteStart } from "@/lib/quote-requests";
+import { walkInsOffered } from "@/lib/walk-ins/server";
 import {
   documentDirection,
   documentListPath,
@@ -222,6 +223,7 @@ export default async function NewDocumentPage({
         salespeople={salespeople}
         defaults={defaults}
         bank={bank}
+        walkIns={docType === "INVOICE" && (await walkInsOffered())}
       />
     </div>
   );

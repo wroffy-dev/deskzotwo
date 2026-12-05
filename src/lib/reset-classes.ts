@@ -94,6 +94,8 @@ export const SETUP_MODELS = {
     // The business's own gateway, as a mail connection is, and how it collects. No link or reminder survives the reset:
     // they belong to invoices, which go, so nothing goes out until there are new ones.
     "PaymentGateway", "CollectionSettings",
+    // The business's deposit refund policy (Phase 0 A — src/lib/deposits/server.ts), as how it collects is.
+    "DepositPolicy",
   ],
   "HR: profiles and policies (owner, 22 Oct 2026: kept; their history goes)": [
     "EmployeeProfile", "EmploymentHistory", "EmployeeDocument", "EmployeeFileVisibility", "SalaryStructure",
@@ -341,6 +343,8 @@ export const RECORD_MODELS = [
   // and news (with the customer); reactions on a lead's notes (with the notes).
   "NotificationSnooze", "WorkbookFollow", "WorkbookMemberSeen", "BiometricDeviceRefusal", "PaymentLinkCharge", "VisitorExit",
   "CompanyRemark", "CompanyNewsWatch", "CompanyNewsItem", "ActivityReaction",
+  // Phase 0 A (5 Dec 2026): a walk-in's number, with the company it is; deposits, with the customers and payments they're on.
+  "WalkInCustomer", "CustomerDeposit",
 ] as const;
 
 /** Every setup model, flat. */

@@ -410,6 +410,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "document-import.ts": ["sales_documents", "purchase_documents"],
   // Which lead a proposal is for: the form's picker and "Link to lead" (src/lib/leads/quotes.ts).
   "document-lead.ts": ["sales_documents"],
+  // Phase 0 A (5 Dec 2026): a walk-in customer found or added by phone, from the new invoice's "Walk-in" option.
+  "walk-ins.ts": ["sales_documents"],
   "transporter.ts": ["sales_documents", "it_assets"],
   "user-photo.ts": "core",
   "user.ts": "core",

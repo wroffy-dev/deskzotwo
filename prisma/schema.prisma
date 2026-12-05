@@ -1486,6 +1486,10 @@ model Company {
   remarks             CompanyRemark[]
   newsWatch           CompanyNewsWatch?
   newsItems           CompanyNewsItem[]
+  /// A walk-in customer, known by phone number (Phase 0 A, 5 Dec 2026 — src/lib/walk-ins/server.ts).
+  walkIn              WalkInCustomer?
+  /// Deposits and advances asked of it before there's an invoice (Phase 0 A — src/lib/deposits/server.ts).
+  deposits            CustomerDeposit[]
 
   emailSuggestions EmailContactSuggestion[]
   mailMessages     MailMessage[]
@@ -1822,6 +1826,8 @@ model Contact {
   privacyNotices PrivacyNoticeSend[] @relation("PrivacyNoticeSends")
   mailMessages   MailMessage[]
   leftHint       ContactLeftHint?
+  /// The walk-in this person is (Phase 0 A, 5 Dec 2026 — src/lib/walk-ins/server.ts).
+  walkIn         WalkInCustomer?
 
   @@index([companyId])
   @@index([emailStatus])
@@ -5088,8 +5094,18 @@ model PaymentLink {
   id                String            @id @default(cuid())
   gatewayId         String
   gateway           PaymentGateway    @relation(fields: [gatewayId], references: [id], onDelete: Restrict)
-  documentId        String
-  document          TradeDocument     @relation("InvoicePaymentLinks", fields: [documentId], references: [id], onDelete: Cascade)
+  /**
+   * The invoice or proforma it's for. Null only for a deposit's link (Phase 0 A, 5 Dec 2026 — src/lib/deposits): money
+   * asked before there's an invoice, with `depositId` set instead.
+   */
+  documentId        String?
+  document          TradeDocument?    @relation("InvoicePaymentLinks", fields: [documentId], references: [id], onDelete: Cascade)
+  /**
+   * The deposit it asks for, when it isn't for a document (Phase 0 A — src/lib/deposits/server.ts). Read by name only, and
+   * left out of every other query until every workspace has it (src/lib/tenancy/clients.ts NOT_YET_EVERYWHERE).
+   */
+  depositId         String?
+  deposit           CustomerDeposit?  @relation(fields: [depositId], references: [id], onDelete: Cascade)
   companyId         String
   /**
    * The gateway's id for it: Razorpay's plink_…, the link_id we give Cashfree, or Stripe's Payment Link plink_….
@@ -5123,6 +5139,7 @@ model PaymentLink {
   @@index([documentId, status])
   @@index([status, checkedAt])
   @@index([companyId])
+  @@index([depositId])
   @@map("payment_links")
 }
 
@@ -5523,6 +5540,8 @@ model Payment {
    * The pay-now link it came through, when it did.
    */
   paymentLink PaymentLink?
+  /// The deposit this payment is (Phase 0 A, 5 Dec 2026 — src/lib/deposits/server.ts): on account until settled or refunded.
+  deposit     CustomerDeposit?
 
   @@index([companyId])
   @@index([bankAccountId])
@@ -23927,4 +23946,107 @@ model SiteRevision {
 
   @@unique([siteId, number])
   @@map("site_revisions")
+}
+
+// ── Phase 0 A (5 Dec 2026): walk-in customers and deposits ──────────────────────────────────────────────────────────
+
+/// Where a walk-in was first met (src/lib/walk-ins/server.ts).
+enum WalkInChannel {
+  COUNTER
+  QR_MENU
+  BOOKING
+  CHECK_IN
+  WEBSITE
+  OTHER
+}
+
+/**
+ * A walk-in customer (owner, 5 Dec 2026 — Phase 0 A, src/lib/walk-ins/server.ts): a person known by their phone number,
+ * kept as a Company whose address is a CONSUMER one, with them as its one contact. This row is the number's: one walk-in a
+ * number, however many counters, QR menus and booking pages ask at once.
+ */
+model WalkInCustomer {
+  id              String        @id @default(cuid())
+  /// The number in full, digits only with its calling code — "919876543210" for "+91 98765 43210".
+  phoneKey        String        @unique
+  companyId       String        @unique
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId       String        @unique
+  contact         Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  firstVia        WalkInChannel
+  /// When they were last found or made by their number.
+  lastSeenAt      DateTime      @default(now())
+  createdByUserId String?
+  createdAt       DateTime      @default(now())
+
+  @@map("walk_in_customers")
+}
+
+enum CustomerDepositStatus {
+  /// Asked for, not paid yet.
+  REQUESTED
+  /// Paid: a payment on the customer's account, until settled against an invoice or refunded.
+  PAID
+  /// Called off: before it was paid, or after — refunded under its terms, the rest kept.
+  CANCELLED
+}
+
+/**
+ * A deposit or advance asked of a customer before there's an invoice (owner, 5 Dec 2026 — Phase 0 A, src/lib/deposits):
+ * a table booking's deposit, a course's advance. Paid by its pay-now link (PaymentLink.depositId) or at the counter, it is
+ * an ordinary Payment on account — settled against a later invoice, or refunded on cancellation under the terms it was
+ * taken on, copied here from the business's policy (DepositPolicy) when it was asked for.
+ */
+model CustomerDeposit {
+  id                    String                @id @default(cuid())
+  depositSeq            Int                   @unique @default(autoincrement())
+  companyId             String
+  company               Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId             String?
+  amount                Decimal               @db.Decimal(12, 2)
+  currency              String                @default("INR")
+  /// What it's for, as the customer is shown it: "Table for 4, Fri 12 Dec, 8 pm".
+  purpose               String
+  status                CustomerDepositStatus @default(REQUESTED)
+  /// The record that asked for it, in its module's own words: "reservation" and its id. Not a foreign key.
+  sourceType            String?
+  sourceId              String?
+  /// When the booked thing happens; the refund terms count back from it.
+  forAt                 DateTime?
+  /// The terms it was taken on — cancelled this many hours before `forAt` or earlier: all of it back.
+  freeCancelHours       Int                   @default(24)
+  /// Cancelled later than that: the business keeps this %.
+  lateCancelKeepPercent Int                   @default(50)
+  /// Not turned up, or cancelled after `forAt`: the business keeps this %.
+  noShowKeepPercent     Int                   @default(100)
+  branchId              String?
+  paymentId             String?               @unique
+  payment               Payment?              @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  paidAt                DateTime?
+  cancelledAt           DateTime?
+  cancelReason          String?
+  /// What the business kept when it was cancelled; it stays on the customer's account until settled against an invoice.
+  keptAmount            Decimal?              @db.Decimal(12, 2)
+  createdByUserId       String?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  links PaymentLink[]
+
+  @@index([companyId])
+  @@index([sourceType, sourceId])
+  @@index([status])
+  @@map("customer_deposits")
+}
+
+/// The business's deposit refund policy (Phase 0 A — src/lib/deposits/server.ts). One row, "default"; none reads as the defaults.
+model DepositPolicy {
+  id                    String   @id @default("default")
+  freeCancelHours       Int      @default(24)
+  lateCancelKeepPercent Int      @default(50)
+  noShowKeepPercent     Int      @default(100)
+  updatedByUserId       String?
+  updatedAt             DateTime @updatedAt
+
+  @@map("deposit_policies")
 }

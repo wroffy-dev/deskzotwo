@@ -427,7 +427,9 @@ const NOT_YET_EVERYWHERE = {
   // collection settings, which treat a workspace without them as no gateway taking international payments and no
   // link held.
   paymentGateway: { internationalOn: true },
-  paymentLink: { heldReason: true },
+  // 20261235100000_walk_ins_and_deposits (Phase 0 A): a deposit's link, read by name only in src/lib/deposits and in
+  // src/lib/collect/links.ts once a link with no document shows the workspace has it.
+  paymentLink: { heldReason: true, depositId: true },
   // 20261119110000_activity_subjects: written and read by name in src/lib/audit.ts and src/lib/activity, which
   // write an entry without them, and show no Activity, where a workspace doesn't have them yet.
   auditLog: { companyId: true, leadId: true, changes: true },

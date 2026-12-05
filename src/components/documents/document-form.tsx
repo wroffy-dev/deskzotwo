@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, Badge } from "@/components/ui/card";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
 import { CompanyCombobox } from "@/components/ui/company-combobox";
+import { WalkInPicker } from "@/components/walk-ins/walk-in-picker";
 import { AnchoredPopover, insideAnchoredPopover } from "@/components/ui/anchored-popover";
 import { useComboboxKeyboard } from "@/components/ui/use-combobox-keyboard";
 import { AddressEditor } from "@/components/documents/address-editor";
@@ -111,6 +112,7 @@ export function DocumentForm({
   salespeople,
   defaults,
   bank,
+  walkIns = false,
 }: {
   docType: TradeDocumentType;
   parties: Party[];
@@ -132,6 +134,8 @@ export function DocumentForm({
    * The picker shows only when there are any; left on "default", the branch's account or the primary prints.
    */
   bank?: DocumentBankChoices;
+  /** A new invoice where walk-in customers are offered (src/lib/walk-ins/server.ts `walkInsOffered`): one found or added by phone. */
+  walkIns?: boolean;
 }) {
   const router = useRouter();
   const clock = useClock();
@@ -171,6 +175,8 @@ export function DocumentForm({
   /** Which branch change is the latest, so a slower answer for an earlier one is dropped. */
   const numberRequest = useRef(0);
   const [companyId, setCompanyId] = useState(defaults.companyId);
+  /** Walk-ins added from this form (Phase 0 A), picked from the list like any customer. */
+  const [walkInParties, setWalkInParties] = useState<Party[]>([]);
   const [fetchedLocations, setFetchedLocations] = useState<{ companyId: string; rows: PartyLocation[] }>({
     companyId: "",
     rows: EMPTY_LOCATIONS,
@@ -778,7 +784,7 @@ export function DocumentForm({
               </Label>
               <CompanyCombobox
                 id="companyId"
-                companies={parties.map((p) => ({
+                companies={[...parties, ...walkInParties.filter((w) => !parties.some((p) => p.id === w.id))].map((p) => ({
                   ...p,
                   hint: p.relationshipType === "RESELLER" ? "(reseller)" : undefined,
                 }))}
@@ -791,6 +797,16 @@ export function DocumentForm({
                 disabled={!!defaults.id}
                 placeholder={isSales ? "Type to search customers…" : "Type to search vendors…"}
               />
+              {walkIns && isSales && !defaults.id ? (
+                <WalkInPicker
+                  onPicked={(pick) => {
+                    setWalkInParties((list) => (list.some((p) => p.id === pick.companyId) ? list : [...list, { id: pick.companyId, name: pick.name, relationshipType: "CLIENT" }]));
+                    setCompanyId(pick.companyId);
+                    setBillingTouched(false);
+                    adoptPartyCurrency(pick.companyId);
+                  }}
+                />
+              ) : null}
             </div>
 
             <div className="space-y-1.5">

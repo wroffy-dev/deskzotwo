@@ -152,7 +152,7 @@ export async function draftChargeDebitNote(linkId: string, invoiceId: string): P
   if (!party.ok) return party;
   // The supply's own code, as interest is charged (src/lib/collect/charge.ts): the charge goes with what was sold.
   const main = [...invoice.lines].sort((a, b) => Number(b.taxableValue) - Number(a.taxableValue))[0];
-  const paidFor = link?.document.docType === "PROFORMA" ? `proforma ${link.document.docNumber ?? ""}`.trim() : (invoice.docNumber ?? "the invoice");
+  const paidFor = link?.document?.docType === "PROFORMA" ? `proforma ${link.document?.docNumber ?? ""}`.trim() : (invoice.docNumber ?? "the invoice");
   const issueDate = (await workspaceClock()).today();
 
   const parsed = tradeDocumentSchema.safeParse({
