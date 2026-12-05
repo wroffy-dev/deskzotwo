@@ -393,7 +393,8 @@ async function run(url: string) {
     ok("…and the trigger offered", (await builderCatalog(owner.id)).triggers.find((t) => t.type === "zz_table.reserved")?.offered === undefined);
     const again = await actions.installModule("zz_kitchen");
     ok("installing again does nothing, and records nothing", again.ok && again.data.installed.length === 0 && (await audits()).length === before + 3);
-    const soon = await actions.installModule("reservations");
+    // Any module still on the way (Reservations was the example until it was built, Phase 0 B).
+    const soon = await actions.installModule(catalogue.SOON_MODULES[0]!.key);
     ok("a module on the way can't be installed", !soon.ok && /on the way/.test(soon.error), soon);
     const unknown = await actions.installModule("zz_nothing");
     ok("an unknown one is refused", !unknown.ok);
@@ -413,7 +414,7 @@ async function run(url: string) {
     ok("…and the menu without them again", !(await accessContextFor(owner.id)).openModules.includes("zz_tables"));
     const core = await actions.uninstallModule("companies");
     ok("a core module can't be taken away", !core.ok && /core/.test(core.error), core);
-    const soonAway = await actions.uninstallModule("reservations");
+    const soonAway = await actions.uninstallModule(catalogue.SOON_MODULES[0]!.key);
     ok("nor one that isn't here yet", !soonAway.ok);
 
     section("An industry, on Deskzo One");

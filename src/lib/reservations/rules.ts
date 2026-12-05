@@ -272,8 +272,9 @@ export function stayRange(clock: Clock, checkInDay: string, nights: number, chec
   if (!DAY_KEY.test(checkInDay) || !Number.isInteger(nights) || nights < 1) return null;
   const [y, m, d] = checkInDay.split("-").map(Number) as [number, number, number];
   if (!clock.startOfDay(checkInDay)) return null;
-  const start = clock.at(y, m, d, Number(checkInTime.slice(0, 2)), Number(checkInTime.slice(3, 5)));
-  const end = clock.at(y, m, d + nights, Number(checkOutTime.slice(0, 2)), Number(checkOutTime.slice(3, 5)));
+  // `clock.at` counts months from 0, as Date does; the day key from 1.
+  const start = clock.at(y, m - 1, d, Number(checkInTime.slice(0, 2)), Number(checkInTime.slice(3, 5)));
+  const end = clock.at(y, m - 1, d + nights, Number(checkOutTime.slice(0, 2)), Number(checkOutTime.slice(3, 5)));
   return end.getTime() > start.getTime() ? { start, end } : null;
 }
 

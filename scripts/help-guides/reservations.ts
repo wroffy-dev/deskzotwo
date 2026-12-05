@@ -13,7 +13,7 @@ export const guide: SeedGuide = {
   seo: {
     title: "Reservations: table and room bookings, walk-ins and covers",
     description: "How to set up your tables, take bookings on your own reservation page, seat walk-ins, keep a waitlist, mark no-shows and count covers in {siteName}.",
-    keywords: ["table reservations", "restaurant booking", "covers", "waitlist"],
+    keywords: ["table reservations", "restaurant booking", "covers"],
   },
   guide: {
     module: "reservations",

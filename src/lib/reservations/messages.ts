@@ -15,15 +15,16 @@ import { consentOf } from "@/lib/reservations/guests";
  * the message plumbing every reminder uses (src/lib/whatsapp-uses, src/lib/msg91): each off until an admin switches it
  * on and chooses an approved template.
  *
- * The use keys are Phase 0 D's (customer message keys, phase0-b-interface.md): until D adds them to USE_KEYS and
- * SMS_USE_KEYS, nothing is sent and nothing fails. A WhatsApp goes only to a guest who agreed to updates on WhatsApp when
- * they booked; an SMS about something they booked needs no more.
+ * The use keys are Phase 0 D's customer messages (`booking.*`, shared with service bookings and rooms): until D's branch
+ * adds them to USE_KEYS and SMS_USE_KEYS, nothing is sent and nothing fails. A WhatsApp goes only to a guest who agreed
+ * to updates on WhatsApp when they booked; an SMS about something they booked needs no more.
  *
- * Every message fills {{1}}… in this order: their first name, what (“Table for 4”), when, where (our name), and the
- * change-or-cancel link (or “–” where there's none to give).
+ * Every message fills {{1}}… in this order, as D's catalogue lists them: their first name, what (“Table for 4”), when,
+ * the business's name, and the change-or-cancel link — or “–” where there's none to give (a reminder doesn't hold the
+ * link's secret; a cancellation's fifth value is what is refunded of a deposit, “–” until deposits are here).
  */
 
-export const RESERVATION_USE_KEYS = { confirmed: "reservation.confirmed", reminder: "remind.reservation", cancelled: "reservation.cancelled" } as const;
+export const RESERVATION_USE_KEYS = { confirmed: "booking.confirmed", reminder: "booking.reminder", cancelled: "booking.cancelled" } as const;
 export type ReservationMessage = keyof typeof RESERVATION_USE_KEYS;
 
 const HOUR = 3_600_000;
