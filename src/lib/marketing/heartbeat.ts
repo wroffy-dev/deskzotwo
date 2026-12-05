@@ -45,6 +45,8 @@ import { runSmartListDay } from "@/lib/smart-lists/repeats";
 import { runSmartListFollow } from "@/lib/smart-lists/follow";
 import { runCustomerRenewalReminders } from "@/lib/renewal-customer-reminders";
 import { runAppointmentReminders } from "@/lib/whatsapp-uses/appointments";
+import { runReservationReminders } from "@/lib/reservations/messages";
+import { linkWaitingGuests } from "@/lib/reservations/guests";
 import { runCustomerStats } from "@/lib/customers/stats";
 import { fetchRatesInUse } from "@/lib/finance/rates";
 import { fillWebsitesFromEmail } from "@/lib/companies/website-from-email";
@@ -427,6 +429,14 @@ export async function runHeartbeat() {
    * admin switched them on in Settings › WhatsApp messages. Never throws.
    */
   await runAppointmentReminders().catch((err) => console.error("appointment reminders failed", err));
+  /**
+   * Reservations (owner, 5 Dec 2026 — src/lib/reservations): reminders before a booking, where an admin switched them on,
+   * and guests booked before walk-in customers arrived linked to one. Only where the module is installed. Never throws.
+   */
+  if (await moduleAvailableForTenant("reservations").catch(() => false)) {
+    await runReservationReminders().catch((err) => console.error("reservation reminders failed", err));
+    await linkWaitingGuests().catch((err) => console.error("linking reservation guests failed", err));
+  }
   /**
    * Each customer's history with us and its loyalty tier (src/lib/customers/stats.ts, owner 31 Oct 2026): worked out
    * whole once a day, where Companies is on; it claims the day's run itself so two ticks never both start it.

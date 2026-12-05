@@ -366,7 +366,10 @@ async function run(url: string) {
     const catalog = await builderCatalog(owner.id);
     const spec = catalog.triggers.find((t) => t.type === "zz_table.reserved");
     ok("Automate keeps its trigger for workflows that have it, but doesn't offer it", spec?.offered === false, spec);
-    ok("…while every other trigger is offered", catalog.triggers.filter((t) => t.type !== "zz_table.reserved").every((t) => t.offered === undefined));
+    // A real module that also waits to be installed (Reservations, Phase 0 B) keeps its triggers back here too.
+    const realWaiting = new Set(TRIGGERS.filter((t) => t.type !== "zz_table.reserved" && t.module && modules.getModuleDefinition(t.module)?.offUntilInstalled).map((t) => t.type));
+    ok("…while every other trigger is offered", catalog.triggers.filter((t) => t.type !== "zz_table.reserved" && !realWaiting.has(t.type)).every((t) => t.offered === undefined));
+    ok("…and a real module's that waits to be installed isn't either", catalog.triggers.filter((t) => realWaiting.has(t.type)).every((t) => t.offered === false), [...realWaiting]);
     const prompt = draftingSystemPrompt(new Set(["task.create"]), await triggersWaitingToInstall());
     ok("the AI drafting a workflow isn't told about it", !prompt.includes("zz_table.reserved") && prompt.includes("lead.created"));
 
@@ -393,7 +396,8 @@ async function run(url: string) {
     ok("…and the trigger offered", (await builderCatalog(owner.id)).triggers.find((t) => t.type === "zz_table.reserved")?.offered === undefined);
     const again = await actions.installModule("zz_kitchen");
     ok("installing again does nothing, and records nothing", again.ok && again.data.installed.length === 0 && (await audits()).length === before + 3);
-    const soon = await actions.installModule("reservations");
+    // Any module still on the way (Reservations was the example until it was built, Phase 0 B).
+    const soon = await actions.installModule(catalogue.SOON_MODULES[0]!.key);
     ok("a module on the way can't be installed", !soon.ok && /on the way/.test(soon.error), soon);
     const unknown = await actions.installModule("zz_nothing");
     ok("an unknown one is refused", !unknown.ok);
@@ -413,7 +417,7 @@ async function run(url: string) {
     ok("…and the menu without them again", !(await accessContextFor(owner.id)).openModules.includes("zz_tables"));
     const core = await actions.uninstallModule("companies");
     ok("a core module can't be taken away", !core.ok && /core/.test(core.error), core);
-    const soonAway = await actions.uninstallModule("reservations");
+    const soonAway = await actions.uninstallModule(catalogue.SOON_MODULES[0]!.key);
     ok("nor one that isn't here yet", !soonAway.ok);
 
     section("An industry, on Deskzo One");

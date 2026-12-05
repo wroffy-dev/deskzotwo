@@ -1449,6 +1449,31 @@ export const PERMISSION_REGISTRY = [
     defaultRoles: ["MANAGEMENT"],
     group: "Sales & customers",
   },
+  /**
+   * Reservations (owner, 5 Dec 2026 — src/lib/reservations): the desk's day view and list; taking, moving, seating and
+   * cancelling reservations; and setting up the tables, rooms and public pages they're made on.
+   */
+  {
+    key: "reservations.view",
+    label: "See reservations",
+    description: "The day view by table or room, the list of reservations and the waitlist, with each guest's name, phone and party — and the covers served each day.",
+    defaultRoles: ["MANAGEMENT", "SUPPORT"],
+    group: "Sales & customers",
+  },
+  {
+    key: "reservations.manage",
+    label: "Take and change reservations",
+    description: "Take a reservation or seat a walk-in, move one to another time or table, mark it seated, completed or a no-show, cancel it, and give a table to somebody on the waitlist. Told of bookings made online.",
+    defaultRoles: ["MANAGEMENT", "SUPPORT"],
+    group: "Sales & customers",
+  },
+  {
+    key: "reservations.setup",
+    label: "Set up tables and reservation pages",
+    description: "Add and change the tables, rooms, chairs and courts guests reserve, and the public pages they reserve on — their address, hours, slot length, party sizes, waitlist and deposit.",
+    defaultRoles: ["MANAGEMENT"],
+    group: "Sales & customers",
+  },
   {
     /**
      * The workspace's website (Deskzo Sites, src/lib/sites): change the draft — its pages, sections,
@@ -1650,6 +1675,7 @@ export const PERMISSION_REGISTRY = [
   { key: "section.booking", label: "Sales › Booking pages", description: "See Booking pages in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.hr", label: "People › People (HR)", description: "See People (HR) in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.visitors", label: "Front desk › Visitor Management", description: "See Visitor Management in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
+  { key: "section.reservations", label: "Front desk › Reservations", description: "See Reservations in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.engagement", label: "People › Speak Up & Forms", description: "See Speak Up & Forms in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.payroll", label: "People › Payroll", description: "See Payroll in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },
   { key: "section.notifications", label: "My work › Notifications", description: "See Notifications in the menu and open its pages. Untick to hide it from this role.", defaultRoles: [], everyone: true, delegable: false, group: "Sections" },

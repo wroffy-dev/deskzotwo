@@ -11,6 +11,7 @@ import { LEVEL_WORDS, UNDER } from "@/lib/authz/level-order";
 import { ACCESS_MODULES, accessModule, actionRowsOf, isSectionKey, moduleOfPermission, moduleStanding, RECORD_VIEW_KEY, type ModuleIcon, type ModuleStanding } from "@/lib/staff/access-modules";
 import { rowAllowed, type AccessFacts } from "@/lib/staff/access-explain";
 import { moduleNote, permissionModules, type ModuleState } from "@/lib/staff/permission-modules";
+import { permissionsWaitingInstall } from "@/lib/staff/not-installed";
 import {
   closedPolicy,
   describePolicy,
@@ -157,7 +158,8 @@ type Facts = {
 };
 
 type WorldModule = { key: string; label: string; core?: boolean; viewPermission?: PermissionKey; entitled: boolean; switchedOn: boolean };
-type World = { modules: Map<string, WorldModule>; states: Record<string, ModuleState>; maskingOn: boolean };
+/** `waiting`: the permissions of modules this workspace hasn't installed from the Marketplace, left off the screens (src/lib/staff/not-installed.ts). */
+type World = { modules: Map<string, WorldModule>; states: Record<string, ModuleState>; maskingOn: boolean; waiting: Set<string> };
 
 const NOT_HELD: PermFact = { label: "", held: false, via: "none", why: "Not held." };
 const slot = (record: string, action: string) => `${record}:${action}`;
@@ -171,14 +173,14 @@ async function reviewer() {
 }
 
 async function loadWorld(): Promise<World> {
-  const [states, masking] = await Promise.all([getModuleStates(), fieldMaskingState()]);
+  const [states, masking, waiting] = await Promise.all([getModuleStates(), fieldMaskingState(), permissionsWaitingInstall()]);
   const modules = new Map<string, WorldModule>();
   const byKey: Record<string, ModuleState> = {};
   for (const m of states) {
     modules.set(m.key, { key: m.key, label: m.label, core: m.core, viewPermission: m.viewPermission, entitled: m.entitled, switchedOn: m.switchedOn });
     byKey[m.key] = { key: m.key, label: m.label, entitled: m.entitled, switchedOn: m.switchedOn };
   }
-  return { modules, states: byKey, maskingOn: masking.enabled };
+  return { modules, states: byKey, maskingOn: masking.enabled, waiting };
 }
 
 /** One person: what the resolvers answer for them, with every exception of their own counted in. */
@@ -845,6 +847,7 @@ export async function compareSubjects(aRef?: string, bRef?: string): Promise<Com
   const rows: CompareRow[] = [];
 
   for (const def of PERMISSIONS) {
+    if (world.waiting.has(def.key)) continue;
     const pa = a.perm.get(def.key) ?? NOT_HELD;
     const pb = b.perm.get(def.key) ?? NOT_HELD;
     const say = (p: PermFact): CompareAnswer => ({ text: answer(p.held), on: p.held, tone: p.held ? "green" : "red", src: SRC_WORDS[p.via](p.held), why: p.why });

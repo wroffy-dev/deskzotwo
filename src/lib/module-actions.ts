@@ -91,6 +91,9 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   // The studio editor of a version-2 website (/site/editor) and "Build a website like this" (/site/start).
   "site-studio.ts": ["site"],
   "booking-public.ts": "public",
+  // Reservations (src/lib/reservations): the desk's, the setup's, and the public page's and its manage link.
+  "reservations.ts": ["reservations"],
+  "reservations-public.ts": "public",
   "bank.ts": ["accounting"],
   "biometric.ts": ["hr"],
   "books.ts": ["accounting"],

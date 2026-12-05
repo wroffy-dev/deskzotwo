@@ -53,6 +53,9 @@ export const SETUP_MODELS = {
     "OrderStep", "LeadAssignmentRule", "LeadCaptureKey", "ForecastStageWeight", "SalesCelebrationSettings",
     "ActivityAwardSettings", "Target", "IncentiveScheme", "IncentiveSlab", "ProjectType",
     "ProjectTemplateMilestone", "BookingPage", "BookingPageForm",
+    // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the tables, rooms and courts, and the public pages that offer
+    // them, are how the place is set up; the reservations themselves are records.
+    "Resource", "ReservationPage",
     // The loyalty tiers' rules (owner, 31 Oct 2026): how selling is judged, not a record of it.
     "LoyaltySettings",
     // How renewals are chased, and the list Installed elsewhere files things under (its starter rows: data-reset.ts).
@@ -180,7 +183,7 @@ export const RECORD_MODELS = [
   "ApprovalRequest", "Asset", "AssetMovement", "AttendanceDay", "AttendanceException", "AttendanceLocation",
   "AttendanceRegularisation", "AuditLog", "AutomationEffect", "AutomationEvent", "AutomationEventWait",
   "AutomationRun", "AutomationRunStep", "AutomationUsage", "BankReconciliation", "BankStatementLine",
-  "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",
+  "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "Reservation", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",
   "CardCampaignMember", "CardContact", "CardEvent", "Celebration", "CelebrationSeen", "Chat", "ChatAttachment",
   "ChatMember", "ChatMessage", "ChatPin", "ChatPresence", "ChatReaction", "CloseMonth", "CloseTask",
   "CloseTaskAttachment", "CommissionPartyAccount", "CommissionPartyLink", "Company", "CompanyBankAccount", "CompanyGroup", "CompanyGroupMember", "ComplianceFiling",

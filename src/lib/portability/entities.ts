@@ -1011,6 +1011,20 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
     reason:
       "Who booked which time on which page, and with whom. The meeting is in the host's own calendar and the lead it opened exports as itself; this is the record of the booking, which no target CRM has a place for.",
   },
+  // ─── Reservations (owner, 5 Dec 2026 — src/lib/reservations) ──────────────────────────────────────
+  Resource: {
+    disposition: "specification",
+    reason: "Configuration rather than records: the tables, rooms, chairs and courts guests reserve — their names, sizes, areas and hours. Rebuilt in the target rather than loaded.",
+  },
+  ReservationPage: {
+    disposition: "specification",
+    reason: "Configuration rather than records: the public pages guests reserve on — their address, hours, slot length, party sizes and deposit. Rebuilt in the target rather than loaded.",
+  },
+  Reservation: {
+    disposition: "archive",
+    reason:
+      "Who reserved which table or room, for how many, when, and whether they came. The guest exports as their customer record; this is the history of their visits, which a target CRM has no place for.",
+  },
   OrderStep: {
     disposition: "specification",
     reason:

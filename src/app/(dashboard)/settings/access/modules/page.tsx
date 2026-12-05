@@ -10,6 +10,7 @@ import { hiddenPagesOfRole } from "@/lib/staff/hidden-pages";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import { workspaceClock } from "@/lib/time/workspace";
 import { permissionModules } from "@/lib/staff/permission-modules";
+import { permissionsWaitingInstall } from "@/lib/staff/not-installed";
 import { listRolesForScreen } from "@/actions/role";
 import { effectivePermissionsFor, getPermissionMatrix } from "@/actions/permission";
 import { userPermissionOverrides } from "@/actions/access";
@@ -35,7 +36,7 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
   const sp = await searchParams;
   const viewer = await requireAccessViewer();
 
-  const [mayManage, roleRows, moduleStates, viewerHolds, resolved, activePeople, asked] = await Promise.all([
+  const [mayManage, roleRows, moduleStates, viewerHolds, resolved, activePeople, asked, waiting] = await Promise.all([
     can(viewer.id, "permissions.manage"),
     listRolesForScreen(),
     getModuleStates(),
@@ -45,6 +46,7 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
     sp.user
       ? db.user.findUnique({ where: { id: sp.user }, select: { id: true, name: true, role: true, active: true, isSuperAdmin: true, roleRef: { select: { name: true } } } })
       : null,
+    permissionsWaitingInstall(),
   ]);
   const roles = roleRows.ok ? roleRows.data : [];
   const role = roles.find((r) => r.key === sp.role) ?? roles.find((r) => r.key !== "ADMIN") ?? roles[0] ?? null;
@@ -150,6 +152,9 @@ export default async function ModuleMatrixPage({ searchParams }: { searchParams:
     );
     hiddenPages = hidden;
   }
+
+  // A module this workspace hasn't installed from the Marketplace has no permissions here (src/lib/staff/not-installed.ts).
+  permissions = permissions.filter((p) => !waiting.has(p.key));
 
   // Which of the two keys that open these screens the viewer holds *through their role*: locked on
   // their own role, as `assertKeepsOwnAccessAdmin` would refuse taking them away.
