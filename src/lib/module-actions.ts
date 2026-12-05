@@ -215,6 +215,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "expense.ts": ["expenses"],
   "feedback-public.ts": "public",
   "feedback.ts": ["feedback"],
+  // The Menu page (Phase 0 D, src/lib/digital-menu).
+  "digital-menu.ts": ["digital_menu"],
   "finance.ts": ["accounting"],
   "forecast.ts": ["forecast"],
   "forms.ts": ["forms"],

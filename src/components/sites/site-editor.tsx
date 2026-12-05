@@ -12,7 +12,10 @@ import { Badge, Card, CardContent } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { confirmAction } from "@/components/ui/confirm";
-import { FieldEditor, type Json } from "@/components/sites/field-editor";
+import { FieldEditor, withStarter, type FieldChoices, type Json } from "@/components/sites/field-editor";
+import { SITE_ONLY_BLOCK_TYPES } from "@/components/site/blocks/types";
+import { BLOCK_MODULE_LABEL, blockModule, blockShown } from "@/lib/sites/block-modules";
+import Link from "next/link";
 
 /**
  * The Website page's editor (Deskzo Sites): pages on the left, the selected page's sections in the middle,
@@ -30,6 +33,10 @@ const SECTION_NAMES: Record<SiteBlockType, string> = {
   faq: "Questions and answers",
   cta: "Call to action",
   testimonial: "A patient's or customer's words",
+  booking: "Booking (tables, rooms, courts)",
+  menu: "Menu",
+  plans: "Plans and prices",
+  enquiryForm: "Enquiry form",
 };
 
 /** What a new section starts with: the fields its checks ask for, ready to be filled in. */
@@ -41,7 +48,40 @@ const NEW_SECTION: Partial<Record<SiteBlockType, Record<string, Json>>> = {
   stats: { heading: "", items: [{ value: "", label: "" }] },
   faq: { heading: "", items: [{ question: "", answer: [""] }] },
   cta: { heading: "", body: "", primary: { kind: "link", label: "", href: "/contact" }, variant: "band" },
+  // A business's own (src/lib/sites/block-modules.ts): offered only where the module behind each is installed.
+  booking: { heading: "Book a table", intro: "", page: "", display: "button", label: "Book a table", note: "" },
+  menu: { heading: "Our menu", intro: "", categories: [], hidePrices: false, hideSoldOut: false, note: "" },
+  plans: { heading: "Plans", intro: "", items: [{ name: "", price: "", period: "", features: [""], highlight: false, link: { label: "", href: "" } }], note: "" },
+  enquiryForm: { heading: "Send us an enquiry", intro: "", form: "", display: "embed", label: "Send an enquiry", note: "" },
 };
+
+/**
+ * A business's own blocks show every field they start with, even once a save has dropped the empty ones (`withStarter`).
+ * The older blocks are left as they were: their starters hold buttons the block may not have any more.
+ */
+const KEEPS_ITS_FIELDS: ReadonlySet<string> = new Set(SITE_ONLY_BLOCK_TYPES);
+
+/** How a booking or an enquiry shows on the site. */
+const DISPLAY_CHOICES = [
+  { value: "button", label: "A button to the page" },
+  { value: "embed", label: "On the page itself" },
+] as const;
+
+/**
+ * A button left with no words and no address (a plan's, say) is taken out before saving: the publish check would
+ * otherwise ask for both, for a button nobody meant to add.
+ */
+function withoutEmptyLinks<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutEmptyLinks) as T;
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const link = k === "link" && v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    if (link && !String(link.label ?? "").trim() && !String(link.href ?? "").trim()) continue;
+    out[k] = withoutEmptyLinks(v);
+  }
+  return out as T;
+}
 
 function sectionTitle(block: { type: string; props: Record<string, unknown> }): string {
   const heading = typeof block.props.heading === "string" && block.props.heading.trim() ? block.props.heading : "";
@@ -60,6 +100,8 @@ export function SiteEditor({ data }: { data: SitePageData }) {
   const [issues, setIssues] = useState<CmsIssue[]>([]);
   const [mobile, setMobile] = useState(false);
   const readOnly = !data.mayEdit || pending;
+  const installed = useMemo(() => new Set(data.blocks.installed), [data.blocks.installed]);
+  const choices: FieldChoices = useMemo(() => ({ display: DISPLAY_CHOICES, form: data.blocks.forms }), [data.blocks.forms]);
 
   const page = spec?.pages[pageIndex] ?? null;
   const block = page?.doc.blocks[blockIndex] ?? null;
@@ -95,7 +137,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
   function save(then?: (savedVersion: number) => void) {
     if (!spec) return;
     start(async () => {
-      const out = await saveSiteDraft(spec, version);
+      const out = await saveSiteDraft(withoutEmptyLinks(spec), version);
       if (!out.ok) {
         setIssues(out.issues ?? []);
         toast.error(out.error);
@@ -229,7 +271,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
                 <Label htmlFor="site-add">Add a section</Label>
                 <Select id="site-add" value="" onChange={(e) => e.target.value && addSection(e.target.value as SiteBlockType)}>
                   <option value="">Choose…</option>
-                  {SITE_BLOCK_TYPES.filter((t) => NEW_SECTION[t]).map((t) => (
+                  {SITE_BLOCK_TYPES.filter((t) => NEW_SECTION[t] && blockShown(t, installed)).map((t) => (
                     <option key={t} value={t}>{SECTION_NAMES[t]}</option>
                   ))}
                 </Select>
@@ -248,6 +290,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
                   <button key={b.id} type="button" onClick={() => setBlockIndex(i)} className={`block w-full px-5 py-6 text-left ${i === blockIndex ? "outline outline-2 -outline-offset-2" : ""}`} style={{ outlineColor: spec.theme.accent }}>
                     {typeof props.eyebrow === "string" && props.eyebrow && <span className="block text-xs uppercase tracking-wide" style={{ color: spec.theme.accent }}>{props.eyebrow}</span>}
                     <span className="block text-lg font-semibold">{sectionTitle(b as unknown as { type: string; props: Record<string, unknown> })}</span>
+                    {!blockShown(b.type, installed) && <span className="mt-1 block text-xs text-neutral-500">Not shown on your site: {BLOCK_MODULE_LABEL[blockModule(b.type) ?? ""] ?? "its module"} isn&apos;t installed.</span>}
                     {typeof (props.subheading ?? props.intro ?? props.body) === "string" && <span className="mt-1 block text-sm text-neutral-600">{String(props.subheading ?? props.intro ?? props.body)}</span>}
                   </button>
                 );
@@ -269,10 +312,12 @@ export function SiteEditor({ data }: { data: SitePageData }) {
                       </Button>
                     )}
                   </div>
+                  <BlockNotes type={block.type} installed={installed} data={data} />
                   <FieldEditor
-                    value={block.props as unknown as Json}
+                    value={KEEPS_ITS_FIELDS.has(block.type) ? withStarter(NEW_SECTION[block.type as SiteBlockType], block.props as unknown as Json) : (block.props as unknown as Json)}
                     path={`b${blockIndex}`}
                     disabled={readOnly}
+                    choices={choices}
                     onChange={(next) => changeBlocks((blocks) => blocks.map((b, i) => (i === blockIndex ? ({ ...b, props: next } as unknown as typeof b) : b)))}
                   />
                 </>
@@ -311,6 +356,36 @@ export function SiteEditor({ data }: { data: SitePageData }) {
       </div>
     </div>
   );
+}
+
+/** What a business's own block needs said: that it won't show until its module is installed, or where its content comes from. */
+function BlockNotes({ type, installed, data }: { type: string; installed: ReadonlySet<string>; data: SitePageData }) {
+  const key = blockModule(type);
+  if (key && !installed.has(key)) {
+    return (
+      <p className="rounded-md border border-warning/40 bg-warning-bg px-3 py-2 text-xs text-warning">
+        Not shown on your site until {BLOCK_MODULE_LABEL[key] ?? key} is installed.{" "}
+        <Link href="/settings/marketplace" className="underline">
+          Settings › Marketplace
+        </Link>
+      </p>
+    );
+  }
+  const hint =
+    type === "menu"
+      ? data.blocks.menuCategories.length
+        ? `From the items on your Digital menu. Its categories: ${data.blocks.menuCategories.join(", ")}.`
+        : "From the items on your Digital menu — nothing is on it yet, so this shows nothing until you add dishes on the Menu page."
+      : type === "enquiryForm"
+        ? data.blocks.forms.length
+          ? "Answers go where the form sends them — a lead, where the form makes one."
+          : "No form is open on a public link yet. Make one in Marketing › Forms & events."
+        : type === "booking"
+          ? "Shows your reservation page, /reserve/<its address>, from Reservations."
+          : type === "plans"
+            ? "Written here, for now: plans aren't read from anywhere else yet."
+            : null;
+  return hint ? <p className="text-xs text-muted">{hint}</p> : null;
 }
 
 function StartSite({ data }: { data: SitePageData }) {

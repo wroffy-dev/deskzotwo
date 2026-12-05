@@ -552,6 +552,7 @@
     "sites:seed": "tsx scripts/sites-seed.ts",
     "check:privacy-requests": "tsx scripts/check-privacy-requests.ts",
     "check:site-search": "tsx scripts/check-site-search.ts",
+    "check:site-blocks": "tsx scripts/check-site-blocks.ts",
     "check:platform-mail": "tsx scripts/check-platform-mail.ts",
     "check:console-assist": "tsx scripts/check-console-assist.ts",
     "check:auth-host": "tsx scripts/check-auth-host.ts",

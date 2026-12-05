@@ -88,6 +88,7 @@ Placeholders like `[PRICING: to be filled by Deskzo team]` mark where Deskzo's o
 | people-speak-up-and-forms.md | Anonymous Speak up, forms and polls, anonymous feedback |
 | front-desk-visitors.md | Visitor sign-in, reception tablets, expected visitors |
 | front-desk-reservations.md | Table and room reservations, walk-ins, the waitlist, no-shows and covers |
+| front-desk-digital-menu.md | Digital menu, and the website sections for restaurants, gyms and coaching |
 | it-assets.md | IT asset register, who holds what, warranties and AMCs, consignments |
 | projects.md | Projects, milestones, billing stages, risks, team, project credentials |
 

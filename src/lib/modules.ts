@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Repeat, LifeBuoy, ClipboardPen, Trophy, DoorOpen, CalendarClock as CalendarClockIcon, MessagesSquare, ClipboardCheck, KeyRound, FolderKanban, BarChart4, StickyNote, MessageCircle, Building2, CalendarDays, Fingerprint, LocateFixed, IdCard, Plane, Target, UserRound, Package, PackageCheck, CalendarClock, Banknote, Users, Ticket, Truck, CheckSquare, Handshake, ShoppingCart, HandCoins, Store, FileText, FileCheck2, Receipt, ReceiptText, FileMinus2, FilePlus2, ClipboardList, MapPin, Wallet, Scale, BookOpen, NotebookPen, ListTree, TrendingUp, Landmark, PhoneCall, Globe, LayoutList, BadgeCheck, UserPlus, PartyPopper, Waves, Boxes, FileSpreadsheet, Percent, Lock, Laptop, Gauge, MessageSquareQuote, Star, Megaphone, Route, ShieldBan, MailCheck, ScanSearch, Inbox, BellRing, Tags, ShieldCheck, Mail, Send, ListPlus, Combine, CalendarRange, Layers, Hourglass, ListChecks, PiggyBank, Coins, WalletCards, PenLine, MailPlus, CalendarCheck, Workflow, History as RunHistory, LayoutTemplate, Cable, FolderOpen, Warehouse, Ruler, PackagePlus, ArrowLeftRight, ChartColumn, SlidersHorizontal, BookText, Library, TableProperties, NotebookTabs, MessageSquareMore, Gift, TicketPercent } from "lucide-react";
+import { Repeat, LifeBuoy, ClipboardPen, Trophy, DoorOpen, CalendarClock as CalendarClockIcon, MessagesSquare, ClipboardCheck, KeyRound, FolderKanban, BarChart4, StickyNote, MessageCircle, Building2, CalendarDays, Fingerprint, LocateFixed, IdCard, Plane, Target, UserRound, Package, PackageCheck, CalendarClock, Banknote, Users, Ticket, Truck, CheckSquare, Handshake, ShoppingCart, HandCoins, Store, FileText, FileCheck2, Receipt, ReceiptText, FileMinus2, FilePlus2, ClipboardList, MapPin, Wallet, Scale, BookOpen, NotebookPen, ListTree, TrendingUp, Landmark, PhoneCall, Globe, LayoutList, BadgeCheck, UserPlus, PartyPopper, Waves, Boxes, FileSpreadsheet, Percent, Lock, Laptop, Gauge, MessageSquareQuote, Star, Megaphone, Route, ShieldBan, MailCheck, ScanSearch, Inbox, BellRing, Tags, ShieldCheck, Mail, Send, ListPlus, Combine, CalendarRange, Layers, Hourglass, ListChecks, PiggyBank, Coins, WalletCards, PenLine, MailPlus, CalendarCheck, Workflow, History as RunHistory, LayoutTemplate, Cable, FolderOpen, Warehouse, Ruler, PackagePlus, ArrowLeftRight, ChartColumn, SlidersHorizontal, BookText, Library, TableProperties, NotebookTabs, MessageSquareMore, Gift, TicketPercent, UtensilsCrossed } from "lucide-react";
 import type { PermissionKey } from "@/lib/permissions";
 import type { TermKey } from "@/lib/terms/dictionary";
 import { challanWords } from "@/lib/country-pack";
@@ -233,6 +233,19 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
       // ledger only in India (src/actions/accounts-settings.ts).
       { href: "/items/settings", label: "Accounts settings", icon: SlidersHorizontal, section: "Settings", permission: "accounts.configure" },
     ],
+  },
+  {
+    // Digital menu (owner, 5 Dec 2026 — Phase 0 D, src/lib/digital-menu): free in every plan — "a view-only QR digital
+    // menu" in the suggested free and paid split — but off until a workspace installs it, so a B2B one never sees it.
+    key: "digital_menu",
+    label: "Digital menu",
+    description:
+      "A view-only menu of your own items, by category, with veg, non-veg or egg, prices, and what's sold out right now — shown on your website's menu section. Ordering at the table comes with Menu & ordering.",
+    navGroup: "Front desk",
+    navItems: [{ href: "/menu", label: "Menu", icon: UtensilsCrossed }],
+    requires: ["items"],
+    inEveryPlan: true,
+    offUntilInstalled: true,
   },
   {
     key: "orders",

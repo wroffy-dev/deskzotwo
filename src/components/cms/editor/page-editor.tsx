@@ -19,7 +19,7 @@ import {
 } from "@/actions/cms/pages";
 import { ConfirmDialog } from "@/components/console/kit/confirm-dialog";
 import { RowMenu, type RowMenuItem } from "@/components/console/kit/row-menu";
-import { BLOCK_TYPES, type SiteBlock, type SiteRenderContext } from "@/components/site/blocks/types";
+import { CMS_BLOCK_TYPES, type SiteBlock, type SiteRenderContext } from "@/components/site/blocks/types";
 import { fill as fillTokens } from "@/components/site/links";
 import { BlockList } from "@/components/cms/editor/block-list";
 import { BLOCK_INFO } from "@/components/cms/editor/catalog";
@@ -664,7 +664,7 @@ export function PageEditor({ pageRef, page, caps, ctx, year, siteOrigin, sitePat
         )}
         <BlockList
           blocks={doc.blocks}
-          allowed={BLOCK_TYPES}
+          allowed={CMS_BLOCK_TYPES}
           requiredBlock={page.requiredBlock}
           issues={grouped.byBlock}
           activeId={activeId}

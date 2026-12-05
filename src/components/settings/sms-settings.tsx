@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BellRing, KeyRound, Route } from "lucide-react";
+import { BellRing, KeyRound, Route, UsersRound } from "lucide-react";
 import { chooseSmsProviderAction, connectMsg91, disconnectMsg91, previewSmsTemplate, saveSmsUseAction, type SmsSettingsView } from "@/actions/msg91";
 import type { Msg91TemplateDetail } from "@/lib/msg91/api";
 import { SMS_USES, smsTemplateProblem, type SmsUseDefinition } from "@/lib/msg91/uses";
@@ -21,10 +21,16 @@ import { confirmAction } from "@/components/ui/confirm";
  *
  * Or through the company's Twilio account (owner, 4 Dec 2026 — src/lib/twilio), chosen here: each reminder then goes as
  * words written for it here, since Twilio keeps no templates.
+ *
+ * And a consumer business's customer messages (Phase 0 D — bookings, deposits, orders, points, memberships, fees), each
+ * listed once the module that sends it is installed: the view carries only the uses this workspace has.
  */
 export function SmsSettings({ view: first }: { view: SmsSettingsView }) {
   const [view, setView] = useState(first);
   const twilio = view.provider === "TWILIO";
+  const has = (u: SmsUseDefinition) => view.uses.some((s) => s.key === u.key);
+  const reminders = SMS_USES.filter((u) => !u.modules && has(u));
+  const customer = SMS_USES.filter((u) => !!u.modules && has(u));
   return (
     <div className="space-y-4">
       {twilio && !view.twilio.switchedOn && (
@@ -64,11 +70,28 @@ export function SmsSettings({ view: first }: { view: SmsSettingsView }) {
           {!twilio && view.templates?.length === 0 && (
             <p className="px-5 py-3 text-xs text-muted">Your MSG91 account has no SMS templates yet. Add them in MSG91 under SMS › Templates, with the DLT template ID each was approved with.</p>
           )}
-          {SMS_USES.map((u) => (
+          {reminders.map((u) => (
             <UseRow key={`${u.key}:${view.provider}`} use={u} view={view} onSaved={setView} />
           ))}
         </CardContent>
       </Card>
+      {customer.length > 0 && (
+        <Card>
+          <CardHeader className="flex items-center gap-2 text-sm font-medium text-text">
+            <UsersRound className="h-4 w-4 text-brand" aria-hidden="true" />
+            Customer messages by SMS
+          </CardHeader>
+          <CardContent className="divide-y divide-line p-0">
+            <p className="px-5 py-3 text-xs text-muted">
+              Sent by the modules they belong to, to customers who agreed to hear from you. In India each needs its words registered on DLT (TRAI) under your sender ID, as a
+              transactional template.
+            </p>
+            {customer.map((u) => (
+              <UseRow key={`${u.key}:${view.provider}`} use={u} view={view} onSaved={setView} />
+            ))}
+          </CardContent>
+        </Card>
+      )}
       <p className="text-xs text-subtle">
         Each SMS goes on the customer&apos;s mail log, as sent or failed with why. In India an SMS goes only as a template registered on DLT under your sender ID, and
         MSG91 charges for each one.
