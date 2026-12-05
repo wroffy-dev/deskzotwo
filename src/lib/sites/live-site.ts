@@ -13,6 +13,9 @@ import { runAsTenant } from "@/lib/tenancy/resolve";
  * The published website a request on a site's host is for (src/app/site-public/): only on that workspace's own site
  * host, only for a running workspace whose plan has the "site" module, and only what was published. A site made in
  * the studio editor (version 2) comes back as its document and the business's data; an older one as its spec.
+ *
+ * With either comes the workspace (`tenant`), for what a page reads as the workspace when it is drawn: a business's own
+ * blocks and sections (src/lib/sites/live-blocks.ts). Server-side only: never handed to the page's client parts.
  */
 
 /** The site's own address, as visitors and search engines see it. */
@@ -31,7 +34,7 @@ export const findLiveSite = cache(async (slug: string) => {
   if (!moduleEntitled(tenant.entitlements, tenant.country, "site")) return null;
   const origin = siteOrigin(host, h.get("x-forwarded-proto"));
   const studio = await runAsTenant(tenant, () => liveStudio(db));
-  if (studio) return { kind: "studio" as const, origin, ...studio };
+  if (studio) return { kind: "studio" as const, origin, tenant, ...studio };
   const live = await runAsTenant(tenant, () => liveSpec(db));
-  return live ? { kind: "spec" as const, origin, spec: live.spec } : null;
+  return live ? { kind: "spec" as const, origin, tenant, spec: live.spec } : null;
 });

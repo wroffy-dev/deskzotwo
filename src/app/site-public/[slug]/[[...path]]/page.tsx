@@ -3,12 +3,11 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { findLiveSite } from "@/lib/sites/live-site";
 import { siteLive } from "@/lib/sites/live-blocks";
+import { runAsTenant } from "@/lib/tenancy/resolve";
 import { pageAt } from "@/lib/sites/spec";
 import { productBySlug } from "@/lib/sites/studio/data";
 import { resolvePath } from "@/lib/sites/studio/schema";
 import { scriptJson, studioJsonLd, studioMetadata } from "@/lib/sites/studio/seo";
-import { tenantBySlug } from "@/lib/tenancy/registry";
-import { runAsTenant } from "@/lib/tenancy/resolve";
 import { SiteView } from "@/components/sites/render";
 import { StudioSite } from "@/components/sites/studio/site";
 
@@ -22,8 +21,8 @@ import { StudioSite } from "@/components/sites/studio/site";
  * is drawn by the studio renderer with its search and answer-engine data (src/lib/sites/studio/seo.ts); an older one
  * by the first renderer (src/lib/sites/content.ts liveSpec).
  *
- * On an older one, a business's own blocks (booking, menu, enquiry form) read what they show as the workspace, here,
- * when the page is drawn (src/lib/sites/live-blocks.ts); one whose module isn't installed is left out.
+ * A business's own blocks (booking, menu, enquiry form) read what they show as the workspace, here, when the page is
+ * drawn (src/lib/sites/live-blocks.ts); one whose module isn't installed is left out.
  */
 
 type Params = { slug: string; path?: string[] };
@@ -41,9 +40,7 @@ const load = cache(async (slug: string, path: string[] | undefined) => {
   }
   const page = pageAt(site.spec, wanted);
   if (!page) return null;
-  const tenant = await tenantBySlug(slug);
-  const blocks = tenant ? await runAsTenant(tenant, () => siteLive(page)) : null;
-  return { kind: "spec" as const, spec: site.spec, page, blocks };
+  return { kind: "spec" as const, spec: site.spec, page, blocks: await runAsTenant(site.tenant, () => siteLive(page)) };
 });
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
