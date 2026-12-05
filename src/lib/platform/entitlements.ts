@@ -166,9 +166,9 @@ export function automationFrom(tenant: AutomationOverrides, items: EntItem[], on
  * on everything at once let Revenue & Close bought without Books, or kept after Books was cancelled, bring the whole of
  * accounting with it (the rule src/lib/billing/plan-choice.ts states for checkout, kept here for whatever is live).
  */
-function modulesFromPlans(items: EntItem[]): Set<string> {
+function modulesFromPlans(items: EntItem[], everything: readonly string[] = []): Set<string> {
   const keysOf = (list: EntItem[]) => list.flatMap((i) => i.plan.modules.map((m) => m.moduleKey)).filter((key) => getModuleDefinition(key));
-  const base = withDependencies(keysOf(items.filter((i) => BASE_KINDS.includes(i.plan.kind))));
+  const base = withDependencies([...keysOf(items.filter((i) => BASE_KINDS.includes(i.plan.kind))), ...everything]);
   const listed = new Set(keysOf(items.filter((i) => !BASE_KINDS.includes(i.plan.kind))));
   const out = new Set(base);
   for (const key of listed) {
@@ -223,7 +223,10 @@ export function entitlementsFrom(
   overrides: { moduleKey: string; granted: boolean }[],
 ): Entitlements {
   const everything = items.some((i) => i.plan.allModules);
-  const modules = everything ? withDependencies(MODULE_REGISTRY.map((m) => m.key)) : modulesFromPlans(items);
+  // A plan of everything brings every module but those sold separately (owner, 5 Dec 2026 — the paid industry modules
+  // aren't part of Deskzo One), which only an internal one has. A plan that lists one, an add-on say, still brings it.
+  const internal = items.some((i) => i.plan.allModules && i.plan.kind === "INTERNAL");
+  const modules = modulesFromPlans(items, everything ? MODULE_REGISTRY.filter((m) => internal || !m.soldSeparately).map((m) => m.key) : []);
   for (const o of overrides) if (o.granted && getModuleDefinition(o.moduleKey)) for (const key of withDependencies([o.moduleKey])) modules.add(key);
   const taken = overrides.filter((o) => !o.granted).map((o) => o.moduleKey);
   for (const key of taken) {

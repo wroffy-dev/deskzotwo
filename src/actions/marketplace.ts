@@ -127,11 +127,14 @@ function priceOf(def: ModuleDefinition, entitled: boolean): MarketplacePrice {
   return entitled ? "in-plan" : "paid";
 }
 
-/** The products and add-ons a module comes with, by name — Deskzo One last, which has everything. */
+/**
+ * The products and add-ons a module comes with, by name — Deskzo One last, which has everything but what's sold
+ * separately (src/lib/modules.ts `soldSeparately`).
+ */
 function comesWith(key: string): string[] {
   const products = PRODUCTS.filter((p) => p.key !== "one" && p.modules.includes(key)).map((p) => p.name);
   const addOns = ADD_ONS.filter((a) => a.modules.includes(key)).map((a) => `${a.name} (add-on)`);
-  const one = PRODUCTS.find((p) => p.key === "one");
+  const one = getModuleDefinition(key)?.soldSeparately ? undefined : PRODUCTS.find((p) => p.key === "one");
   return [...new Set([...products, ...addOns, ...(one ? [one.name] : [])])];
 }
 

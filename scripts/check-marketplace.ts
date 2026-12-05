@@ -8,6 +8,9 @@
  *   · The switch: a module nobody switched off is on, as before; one that waits to be installed (`offUntilInstalled`) is
  *     off until it is; a core module is always on. No module that existed when the marketplace arrived waits — so no
  *     workspace lost one.
+ *   · Sold separately (owner, 5 Dec 2026 — the paid industry modules aren't part of Deskzo One): "every module" leaves
+ *     such a module out, on the workspace's side and the control plane's; a plan listing it, an add-on, staff giving it
+ *     or an internal plan brings it. No module from before the marketplace is sold separately.
  *
  * The rest builds a scratch workspace database beside the real one, from the migrations, with two made-up modules that
  * wait to be installed (a restaurant's tables, and a kitchen that needs them) and a trigger of theirs:
@@ -118,8 +121,9 @@ const { INDUSTRY_TEMPLATES } = require("../src/lib/industry-templates/catalogue"
 const { decideModuleAccess } = require("../src/lib/navigation") as typeof import("../src/lib/navigation");
 const { TRIGGERS } = require("../src/lib/automate/triggers") as typeof import("../src/lib/automate/triggers");
 const { SETTINGS_ITEMS } = require("../src/lib/settings/catalogue") as typeof import("../src/lib/settings/catalogue");
-const { withDependencies } = require("../src/lib/entitlements") as typeof import("../src/lib/entitlements");
+const entitlements = require("../src/lib/entitlements") as typeof import("../src/lib/entitlements");
 /* eslint-enable @typescript-eslint/no-require-imports */
+const { withDependencies } = entitlements;
 
 /** Every module there was when the marketplace arrived (5 Dec 2026). None of them may ever wait to be installed: a workspace using one would lose it. */
 const BEFORE_THE_MARKETPLACE = [
@@ -192,11 +196,55 @@ function addTheFixtureModules() {
       requires: ["zz_tables"],
       offUntilInstalled: true,
     },
+    {
+      // A paid industry module: sold separately, so not part of Deskzo One.
+      key: "zz_rooms",
+      label: `${TAG} Rooms`,
+      description: "Made up for check:marketplace.",
+      navGroup: "Front desk",
+      navItems: [{ href: "/zz-rooms", label: `${TAG} Rooms`, icon: Utensils }],
+      requires: ["items"],
+      offUntilInstalled: true,
+      soldSeparately: true,
+    },
   );
   (TRIGGERS as unknown as { type: string; label: string; fields: string[]; event: boolean; module?: string }[]).push({ type: "zz_table.reserved", label: `${TAG} a table is reserved`, fields: ["reservation"], event: true, module: "zz_tables" });
   ok("a module that waits to be installed is off without a row", modules.switchedOnFrom("zz_tables", new Map()) === false);
   ok("…and on once installed", modules.switchedOnFrom("zz_tables", new Map([["zz_tables", true]])) === true);
   ok("…and its pages answer “switched off” until then", decideModuleAccess(modules.getModuleDefinition("zz_tables")!, { entitled: true, switchedOn: false }, new Set()) === "switched-off");
+}
+
+/** "Every module" and the modules sold separately, on the workspace's side and the control plane's. */
+function soldSeparately() {
+  section("Sold separately");
+  /* eslint-disable-next-line @typescript-eslint/no-require-imports */
+  const ent = require("../src/lib/platform/entitlements") as typeof import("../src/lib/platform/entitlements");
+  const sold = BEFORE_THE_MARKETPLACE.filter((k) => modules.getModuleDefinition(k)?.soldSeparately);
+  ok("none of the modules from before is sold separately — Deskzo One keeps every one", sold.length === 0, sold);
+  const all = { v: 1 as const, all: true, modules: [] as string[], seats: null, copilotTokens: null, customDomains: null, plans: [] };
+  ok("“every module” leaves out one sold separately", !entitlements.moduleEntitled(all, "IN", "zz_rooms"));
+  ok("…and has the rest, one waiting to be installed among them", entitlements.moduleEntitled(all, "IN", "items") && entitlements.moduleEntitled(all, "IN", "zz_tables"));
+  ok("…and has it once it's listed", entitlements.moduleEntitled({ ...all, modules: ["zz_rooms"] }, "IN", "zz_rooms"));
+  const realSold = modules.MODULE_REGISTRY.filter((m) => m.soldSeparately && !m.key.startsWith("zz_")).map((m) => m.key);
+  ok("the installation's own workspace lists every real module sold separately", JSON.stringify(entitlements.UNRESTRICTED.modules) === JSON.stringify(realSold), entitlements.UNRESTRICTED.modules);
+
+  const plan = (key: string, kind: "EDITION" | "ADDON" | "INTERNAL", allModules: boolean, listed: string[] = []) => ({
+    quantity: 1,
+    plan: { key, kind, allModules, seats: null, copilotTokens: null, customDomains: null, modules: listed.map((moduleKey) => ({ moduleKey })) },
+  });
+  const tenant = { country: "IN", seatOverride: null, copilotTokenOverride: null, customDomainOverride: null };
+  const one = ent.entitlementsFrom(tenant, [plan("one", "EDITION", true)], []);
+  const everyOther = modules.MODULE_REGISTRY.filter((m) => !m.soldSeparately && entitlements.soldIn(m, "IN")).map((m) => m.key).sort();
+  ok("Deskzo One, worked out: every module but the one sold separately", one.all && JSON.stringify(one.modules) === JSON.stringify(everyOther), { got: one.modules.length, want: everyOther.length });
+  ok("…so it isn't in Deskzo One", !entitlements.moduleEntitled(one, "IN", "zz_rooms"));
+  const withAddOn = ent.entitlementsFrom(tenant, [plan("one", "EDITION", true), plan("addon-zz-rooms", "ADDON", false, ["zz_rooms"])], []);
+  ok("…an add-on of it brings it", withAddOn.modules.includes("zz_rooms") && entitlements.moduleEntitled(withAddOn, "IN", "zz_rooms"));
+  const granted = ent.entitlementsFrom(tenant, [plan("one", "EDITION", true)], [{ moduleKey: "zz_rooms", granted: true }]);
+  ok("…and so does staff giving it", entitlements.moduleEntitled(granted, "IN", "zz_rooms"));
+  const alone = ent.entitlementsFrom(tenant, [plan("crm", "EDITION", false, ["leads"]), plan("addon-zz-rooms", "ADDON", false, ["zz_rooms"])], []);
+  ok("an add-on of it without what it needs brings nothing", !alone.modules.includes("zz_rooms"), alone.modules);
+  const internal = ent.entitlementsFrom(tenant, [plan("internal", "INTERNAL", true)], []);
+  ok("an internal plan of everything has it", entitlements.moduleEntitled(internal, "IN", "zz_rooms"));
 }
 
 async function main() {
@@ -229,6 +277,7 @@ async function main() {
     const { db } = require("../src/lib/db") as typeof import("../src/lib/db");
     closeAll = () => db.$disconnect();
     addTheFixtureModules();
+    soldSeparately();
     await run(url);
   } finally {
     await closeAll?.().catch(() => {});
@@ -308,6 +357,8 @@ async function run(url: string) {
     ok("Companies & Contacts is always on", view.modules.find((m) => m.key === "companies")?.state === "core");
     ok("Tasks is free with every plan", view.modules.find((m) => m.key === "tasks")?.price === "free");
     ok("the kitchen says the tables come with it", JSON.stringify(view.modules.find((m) => m.key === "zz_kitchen")?.installsWith.map((x) => x.key)) === JSON.stringify(["zz_tables"]));
+    const rooms = view.modules.find((m) => m.key === "zz_rooms");
+    ok("a module sold separately isn't in Deskzo One: paid, and Deskzo One isn't named as having it", rooms?.state === "not-in-plan" && rooms.price === "paid" && !rooms.comesWith.includes("Deskzo One"), rooms);
     ok("the owner may install; billing is theirs too", view.mayChange && view.mayBuy);
     const menu = await accessContextFor(owner.id);
     ok("the menu has no tables and no kitchen", !menu.openModules.includes("zz_tables") && !menu.openModules.includes("zz_kitchen"));
@@ -346,6 +397,8 @@ async function run(url: string) {
     ok("a module on the way can't be installed", !soon.ok && /on the way/.test(soon.error), soon);
     const unknown = await actions.installModule("zz_nothing");
     ok("an unknown one is refused", !unknown.ok);
+    const paid = await actions.installModule("zz_rooms");
+    ok("one sold separately is refused on Deskzo One, and nothing switched", !paid.ok && /isn't in this workspace's plan/.test(paid.error) && (await rowOf("zz_rooms")) === null, paid);
 
     section("Taking away");
     const note = await db.stickyNote.create({ data: { body: `${TAG} kept`, ownerUserId: owner.id } });

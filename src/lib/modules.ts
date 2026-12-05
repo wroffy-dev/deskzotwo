@@ -132,6 +132,12 @@ export type ModuleDefinition = {
    * module nobody has switched off is on, as every module before the marketplace was — so no workspace loses one.
    */
   offUntilInstalled?: boolean;
+  /**
+   * Not in a plan of every module (owner, 5 Dec 2026 — the paid industry modules aren't part of Deskzo One): only a plan
+   * that lists it, an add-on or staff giving it brings it. An internal plan, and the installation's own workspace, still
+   * have it — they have everything there is.
+   */
+  soldSeparately?: boolean;
 };
 
 /**

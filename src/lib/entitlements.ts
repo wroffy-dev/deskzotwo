@@ -60,8 +60,11 @@ export type Entitlements = {
   inCredits?: true;
 };
 
-/** A workspace from the environment — the installation as it was before workspaces — has everything. */
-export const UNRESTRICTED: Entitlements = { v: 1, all: true, modules: [], seats: null, copilotTokens: null, customDomains: null, plans: [] };
+/**
+ * A workspace from the environment — the installation as it was before workspaces — has everything: the modules sold
+ * separately too, which "all" leaves out, so they're listed.
+ */
+export const UNRESTRICTED: Entitlements = { v: 1, all: true, modules: MODULE_REGISTRY.filter((m) => m.soldSeparately).map((m) => m.key), seats: null, copilotTokens: null, customDomains: null, plans: [] };
 
 /**
  * A workspace whose entitlements were never worked out: the core, its first owner, and nothing else.
@@ -142,7 +145,8 @@ export function moduleEntitled(entitlements: Entitlements, country: string, key:
   if (def.core) return true;
   if (!soldIn(def, country)) return false;
   if (key === "leads" && entitlements.modules.includes(LEADS_CARRIED_BY)) return true;
-  return entitlements.all || !!def.inEveryPlan || entitlements.modules.includes(key);
+  // "All" is every module but those sold separately (src/lib/modules.ts `soldSeparately`): only listed, they're in.
+  return (entitlements.all && !def.soldSeparately) || !!def.inEveryPlan || entitlements.modules.includes(key);
 }
 
 /** Every module this workspace's plan includes, core and every-plan ones among them. */
