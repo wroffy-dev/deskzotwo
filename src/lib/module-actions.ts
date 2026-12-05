@@ -88,6 +88,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   // Booking pages (src/lib/booking): made by staff, booked by the public.
   "booking.ts": ["booking"],
   "site.ts": ["site"],
+  // The studio editor of a version-2 website (/site/editor) and "Build a website like this" (/site/start).
+  "site-studio.ts": ["site"],
   "booking-public.ts": "public",
   "bank.ts": ["accounting"],
   "biometric.ts": ["hr"],
@@ -449,6 +451,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "platform/console-partners.ts": "platform",
   "platform/console-privacy.ts": "platform",
   "platform/console-shell.ts": "platform",
+  "platform/console-sites.ts": "platform",
+  "platform/console-site-plans.ts": "platform",
   "platform/console-support.ts": "platform",
   "platform/console-website.ts": "platform",
   "platform/console-workspace.ts": "platform",
@@ -456,6 +460,7 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "platform/partner-site.ts": "platform",
   "platform/signup.ts": "platform",
   "platform/site.ts": "platform",
+  "platform/sites-configure.ts": "platform",
   "platform/staff-auth.ts": "platform",
   // The website CMS (cms.<domain>): its own accounts, and only the control plane's site tables.
   "cms/auth.ts": "platform",

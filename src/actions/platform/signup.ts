@@ -43,6 +43,7 @@ import { SIGNUP_BROWSER_MS } from "@/lib/console-shared/signup-browser";
 import { subdomainHost } from "@/lib/tenancy/registry";
 import { templateOf } from "@/lib/industry-templates/catalogue";
 import { pinnedVersion, templateForNewSite, TemplateUnavailable } from "@/lib/sites/catalogue";
+import { bindQuote, quoteForSignup } from "@/lib/sites/quote";
 import { productByKey } from "@/lib/products";
 import { productTrialPlan, signupPlanKey } from "@/lib/platform/product-plans";
 import { productCountryProblem, productUnavailableMessage } from "@/lib/signup-fields";
@@ -209,17 +210,30 @@ export type SignupForm = {
   product?: string;
   /** A Deskzo Sites design's key, from "Use this design" on deskzo.com/sites (/signup?design=nova-dental). Optional. */
   design?: string;
+  /**
+   * The exact version of that design the visitor saw and chose ("Build a website like this", /signup?design=…&version=…).
+   * Optional: without it, the version on offer now.
+   */
+  designVersion?: string;
+  /** The estimate locked for it in the configurator (/signup?quote=SQ-…, src/lib/sites/quote.ts). Optional. */
+  quote?: string;
 };
 
+/** A version's id as the build page writes it: a database id, nothing else. */
+const VERSION_ID = /^[a-z0-9]{8,40}$/;
+
 /**
- * The Deskzo Sites design a signup starts with: the version on offer now, pinned (src/lib/sites/catalogue.ts).
- * A premium design is bought once (owner, 4 Dec 2026), and checkout for it isn't built yet — so only a free one
- * can start a workspace here. Null with a reason when it can't be had; null with none when none was chosen.
+ * The Deskzo Sites design a signup starts with: the version on offer now, pinned (src/lib/sites/catalogue.ts) — or,
+ * when the visitor chose a version, exactly that one, refused if it is no longer on offer or belongs to another
+ * design, so the site they open is the one they previewed. A premium design is bought once (owner, 4 Dec 2026), and
+ * checkout for it isn't built yet — so only a free one can start a workspace here. Null with a reason when it can't
+ * be had; null with none when none was chosen.
  */
-async function chosenDesign(key: string): Promise<{ versionId: string | null; problem: string | null }> {
+async function chosenDesign(key: string, versionId = ""): Promise<{ versionId: string | null; problem: string | null }> {
   if (!key) return { versionId: null, problem: null };
   try {
-    const offered = await templateForNewSite(controlDb(), key);
+    const offered = VERSION_ID.test(versionId) ? await pinnedVersion(controlDb(), versionId, { forNewSite: true }) : await templateForNewSite(controlDb(), key);
+    if (offered.key !== key) throw new TemplateUnavailable();
     if (offered.tier !== "FREE") return { versionId: null, problem: `${offered.name} is a premium design, bought separately. Pick a free design to start, or write to us.` };
     return { versionId: offered.versionId, problem: null };
   } catch (err) {
@@ -337,7 +351,12 @@ export async function startSignup(form: SignupForm): Promise<SignupResult<{ emai
   const referralInput = String(form.referral ?? "").trim();
   const referral = referralInput ? await findActiveReferral(referralInput, new Date()) : null;
   if (referralInput && !referral) put("referral", "That partner code isn't valid — clear it to sign up without one.");
-  const design = await chosenDesign(String(form.design ?? "").trim().toLowerCase().slice(0, 60));
+  const designKey = String(form.design ?? "").trim().toLowerCase().slice(0, 60);
+  const quoteReference = String(form.quote ?? "").trim().toUpperCase().slice(0, 20);
+  // With an estimate, its design is the one pinned: the estimate was priced for that version, and is kept with it.
+  const quote = quoteReference ? await quoteForSignup(controlDb(), quoteReference, designKey || null) : null;
+  if (quote && !quote.ok) formError ??= quote.problem;
+  const design = quote?.ok ? { versionId: quote.versionId, problem: null } : await chosenDesign(designKey, String(form.designVersion ?? "").trim().slice(0, 40));
   if (design.problem) formError ??= design.problem;
   if (formError || firstIssue(issues) || !email || !country) return refused(issues, formError);
   const referralVia = referral ? ((REFERRAL_VIA as readonly string[]).includes(String(form.referralVia)) ? String(form.referralVia) : "typed") : null;
@@ -374,6 +393,7 @@ export async function startSignup(form: SignupForm): Promise<SignupResult<{ emai
       industryTemplate: industry?.key ?? null,
       productKey: product?.key ?? null,
       siteTemplateVersionId: design.versionId,
+      siteQuoteId: quote?.ok ? quote.quoteId : null,
     },
     select: { id: true },
   });
@@ -512,6 +532,9 @@ export async function verifySignup(input: string): Promise<SignupResult> {
   }
   // The password now lives only on the job, which clears it once the owner exists.
   await controlDb().pendingSignup.update({ where: { id: pending.id }, data: { verifiedAt: new Date(), tenantId, passwordHash: "" } });
+  // The Deskzo Sites estimate it came with now belongs to the workspace, for checkout to charge — once: an estimate
+  // used by another signup meanwhile stays with that one.
+  if (pending.siteQuoteId && tenantId) await bindQuote(controlDb(), pending.siteQuoteId, tenantId);
 
   // A worker for this job now, so nobody has to have set one up; a running one finds nothing left.
   try {

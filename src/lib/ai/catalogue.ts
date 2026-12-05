@@ -32,7 +32,8 @@ export type AiFeature =
   | "bank.match"
   | "tickets.draft"
   | "tickets.summary"
-  | "tickets.guide";
+  | "tickets.guide"
+  | "sites.edit";
 
 /**
  * Each feature that calls a model: what it is called, and what it sends — shown before it is used. `fallback`: the
@@ -53,6 +54,14 @@ export const AI_FEATURES: readonly { key: AiFeature; label: string; sends: strin
   { key: "inbox.answer", label: "Customer inbox: answering customers", sends: "The customer's conversation, and the channel's set answers and notes about the business. No records." },
   // The email builder's designer (owner, 1 Nov 2026), src/lib/marketing/ai-design.ts.
   { key: "marketing.design", label: "Marketing: designing an email", sends: "The description typed, the company's name and email, and the email being changed. No records." },
+  // Deskzo Sites' editor (5 Dec 2026), src/lib/sites/studio/ai.ts: proposes changes to the website's draft, shown
+  // before and after and applied only by the person editing.
+  {
+    key: "sites.edit",
+    label: "Website: editing with Deskzo AI",
+    sends: "The instruction typed, and the website's draft pages with the names and descriptions of its products, treatments or menu. No prices, stock, bookings or records.",
+    fallback: "copilot.chat",
+  },
   // A company's research brief (owner, 18 Nov 2026), src/lib/research/brief.ts.
   {
     key: "research.brief",
