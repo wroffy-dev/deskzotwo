@@ -67,7 +67,7 @@ export const guide: SeedGuide = {
         ol(
           runs("In ", { b: "Website" }, ", select ", { b: "Add a section" }, " › ", { b: "Menu" }, "."),
           runs("Give it a heading. Under ", { b: "Only these categories, in this order" }, ", list categories to show only those — or none, for the whole menu."),
-          runs("Untick ", { b: "Show prices" }, " to leave prices off, or ", { b: "Show sold-out dishes, marked as sold out" }, " to leave sold-out dishes out."),
+          runs("Tick ", { b: "Leave prices off" }, " to show the dishes without prices, or ", { b: "Leave out sold-out dishes" }, " to show only what's there today. Otherwise a sold-out dish shows, marked as sold out."),
           "Publish the site.",
         ),
         p("While nothing is on the menu, the section isn't shown at all. If Digital menu is taken away, the section disappears from the site until it's installed again."),
@@ -78,7 +78,7 @@ export const guide: SeedGuide = {
       qa("I can't see Menu in Front desk.", p("Either Digital menu isn't installed (Settings › Marketplace), or your role has had the section hidden in Settings › Access Control.")),
       qa("A dish says “Not shown: the item is no longer in use”.", p("Its item was switched off in Items & Inventory. It stays on the Menu page so you can see it, but the website never shows it. Switch the item back on, or take it off the menu.")),
       qa("Can guests order from the menu?", p("No. The menu is for reading: it shows what you serve and what it costs.")),
-      qa("Why isn't a dish's price shown?", p("Its item has no selling price, or the website's Menu section has Show prices unticked.")),
+      qa("Why isn't a dish's price shown?", p("Its item has no selling price, or the website's Menu section has Leave prices off ticked.")),
     ],
     related: ["items", "forms"],
   },

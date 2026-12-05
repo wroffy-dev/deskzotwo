@@ -277,7 +277,7 @@ const BLOCK_SPECS = {
   // A business's own website only (CMS_BLOCK_TYPES leaves them out here). The reservation page and the form are named
   // by their address and looked up when the page is shown: one that isn't there, or isn't open, shows nothing.
   booking: { ...SECTION_HEAD, page: text(80), display: { k: "enum", values: ["button", "embed"] }, label: text(LABEL), note: text(300) },
-  menu: { ...SECTION_HEAD, categories: { k: "texts", max: 80, maxItems: 30 }, showPrices: { k: "bool" }, showSoldOut: { k: "bool" }, note: text(300) },
+  menu: { ...SECTION_HEAD, categories: { k: "texts", max: 80, maxItems: 30 }, hidePrices: { k: "bool" }, hideSoldOut: { k: "bool" }, note: text(300) },
   plans: {
     ...SECTION_HEAD,
     items: list({ name: text(SHORT, true), price: text(40, true), period: text(40), features: { k: "texts", max: 200, maxItems: 12 }, highlight: { k: "bool" }, link: { k: "link" } }, 12, true, 1, "plans"),

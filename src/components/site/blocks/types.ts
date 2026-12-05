@@ -446,9 +446,13 @@ export type BookingProps = SectionHead & {
 export type MenuProps = SectionHead & {
   /** Only these item categories, in this order. Empty: every category on the menu. */
   categories?: string[];
-  showPrices?: boolean;
-  /** Sold-out dishes shown, marked; otherwise left out. */
-  showSoldOut?: boolean;
+  /**
+   * Prices left off. Said as "hide", not "show": a check keeps only a ticked box (src/lib/cms/validate.ts), so an
+   * unticked "show" would be lost on saving and the prices shown again.
+   */
+  hidePrices?: boolean;
+  /** Sold-out dishes left out; otherwise they show, marked sold out. */
+  hideSoldOut?: boolean;
   note?: string;
 };
 

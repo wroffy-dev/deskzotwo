@@ -334,7 +334,7 @@ function Block({ block, ctx, first }: { block: SiteBlock; ctx: Ctx; first: boole
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-3">
                           <span className="font-semibold text-neutral-900">{d.name}</span>
-                          {p.showPrices !== false && d.price && <span className="shrink-0 font-semibold text-neutral-900">{d.price}</span>}
+                          {!p.hidePrices && d.price && <span className="shrink-0 font-semibold text-neutral-900">{d.price}</span>}
                         </div>
                         {d.description && <p className="mt-0.5 text-[15px] text-neutral-600">{d.description}</p>}
                         {d.soldOut && <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">Sold out</p>}

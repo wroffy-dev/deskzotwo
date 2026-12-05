@@ -64,10 +64,10 @@ export const DIET_LABEL: Record<MenuDiet, string> = { VEG: "Veg", NON_VEG: "Non-
 
 /**
  * The sections a menu block shows: only `categories`, in that order, when it names any (matched without regard to
- * case); every one otherwise. Sold-out dishes are left out unless `showSoldOut`, and a section left empty goes too.
+ * case); every one otherwise. Sold-out dishes stay, marked, unless `hideSoldOut`; a section left empty goes.
  */
-export function sectionsForBlock(menu: readonly MenuSection[], opts: { categories?: readonly string[]; showSoldOut?: boolean }): MenuSection[] {
+export function sectionsForBlock(menu: readonly MenuSection[], opts: { categories?: readonly string[]; hideSoldOut?: boolean }): MenuSection[] {
   const wanted = (opts.categories ?? []).map((c) => c.trim().toLowerCase()).filter(Boolean);
   const picked = wanted.length ? wanted.flatMap((w) => menu.filter((s) => s.category.toLowerCase() === w)) : [...menu];
-  return picked.map((s) => ({ ...s, dishes: opts.showSoldOut === false ? s.dishes.filter((d) => !d.soldOut) : s.dishes })).filter((s) => s.dishes.length > 0);
+  return picked.map((s) => ({ ...s, dishes: opts.hideSoldOut ? s.dishes.filter((d) => !d.soldOut) : s.dishes })).filter((s) => s.dishes.length > 0);
 }

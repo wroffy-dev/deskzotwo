@@ -46,8 +46,8 @@ const LABELS: Record<string, string> = {
   display: "Shown as",
   form: "Form",
   categories: "Only these categories, in this order (empty: every one)",
-  showPrices: "Show prices",
-  showSoldOut: "Show sold-out dishes, marked as sold out",
+  hidePrices: "Leave prices off",
+  hideSoldOut: "Leave out sold-out dishes",
   price: "Price",
   period: "Per (a month, 3 months, the course)",
   features: "What's included",
@@ -60,9 +60,35 @@ function labelFor(key: string): string {
 
 function blankLike(sample: Json): Json {
   if (typeof sample === "string") return "";
+  // A new plan doesn't stand out because the one before it does.
+  if (typeof sample === "boolean") return false;
   if (Array.isArray(sample)) return [];
   if (sample && typeof sample === "object") return Object.fromEntries(Object.entries(sample).map(([k, v]) => [k, HIDDEN.has(k) ? v : blankLike(v)]));
   return sample;
+}
+
+const isRecord = (v: Json | undefined): v is { [key: string]: Json } => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A block's fields with the ones its checks dropped put back, blank, from what a new one starts with (`starter`). The
+ * checks keep no empty text, empty list or unticked box (src/lib/cms/validate.ts), and this editor only offers the
+ * fields a block holds — so a plan saved without a period, a button or "stand out" would lose those boxes for good.
+ * A list of things (a block's plans) gets the starter's first one under each of its own. What the block holds always
+ * wins, and fields the starter doesn't name stay, after the starter's.
+ */
+export function withStarter(starter: Json | undefined, value: Json): Json {
+  if (starter === undefined) return value;
+  if (Array.isArray(starter) && Array.isArray(value)) {
+    const item = starter[0];
+    return isRecord(item) ? value.map((v) => withStarter(item, v)) : value;
+  }
+  if (isRecord(starter) && isRecord(value)) {
+    const out: { [key: string]: Json } = {};
+    for (const [k, s] of Object.entries(starter)) out[k] = k in value ? withStarter(s, value[k]!) : s;
+    for (const [k, v] of Object.entries(value)) if (!(k in out)) out[k] = v;
+    return out;
+  }
+  return value;
 }
 
 export function FieldEditor({ value, onChange, path, disabled, choices }: { value: Json; onChange: (next: Json) => void; path: string; disabled?: boolean; choices?: FieldChoices }) {

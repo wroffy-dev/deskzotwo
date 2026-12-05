@@ -29,6 +29,7 @@ import type { SiteBlock } from "../src/components/site/blocks/types";
 import type { SitePage, WebsiteSpec } from "../src/lib/sites/spec";
 import type { MenuSection, SiteLive } from "../src/lib/sites/block-modules";
 import type { MenuRow } from "../src/lib/digital-menu/menu";
+import type { Json } from "../src/components/sites/field-editor";
 
 let failures = 0;
 let passes = 0;
@@ -62,6 +63,7 @@ const { NOVA_DENTAL } = require("../src/lib/sites/templates/nova-dental") as typ
 const bm = require("../src/lib/sites/block-modules") as typeof import("../src/lib/sites/block-modules");
 const { getModuleDefinition } = require("../src/lib/modules") as typeof import("../src/lib/modules");
 const { SiteView } = require("../src/components/sites/render") as typeof import("../src/components/sites/render");
+const { withStarter } = require("../src/components/sites/field-editor") as typeof import("../src/components/sites/field-editor");
 const menuLib = require("../src/lib/digital-menu/menu") as typeof import("../src/lib/digital-menu/menu");
 const wa = require("../src/lib/whatsapp-uses/catalogue") as typeof import("../src/lib/whatsapp-uses/catalogue");
 const sms = require("../src/lib/msg91/uses") as typeof import("../src/lib/msg91/uses");
@@ -70,7 +72,7 @@ const { templateVariables } = require("../src/lib/msg91/api") as typeof import("
 
 const NEW_BLOCKS: SiteBlock[] = [
   { id: "book", type: "booking", props: { heading: "Book a table", page: "dinner", display: "button", label: "Book a table" } },
-  { id: "menu", type: "menu", props: { heading: "Our menu", categories: [], showPrices: true, showSoldOut: true } },
+  { id: "menu", type: "menu", props: { heading: "Our menu", categories: [] } },
   { id: "plans", type: "plans", props: { heading: "Memberships", items: [{ name: "Monthly", price: "₹1,500", period: "a month", features: ["Gym floor", "Two classes a week"], highlight: true }] } },
   { id: "enquire", type: "enquiryForm", props: { heading: "Ask us", form: "enquiry", display: "embed" } },
 ];
@@ -209,17 +211,35 @@ function checkDrawing(): void {
   Object.assign(picked[1].props, { categories: ["desserts"] });
   const pk = draw(picked, allOn);
   ok("a menu naming categories shows only those", pk.includes("Kulfi") && !pk.includes("Paneer tikka"));
+  // Through the save's check first, as the editor's ticks are: a check keeps only a ticked box, so these must be ticks
+  // that hide (an unticked "show prices" was lost on saving, found in the browser on 6 Dec).
   const unpriced = clone(NEW_BLOCKS);
-  Object.assign(unpriced[1].props, { showPrices: false, showSoldOut: false });
-  const up = draw(unpriced, allOn);
-  ok("… prices can be left off, and sold-out dishes", up.includes("Paneer tikka") && !up.includes("₹280.00") && !up.includes("Chicken 65"));
+  Object.assign(unpriced[1].props, { hidePrices: true, hideSoldOut: true });
+  const saved = checkWebsiteSpec(siteWith(unpriced), "draft");
+  const savedMenu = saved.ok ? saved.value.pages[0].doc.blocks.find((b) => b.id === "menu") : undefined;
+  ok("prices and sold-out dishes left off are still left off once saved", !!savedMenu && (savedMenu.props as { hidePrices?: boolean; hideSoldOut?: boolean }).hidePrices === true && (savedMenu.props as { hideSoldOut?: boolean }).hideSoldOut === true, saved.ok ? savedMenu?.props : saved.issues);
+  const up = savedMenu ? draw([savedMenu], allOn) : "";
+  ok("… and drawn that way", up.includes("Paneer tikka") && !up.includes("₹280.00") && !up.includes("Chicken 65"));
+  const shownByDefault = draw([NEW_BLOCKS[1]!], allOn);
+  ok("… left as they start, prices show and a sold-out dish shows, marked", shownByDefault.includes("₹280.00") && shownByDefault.includes("Chicken 65") && shownByDefault.includes("Sold out"));
 
   section("The menu's sections");
   const s1 = bm.sectionsForBlock(MENU, { categories: ["DESSERTS", "starters"] });
   ok("named categories in the order named, case aside", s1.map((s) => s.category).join() === "Desserts,Starters");
-  const s2 = bm.sectionsForBlock(MENU, { showSoldOut: false });
+  const s2 = bm.sectionsForBlock(MENU, { hideSoldOut: true });
   ok("sold-out dishes left out when asked", s2[0]!.dishes.length === 1 && s2[0]!.dishes[0]!.name === "Paneer tikka");
-  ok("a category left empty goes too", bm.sectionsForBlock([{ category: "X", dishes: [MENU[0]!.dishes[1]!] }], { showSoldOut: false }).length === 0);
+  ok("a category left empty goes too", bm.sectionsForBlock([{ category: "X", dishes: [MENU[0]!.dishes[1]!] }], { hideSoldOut: true }).length === 0);
+  ok("sold-out dishes stay unless asked", bm.sectionsForBlock(MENU, {})[0]!.dishes.length === 2);
+
+  section("The editor's fields after a save");
+  // What the site editor starts a Plans section with (NEW_SECTION in src/components/sites/site-editor.tsx).
+  const starter = { heading: "Plans", intro: "", items: [{ name: "", price: "", period: "", features: [""], highlight: false, link: { label: "", href: "" } }], note: "" };
+  const stored: Json = { heading: "Gym", eyebrow: "Join", items: [{ name: "Monthly", price: "₹1,500", features: ["Gym floor"], highlight: true }, { name: "Yearly", price: "₹15,000" }] };
+  const back = withStarter(starter, stored) as typeof starter & { eyebrow?: string };
+  ok("a plan's dropped fields come back blank, under every plan", back.items.length === 2 && back.items.every((i) => i.period === "" && i.link?.href === "" && typeof i.highlight === "boolean") && back.items[1]!.features.join() === "", back);
+  ok("… what the block holds wins, and its other fields stay", back.heading === "Gym" && back.items[0]!.highlight === true && back.items[0]!.features.join() === "Gym floor" && back.eyebrow === "Join" && back.intro === "" && back.note === "", back);
+  const menuBack = withStarter({ heading: "Our menu", categories: [], hidePrices: false, hideSoldOut: false }, { heading: "Our menu", hideSoldOut: true }) as Record<string, unknown>;
+  ok("… an unticked box comes back unticked, a ticked one stays ticked", menuBack.hidePrices === false && menuBack.hideSoldOut === true && Array.isArray(menuBack.categories));
   ok("no categories named: every one", bm.sectionsForBlock(MENU, { categories: [" "] }).length === 2);
 
   const row = (over: Partial<MenuRow>): MenuRow => ({ id: "r", itemId: "i", name: "Dish", category: "Mains", description: null, price: 100, diet: null, soldOut: false, position: 0, active: true, ...over });

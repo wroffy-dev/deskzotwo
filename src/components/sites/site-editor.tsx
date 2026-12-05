@@ -12,7 +12,8 @@ import { Badge, Card, CardContent } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { confirmAction } from "@/components/ui/confirm";
-import { FieldEditor, type FieldChoices, type Json } from "@/components/sites/field-editor";
+import { FieldEditor, withStarter, type FieldChoices, type Json } from "@/components/sites/field-editor";
+import { SITE_ONLY_BLOCK_TYPES } from "@/components/site/blocks/types";
 import { BLOCK_MODULE_LABEL, blockModule, blockShown } from "@/lib/sites/block-modules";
 import Link from "next/link";
 
@@ -49,10 +50,16 @@ const NEW_SECTION: Partial<Record<SiteBlockType, Record<string, Json>>> = {
   cta: { heading: "", body: "", primary: { kind: "link", label: "", href: "/contact" }, variant: "band" },
   // A business's own (src/lib/sites/block-modules.ts): offered only where the module behind each is installed.
   booking: { heading: "Book a table", intro: "", page: "", display: "button", label: "Book a table", note: "" },
-  menu: { heading: "Our menu", intro: "", categories: [], showPrices: true, showSoldOut: true, note: "" },
+  menu: { heading: "Our menu", intro: "", categories: [], hidePrices: false, hideSoldOut: false, note: "" },
   plans: { heading: "Plans", intro: "", items: [{ name: "", price: "", period: "", features: [""], highlight: false, link: { label: "", href: "" } }], note: "" },
   enquiryForm: { heading: "Send us an enquiry", intro: "", form: "", display: "embed", label: "Send an enquiry", note: "" },
 };
+
+/**
+ * A business's own blocks show every field they start with, even once a save has dropped the empty ones (`withStarter`).
+ * The older blocks are left as they were: their starters hold buttons the block may not have any more.
+ */
+const KEEPS_ITS_FIELDS: ReadonlySet<string> = new Set(SITE_ONLY_BLOCK_TYPES);
 
 /** How a booking or an enquiry shows on the site. */
 const DISPLAY_CHOICES = [
@@ -307,7 +314,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
                   </div>
                   <BlockNotes type={block.type} installed={installed} data={data} />
                   <FieldEditor
-                    value={block.props as unknown as Json}
+                    value={KEEPS_ITS_FIELDS.has(block.type) ? withStarter(NEW_SECTION[block.type as SiteBlockType], block.props as unknown as Json) : (block.props as unknown as Json)}
                     path={`b${blockIndex}`}
                     disabled={readOnly}
                     choices={choices}

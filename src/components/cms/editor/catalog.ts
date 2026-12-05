@@ -315,7 +315,7 @@ const STARTERS: { [K in BlockType]: () => BlockPropsMap[K] } = {
     },
   // A business's own website only (src/components/sites/site-editor.tsx starts its own); here because every type has one.
   booking: () => ({ heading: "Book a table", display: "button", label: "Book a table" }),
-  menu: () => ({ heading: "Our menu", categories: [], showPrices: true, showSoldOut: true }),
+  menu: () => ({ heading: "Our menu", categories: [], hidePrices: false, hideSoldOut: false }),
   plans: () => ({ heading: "Plans", items: [{ name: "Monthly", price: "₹1,500", period: "a month", features: [""] }] }),
   enquiryForm: () => ({ heading: "Send us an enquiry", form: "", display: "embed" }),
 };
