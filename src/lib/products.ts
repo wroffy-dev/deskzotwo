@@ -54,7 +54,7 @@ export type Product = {
   group: "suite" | "sell" | "run" | "people";
 };
 
-export type AddOnKey = "revenue_close" | "copilot" | "seats" | "automate_plus" | "inbox" | "connect" | "storage";
+export type AddOnKey = "revenue_close" | "copilot" | "seats" | "automate_plus" | "inbox" | "connect" | "storage" | "loyalty";
 
 export type AddOn = {
   key: AddOnKey;
@@ -247,6 +247,9 @@ export const ADD_ONS: readonly AddOn[] = [
   // More storage for the workspace's files (owner, 20 Nov 2026: "storage upgrade per workspace hi hoga seat wise nhi") —
   // packs for the workspace as a whole, on the same plan (src/lib/platform/entitlements.ts `storageFrom`).
   { key: "storage", name: "Extra storage", tagline: "More room for the workspace's documents, photos and recordings — 10 GB a pack", modules: [], onProduct: null, includedIn: [] },
+  // Loyalty & offers (Phase 0 C, 5 Dec 2026 — src/lib/loyalty): paid under the suggested free/paid split (a proposal, industry
+  // editions plan §14), sold separately and not part of Deskzo One. Its price is the console's price book's, not set here.
+  { key: "loyalty", name: "Loyalty & offers", tagline: "Points on paid bills, coupons and rewards with limits, birthday offers and referrals", modules: ["loyalty"], onProduct: null, includedIn: [] },
 ];
 
 /** A product's plan key in the catalogue — an identifier invitations and scripts name, so it never follows a rename of the brand. */

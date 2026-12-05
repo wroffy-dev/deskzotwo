@@ -7,6 +7,8 @@ import { recordAudit } from "@/lib/audit";
 import { requireModuleAccess } from "@/lib/modules-access";
 import { controlDb } from "@/lib/platform/control-db";
 import { offeredCatalogue, templateForNewSite, TemplateUnavailable } from "@/lib/sites/catalogue";
+import { installedBlockModules, openForms } from "@/lib/sites/live-blocks";
+import { menuRows } from "@/lib/digital-menu/menu";
 import {
   createSiteFromTemplate,
   listRevisions,
@@ -48,6 +50,12 @@ export type SitePageData = {
   catalogue: { key: string; name: string; templates: { key: string; name: string; summary: string; tier: "FREE" | "PREMIUM"; version: number }[] }[];
   mayEdit: boolean;
   mayPublish: boolean;
+  /**
+   * What a business's own blocks may draw on here (src/lib/sites/block-modules.ts): the modules behind them that are
+   * installed — the editor offers only those blocks, and says why a block already on a page won't show — the forms an
+   * enquiry block may show, and the categories on the Digital menu.
+   */
+  blocks: { installed: string[]; forms: { value: string; label: string }[]; menuCategories: string[] };
 };
 
 /** What the Website page shows, or null when the person may do nothing with it. */
@@ -57,7 +65,14 @@ export async function loadSitePage(): Promise<SitePageData | null> {
   const [mayEdit, mayPublish, site] = [await can(user.id, "site.edit"), await can(user.id, "site.publish"), await readSite(db)];
   const revisions = site ? await listRevisions(db) : [];
   const catalogue = site ? [] : await offeredCatalogue(controlDb()).catch(() => []);
-  return { site, revisions, catalogue, mayEdit, mayPublish };
+  const installed = await installedBlockModules();
+  const [forms, menu] = await Promise.all([installed.has("forms") ? openForms(null) : {}, installed.has("digital_menu") ? menuRows(db) : []]);
+  const blocks = {
+    installed: [...installed],
+    forms: Object.entries(forms).map(([slug, name]) => ({ value: slug, label: `${name} (/forms/${slug})` })),
+    menuCategories: [...new Set(menu.filter((r) => r.active && r.category).map((r) => r.category!))],
+  };
+  return { site, revisions, catalogue, mayEdit, mayPublish, blocks };
 }
 
 /** Makes the workspace's website from a design. Once made, a second call changes nothing. */

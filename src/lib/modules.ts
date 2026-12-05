@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Repeat, LifeBuoy, ClipboardPen, Trophy, DoorOpen, CalendarClock as CalendarClockIcon, MessagesSquare, ClipboardCheck, KeyRound, FolderKanban, BarChart4, StickyNote, MessageCircle, Building2, CalendarDays, Fingerprint, LocateFixed, IdCard, Plane, Target, UserRound, Package, PackageCheck, CalendarClock, Banknote, Users, Ticket, Truck, CheckSquare, Handshake, ShoppingCart, HandCoins, Store, FileText, FileCheck2, Receipt, ReceiptText, FileMinus2, FilePlus2, ClipboardList, MapPin, Wallet, Scale, BookOpen, NotebookPen, ListTree, TrendingUp, Landmark, PhoneCall, Globe, LayoutList, BadgeCheck, UserPlus, PartyPopper, Waves, Boxes, FileSpreadsheet, Percent, Lock, Laptop, Gauge, MessageSquareQuote, Star, Megaphone, Route, ShieldBan, MailCheck, ScanSearch, Inbox, BellRing, Tags, ShieldCheck, Mail, Send, ListPlus, Combine, CalendarRange, Layers, Hourglass, ListChecks, PiggyBank, Coins, WalletCards, PenLine, MailPlus, CalendarCheck, Workflow, History as RunHistory, LayoutTemplate, Cable, FolderOpen, Warehouse, Ruler, PackagePlus, ArrowLeftRight, ChartColumn, SlidersHorizontal, BookText, Library, TableProperties, NotebookTabs, MessageSquareMore } from "lucide-react";
+import { Repeat, LifeBuoy, ClipboardPen, Trophy, DoorOpen, CalendarClock as CalendarClockIcon, MessagesSquare, ClipboardCheck, KeyRound, FolderKanban, BarChart4, StickyNote, MessageCircle, Building2, CalendarDays, Fingerprint, LocateFixed, IdCard, Plane, Target, UserRound, Package, PackageCheck, CalendarClock, Banknote, Users, Ticket, Truck, CheckSquare, Handshake, ShoppingCart, HandCoins, Store, FileText, FileCheck2, Receipt, ReceiptText, FileMinus2, FilePlus2, ClipboardList, MapPin, Wallet, Scale, BookOpen, NotebookPen, ListTree, TrendingUp, Landmark, PhoneCall, Globe, LayoutList, BadgeCheck, UserPlus, PartyPopper, Waves, Boxes, FileSpreadsheet, Percent, Lock, Laptop, Gauge, MessageSquareQuote, Star, Megaphone, Route, ShieldBan, MailCheck, ScanSearch, Inbox, BellRing, Tags, ShieldCheck, Mail, Send, ListPlus, Combine, CalendarRange, Layers, Hourglass, ListChecks, PiggyBank, Coins, WalletCards, PenLine, MailPlus, CalendarCheck, Workflow, History as RunHistory, LayoutTemplate, Cable, FolderOpen, Warehouse, Ruler, PackagePlus, ArrowLeftRight, ChartColumn, SlidersHorizontal, BookText, Library, TableProperties, NotebookTabs, MessageSquareMore, Gift, TicketPercent, UtensilsCrossed } from "lucide-react";
 import type { PermissionKey } from "@/lib/permissions";
 import type { TermKey } from "@/lib/terms/dictionary";
 import { challanWords } from "@/lib/country-pack";
@@ -233,6 +233,19 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
       // ledger only in India (src/actions/accounts-settings.ts).
       { href: "/items/settings", label: "Accounts settings", icon: SlidersHorizontal, section: "Settings", permission: "accounts.configure" },
     ],
+  },
+  {
+    // Digital menu (owner, 5 Dec 2026 — Phase 0 D, src/lib/digital-menu): free in every plan — "a view-only QR digital
+    // menu" in the suggested free and paid split — but off until a workspace installs it, so a B2B one never sees it.
+    key: "digital_menu",
+    label: "Digital menu",
+    description:
+      "A view-only menu of your own items, by category, with veg, non-veg or egg, prices, and what's sold out right now — shown on your website's menu section. Ordering at the table comes with Menu & ordering.",
+    navGroup: "Front desk",
+    navItems: [{ href: "/menu", label: "Menu", icon: UtensilsCrossed }],
+    requires: ["items"],
+    inEveryPlan: true,
+    offUntilInstalled: true,
   },
   {
     key: "orders",
@@ -528,6 +541,26 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     ],
   },
   {
+    /**
+     * Reservations (owner, 5 Dec 2026 — Phase 0 B, src/lib/reservations): tables, rooms, chairs and courts, booked by time
+     * slot or by the night, on a public page or by the desk. An industry module: free in every plan (the suggested split,
+     * a proposal) but off until a workspace installs it from Settings › Marketplace, so a B2B workspace never sees it.
+     */
+    key: "reservations",
+    label: "Reservations",
+    description:
+      "Tables, rooms, chairs and courts booked by time slot or by the night: a public page guests reserve on and change or cancel from, a day view by table for the desk, seating, no-shows and a waitlist, reminders, deposits, and the covers you served each day.",
+    navGroup: "Front desk",
+    viewPermission: "reservations.view",
+    inEveryPlan: true,
+    offUntilInstalled: true,
+    navItems: [
+      { href: "/reservations", label: "Reservations", icon: CalendarDays, permission: "reservations.view" },
+      { href: "/reservations/list", label: "All reservations", icon: ListChecks, permission: "reservations.view" },
+      { href: "/reservations/setup", label: "Tables & pages", icon: SlidersHorizontal, permission: "reservations.setup" },
+    ],
+  },
+  {
     key: "engagement",
     label: "Speak Up & Forms",
     description:
@@ -706,6 +739,28 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
       // Everybody marketing can reach (owner, 1 Nov 2026) — the one place a Campaigns-only workspace sees its people.
       { href: "/marketing/subscribers", label: "Subscribers", icon: Users },
       { href: "/marketing/suppressions", label: "Suppression list", icon: ShieldBan, permission: "marketing.manage" },
+    ],
+  },
+  {
+    /**
+     * Loyalty & offers (Phase 0 C, 5 Dec 2026 — src/lib/loyalty): points on paid bills redeemed on the next, coupons and
+     * rewards with limits, birthday and anniversary codes through Automate, and referrals — for a café, a salon, a shop.
+     * Waits to be installed from Settings › Marketplace, and comes only with a plan that lists it or its add-on: a reseller
+     * on Deskzo One sees nothing of it. The loyalty *tiers* (Settings › Customer loyalty) are Companies' and stay as they are.
+     */
+    key: "loyalty",
+    requires: ["sales_documents"],
+    label: "Loyalty & offers",
+    description:
+      "Points on every paid bill, redeemed as money off the next; coupons and rewards with dates and limits on uses; birthday and anniversary offers sent through Automate; and points for referring a friend. Walk-in customers and companies alike.",
+    navGroup: "Marketing",
+    viewPermission: "loyalty.view",
+    offUntilInstalled: true,
+    soldSeparately: true,
+    navItems: [
+      { href: "/loyalty", label: "Loyalty", icon: Gift, permission: "loyalty.view" },
+      { href: "/loyalty/offers", label: "Coupons & rewards", icon: TicketPercent, permission: "loyalty.view" },
+      { href: "/loyalty/settings", label: "Loyalty settings", icon: SlidersHorizontal, permission: "loyalty.manage" },
     ],
   },
   {

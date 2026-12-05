@@ -55,6 +55,7 @@ import { seedExtras } from "./demo/extras";
 import { seedDetail } from "./demo/detail";
 import { seedFinance } from "./demo/finance";
 import { seedReach } from "./demo/reach";
+import { seedReservations } from "./demo/reservations";
 import { COVER_AREAS, resetCover } from "./demo/cover";
 import { loadDemoContext } from "./demo/context";
 import { BOOK_SIZE, COMPANY_AGE_DAYS, DEMO_EMAIL_DOMAIN, DEMO_SKU, DEMO_TAG, HEADCOUNT, log } from "./demo/shared";
@@ -297,6 +298,8 @@ async function main() {
   // Before the ledger, because the credit notes it raises have to be posted with everything else.
   await seedDetail(db, items, people, departments, admin.id);
   await seedReach(db, companies, people, admin.id);
+  // A café's tables and bookings — shown once Reservations is installed from Settings › Marketplace.
+  await seedReservations(db, admin.id);
   // Last, because it posts the books: the invoices, credit notes, receipts, claims and payroll runs
   // it reads have to exist before there is anything to post.
   await seedFinance(db, companies, people, departments, admin.id);

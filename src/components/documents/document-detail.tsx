@@ -28,6 +28,8 @@ import { DocumentApprovalBar } from "@/components/documents/document-approval-ba
 import { approvalContext } from "@/actions/document-approval";
 import { InvoiceSettlementPanel, CreditNoteApplications } from "@/components/documents/invoice-settlement";
 import { NextStepActions } from "@/components/documents/next-step-actions";
+import { BillLoyaltyPanel } from "@/components/loyalty/bill-loyalty-panel";
+import { billLoyaltyView } from "@/actions/loyalty-bill";
 import { ApprovedByLine } from "@/components/documents/approved-by-line";
 import { BillInStages } from "@/components/documents/bill-in-stages";
 import { billingProgress } from "@/lib/documents/progress-billing";
@@ -162,6 +164,12 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
   const quoteFollowUps = document.docType === "PROPOSAL" && isSales ? await quoteFollowUpCardOf(document.id, viewer.id) : null;
   // WhatsApp for a quote, proforma or invoice (src/lib/whatsapp-uses) — only where switched on, and never in a view-as.
   const whatsapp = isSales && ["PROPOSAL", "PROFORMA", "INVOICE"].includes(document.docType) ? await documentWhatsApp(document.id).catch(() => null) : null;
+
+  // Loyalty & offers (Phase 0 C — src/lib/loyalty): points and offers on a sales invoice, where the module is open to this
+  // person — nowhere it isn't installed.
+  const loyalty =
+    isSales && document.docType === "INVOICE" && (await isModuleEnabled("loyalty")) ? await billLoyaltyView(document.id).then((r) => (r.ok ? r.data : null)).catch(() => null) : null;
+  const loyaltyRedeem = !!loyalty && (await viewerHas("loyalty.redeem")) && (await viewerHas(documentWriteKey(document.docType, "edit")));
 
   // Revenue & Close: an issued invoice's deferring lines each link to their revenue schedule — where
   // the add-on is available, and for somebody who may read revenue (the link would refuse anyone else).
@@ -472,6 +480,12 @@ export async function DocumentDetail({ id, embedded = false }: { id: string; emb
       )}
 
       {progress && <BillInStages quoteId={document.id} progress={progress} canBill={canBill} />}
+
+      {loyalty && (
+        <div className="mt-4">
+          <BillLoyaltyPanel documentId={document.id} view={loyalty} canRedeem={loyaltyRedeem} />
+        </div>
+      )}
 
       {settlement && (
         <div className="mt-4 scroll-mt-20" id="payments">

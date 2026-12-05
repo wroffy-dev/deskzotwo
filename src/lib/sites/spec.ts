@@ -18,8 +18,11 @@ import { checkPageDocumentWith, PAGE_SLUG, PAGE_SLUG_MAX_DEPTH, PAGE_SLUG_MAX_LE
 
 export const SPEC_VERSION = 1 as const;
 
-/** The block types a customer's site may use. */
-export const SITE_BLOCK_TYPES = ["hero", "pageHeader", "featureGrid", "richText", "imageText", "stats", "faq", "cta", "testimonial"] as const satisfies readonly BlockType[];
+/**
+ * The block types a customer's site may use. The last four are a business's own (Phase 0 D, 5 Dec 2026): booking,
+ * menu, plans and enquiry form, each shown only where the module behind it is installed (src/lib/sites/block-modules.ts).
+ */
+export const SITE_BLOCK_TYPES = ["hero", "pageHeader", "featureGrid", "richText", "imageText", "stats", "faq", "cta", "testimonial", "booking", "menu", "plans", "enquiryForm"] as const satisfies readonly BlockType[];
 export type SiteBlockType = (typeof SITE_BLOCK_TYPES)[number];
 
 /** How many pages a site may have at most, whatever its plan says (the plan's own limit is checked by the caller). */

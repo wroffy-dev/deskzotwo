@@ -470,6 +470,15 @@ const PUBLIC_ACTIONS = new Set([
    */
   "src/actions/booking-public.ts",
   /**
+   * A reservation page (/reserve/<slug>, src/lib/reservations): a guest with no account books a table or a room, and
+   * changes or cancels it with the secret link sent only to them (/reserve/manage/<token>). Open only while the
+   * workspace has installed Reservations (`moduleAvailableForTenant`); it reads one open page by its address, offers
+   * only the times a resource is free, holds a resource under a lock so it is never booked twice, refuses a bot
+   * (honeypot, too quick), and counts bookings per address and per page in an hour, and per phone in a day. The manage link reaches
+   * only its own reservation, by a hashed token. `check:reservations` holds it.
+   */
+  "src/actions/reservations-public.ts",
+  /**
    * A TV on the wall (/tv), which nobody signs in on. All it can do is get a pairing code for itself
    * and ask whether it has been paired; the pairing is done by somebody signed in with "wins.tv"
    * (src/actions/tv.ts). Open only while the plan has the wins board and it is on; a code is good for

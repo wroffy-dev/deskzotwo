@@ -41,6 +41,8 @@ export const SETUP_MODELS = {
     "ItemCategory", "Brand", "ProductFamily", "Item", "ItemUnit", "ItemPrice", "UnitOfMeasure", "Warehouse", "Transporter",
     // The kinds of asset the register offers (Settings › Asset types; its starter rows: data-reset.ts), as the catalogue is.
     "AssetType",
+    // Which items are on the Digital menu, marked veg or not (Phase 0 D, src/lib/digital-menu): the catalogue's, kept with it.
+    "DigitalMenuItem",
   ],
   "How selling is set up": [
     "Industry", "CompanyTypeOption", "CustomerCategory", "CustomFieldDefinition", "LeadPipeline", "LeadStage", "PipelineAutomation",
@@ -53,8 +55,14 @@ export const SETUP_MODELS = {
     "OrderStep", "LeadAssignmentRule", "LeadCaptureKey", "ForecastStageWeight", "SalesCelebrationSettings",
     "ActivityAwardSettings", "Target", "IncentiveScheme", "IncentiveSlab", "ProjectType",
     "ProjectTemplateMilestone", "BookingPage", "BookingPageForm",
+    // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the tables, rooms and courts, and the public pages that offer
+    // them, are how the place is set up; the reservations themselves are records.
+    "Resource", "ReservationPage",
     // The loyalty tiers' rules (owner, 31 Oct 2026): how selling is judged, not a record of it.
     "LoyaltySettings",
+    // Loyalty & offers (Phase 0 C): the programme's rules and its coupons and rewards are how it's set up; the members,
+    // their points, codes and what was taken off bills are records, below.
+    "LoyaltyProgram", "LoyaltyOffer",
     // How renewals are chased, and the list Installed elsewhere files things under (its starter rows: data-reset.ts).
     "RenewalSettings", "ElsewhereCategoryOption",
     // The template the automatic renewal reminder uses.
@@ -182,7 +190,7 @@ export const RECORD_MODELS = [
   "ApprovalRequest", "Asset", "AssetMovement", "AttendanceDay", "AttendanceException", "AttendanceLocation",
   "AttendanceRegularisation", "AuditLog", "AutomationEffect", "AutomationEvent", "AutomationEventWait",
   "AutomationRun", "AutomationRunStep", "AutomationUsage", "BankReconciliation", "BankStatementLine",
-  "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",
+  "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "Reservation", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",
   "CardCampaignMember", "CardContact", "CardEvent", "Celebration", "CelebrationSeen", "Chat", "ChatAttachment",
   "ChatMember", "ChatMessage", "ChatPin", "ChatPresence", "ChatReaction", "CloseMonth", "CloseTask",
   "CloseTaskAttachment", "CommissionPartyAccount", "CommissionPartyLink", "Company", "CompanyBankAccount", "CompanyGroup", "CompanyGroupMember", "ComplianceFiling",
@@ -250,6 +258,8 @@ export const RECORD_MODELS = [
   "MailReadLog",
   // Each customer's history with us (owner, 31 Oct 2026): worked out from the records above, so it goes with them.
   "CustomerStats",
+  // Loyalty & offers (Phase 0 C): customers' points and their ledger, personal codes, and offers taken off bills.
+  "LoyaltyMember", "LoyaltyEntry", "LoyaltyCode", "LoyaltyApplication",
   // Sales and collecting: what happened on leads, invoices and customers.
   "LeadAssignment", "LeadUsage", "LeadLimitWarning", "PaymentLink", "PaymentReminder", "PaymentReminderPause", "DocumentMailThread", "QuoteBillingStage",
   "VisitLocation", "TelephonyCall", "InstalledElsewhere", "ApprovalEvent", "RenderGrant", "RequestKey", "SavedReportView",

@@ -23,6 +23,7 @@ import { companyMasker, maskCompanyWith } from "@/lib/companies/masking";
 import { SOLD_THIS_YEAR } from "@/lib/documents/imported";
 import { AGING_BUCKETS, agingBucket, daysOverdue, settleInvoice } from "@/lib/receivables";
 import { firstBilledBetween } from "@/lib/customers/first-billed";
+import { reservationsSource } from "@/lib/reservations/report";
 
 /**
  * The fact tables, and everything each one can be sliced by.
@@ -842,6 +843,7 @@ export const FACT_SOURCES = [
   paymentsSource,
   ticketsSource,
   visitsSource,
+  reservationsSource,
 ] as unknown as FactSource<never>[];
 
 export function getSource(key: string): FactSource<never> | undefined {

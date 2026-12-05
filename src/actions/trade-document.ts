@@ -89,6 +89,7 @@ import {
 import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
 import { formatMoney } from "@/lib/currency";
 import { syncInvoiceStatus } from "@/lib/receivables/sync";
+import { afterBillSaved, offersForSave } from "@/lib/loyalty/bill";
 import { pageSlice } from "@/lib/pagination";
 import { holdEarningsForReview } from "@/lib/targets/review";
 import { tallyLockRefusal } from "@/lib/tally/server";
@@ -323,7 +324,10 @@ export async function updateTradeDocument(input: unknown): Promise<ActionResult<
   });
   if ("error" in picked) return { ok: false, error: picked.error };
   const { branch } = picked;
-  const built = await buildDocumentData({ ...data, lines: links.lines }, branch);
+  // Points and offers taken off a draft bill (Loyalty & offers, src/lib/loyalty/bill.ts) stay through an edit. A bill
+  // with none — every bill where the module isn't installed — saves exactly as it always has.
+  const loyalty = await offersForSave(id, { companyId: data.companyId, exchangeRate: data.exchangeRate });
+  const built = await buildDocumentData({ ...data, lines: links.lines }, branch, loyalty.offers);
 
   // Lines are replaced wholesale: the form submits the full set every time, and matching them up
   // row by row would only add a way for the stored totals to drift from the stored lines.
@@ -386,6 +390,7 @@ export async function updateTradeDocument(input: unknown): Promise<ActionResult<
   });
   if ("issued" in outcome) return { ok: false, error: "An issued document can't be edited — raise a credit note instead." };
   if ("clash" in outcome) return { ok: false, error: `${outcome.clash} is already used by another document.` };
+  await afterBillSaved({ companyId: data.companyId, exchangeRate: data.exchangeRate }, loyalty.apps, built.totals.offerAmounts);
 
   await recordAudit({
     userId: user.id,

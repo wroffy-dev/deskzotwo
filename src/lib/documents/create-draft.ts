@@ -2,7 +2,7 @@ import { Prisma, type TradeDocumentType, type DocumentOrigin } from "@prisma/cli
 import { db } from "@/lib/db";
 import { countryFeatureAvailable } from "@/lib/modules-access";
 import { recordAudit } from "@/lib/audit";
-import { computeDocument, computeLine, GST_STATE_CODES, OTHER_COUNTRY_CODE, resolveSupplyType, stateCodeFromGstin, supplyTypeFor, type SupplyType } from "@/lib/gst-engine";
+import { computeDocument, computeLine, GST_STATE_CODES, OTHER_COUNTRY_CODE, resolveSupplyType, stateCodeFromGstin, supplyTypeFor, type OfferInput, type SupplyType } from "@/lib/gst-engine";
 import { gstNumberProblem } from "@/lib/document-numbering";
 import { workspaceClock } from "@/lib/time/workspace";
 import { advanceSerialPast, nextDocumentNumber, typedSerialProblem } from "@/lib/trade-number";
@@ -264,7 +264,12 @@ export async function bankAccountRefusal(bankAccountId: string | undefined): Pro
  * raised from (or, on a purchase, bought by) `branch`. Resolve the branch first: this reads through
  * `db` and must not run inside a transaction.
  */
-export async function buildDocumentData(data: TradeDocumentInput, branch: { id: string }) {
+export async function buildDocumentData(
+  data: TradeDocumentInput,
+  branch: { id: string },
+  /** Points and offers on a draft bill (src/lib/loyalty/bill.ts `offersForSave`); left out, the totals are as they always were. */
+  offers?: readonly OfferInput[],
+) {
   // Outside India each line is settled to its VAT category and rate (src/lib/vat/rules.ts) — zero-rated, exempt and out
   // of scope at 0, standard at its rate; India's lines are taxed by rate alone and never carry a category.
   const pack = workspacePack();
@@ -318,6 +323,7 @@ export async function buildDocumentData(data: TradeDocumentInput, branch: { id: 
       roundOff: identity.roundOffTotals,
       // A UAE bill for an imported service: the VAT is ours to account for, not the vendor's to be paid.
       taxSelfAssessed: !pack.india && data.reverseCharge && documentDirection[data.docType] === "PURCHASE",
+      ...(offers?.length ? { offers } : {}),
     },
   );
   // A document's dates are typed days, kept as their midnight UTC; left blank, it is dated today on

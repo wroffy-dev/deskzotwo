@@ -261,7 +261,83 @@ export type DocumentExtras = {
    * reverse charge (src/lib/vat): worked out as ever, but not part of what the vendor is owed. Never set in India.
    */
   taxSelfAssessed?: boolean;
+  /**
+   * Money off the whole bill before tax — a coupon, a reward or loyalty points (Loyalty & offers, src/lib/loyalty). Left
+   * out, or empty, the document is worked out exactly as it always was. See `spreadOffers`.
+   */
+  offers?: readonly OfferInput[];
 };
+
+/** One offer on a bill: a percent of the lines' value, or an amount off it. */
+export type OfferInput = {
+  mode: DiscountMode;
+  value: number;
+  /** The most a percent takes off. */
+  max?: number | null;
+  /** Nothing off unless the lines come to at least this. */
+  minBase?: number | null;
+};
+
+/**
+ * What each offer takes off lines worth `base` (after their own discounts, before tax), in turn: a percent is of the
+ * whole base, an amount is itself, and together they never take off more than the base.
+ */
+export function offerAmounts(base: number, offers: readonly OfferInput[]): number[] {
+  const whole = round2(Math.max(base, 0));
+  let left = whole;
+  return offers.map((o) => {
+    if (left <= 0 || (o.minBase != null && whole < o.minBase)) return 0;
+    const raw = o.mode === "PERCENT" ? round2((whole * Math.min(Math.max(o.value, 0), 100)) / 100) : round2(Math.max(o.value, 0));
+    const capped = o.mode === "PERCENT" && o.max != null ? Math.min(raw, round2(Math.max(o.max, 0))) : raw;
+    const take = round2(Math.min(capped, left));
+    left = round2(left - take);
+    return take;
+  });
+}
+
+/**
+ * Offers on the whole bill, spread over its lines in proportion to their value and added to each line's own discount —
+ * a discount shown on the invoice reduces the taxable value under GST (s.15(3)(a) CGST Act), so each line is taxed on
+ * what is left, and every line still reads gross − discount = taxable, as the e-invoice and GSTR-1 expect. To the paisa:
+ * the paise that don't divide evenly go to the lines with the largest share left over. Freight is never discounted.
+ */
+export function spreadOffers(
+  lines: LineInput[],
+  computed: ComputedLine[],
+  offers: readonly OfferInput[],
+  supplyType: SupplyType,
+): { lines: ComputedLine[]; discount: number; amounts: number[] } {
+  const paise = (n: number) => Math.round(n * 100);
+  const values = computed.map((c) => Math.max(paise(c.taxableValue), 0));
+  const base = values.reduce((t, v) => t + v, 0);
+  const amounts = offerAmounts(base / 100, offers);
+  const discount = Math.min(paise(amounts.reduce((t, a) => t + a, 0)), base);
+  if (discount <= 0 || base <= 0) return { lines: computed, discount: 0, amounts };
+  // In whole paise, as BigInt: the products of two large bills' paise outgrow a double's exact integers.
+  const [off, all] = [BigInt(discount), BigInt(base)];
+  const shares = values.map((v) => Number((off * BigInt(v)) / all));
+  let short = discount - shares.reduce((t, s) => t + s, 0);
+  const byRemainder = values
+    .map((v, i) => ({ i, rest: Number((off * BigInt(v)) % all) }))
+    .filter((x) => values[x.i] > 0)
+    .sort((a, b) => b.rest - a.rest || values[b.i] - values[a.i] || a.i - b.i);
+  for (const { i } of byRemainder) {
+    if (short <= 0) break;
+    if (shares[i] < values[i]) {
+      shares[i] += 1;
+      short -= 1;
+    }
+  }
+  const spread = computed.map((c, i) =>
+    shares[i] > 0
+      ? computeLine(
+          { quantity: 1, unitPrice: c.gross, discountMode: "AMOUNT", discountValue: round2(c.discountAmount + shares[i] / 100), taxRatePercent: lines[i]?.taxRatePercent },
+          supplyType,
+        )
+      : c,
+  );
+  return { lines: spread, discount: round2(discount / 100), amounts };
+}
 
 export type ComputedDocument = {
   lines: ComputedLine[];
@@ -278,6 +354,9 @@ export type ComputedDocument = {
   roundOff: number;
   total: number;
   supplyType: SupplyType;
+  /** Only with `extras.offers`: what they took off in all (already in `discountTotal`), and each one's part. */
+  offerDiscount?: number;
+  offerAmounts?: number[];
 };
 
 /**
@@ -289,7 +368,10 @@ export function computeDocument(
   supplyType: SupplyType,
   extras: DocumentExtras = {},
 ): ComputedDocument {
-  const computed = lines.map((line) => computeLine(line, supplyType));
+  let computed = lines.map((line) => computeLine(line, supplyType));
+  // Offers on the bill (src/lib/loyalty): an extra step only when there are any.
+  const offered = extras.offers?.length ? spreadOffers(lines, computed, extras.offers, supplyType) : null;
+  if (offered) computed = offered.lines;
 
   const sum = (pick: (l: ComputedLine) => number) => round2(computed.reduce((total, l) => total + pick(l), 0));
   const subtotal = sum((l) => l.gross);
@@ -340,6 +422,7 @@ export function computeDocument(
     roundOff,
     total,
     supplyType,
+    ...(offered ? { offerDiscount: offered.discount, offerAmounts: offered.amounts } : {}),
   };
 }
 

@@ -36,9 +36,7 @@ export type MarketplaceIndustryKey =
 
 export type SoonModuleKey =
   | "service_bookings"
-  | "reservations"
   | "packages"
-  | "loyalty"
   | "menu_ordering"
   | "online_store"
   | "counter_sale"
@@ -77,22 +75,10 @@ export const SOON_MODULES: readonly SoonModule[] = [
     group: "Front desk",
   },
   {
-    key: "reservations",
-    label: "Reservations",
-    description: "Tables, courts and venues booked by time slot, with party sizes, deposits, reminders, a waitlist and no-shows.",
-    group: "Front desk",
-  },
-  {
     key: "packages",
     label: "Packages & memberships",
     description: "Sessions or a membership sold up front and used visit by visit, with what is left, when it ends, and renewals.",
     group: "Front desk",
-  },
-  {
-    key: "loyalty",
-    label: "Loyalty & offers",
-    description: "Points on paid bills, rewards to redeem, coupon codes and birthday offers for regular customers.",
-    group: "Marketing",
   },
   {
     key: "menu_ordering",
@@ -147,27 +133,27 @@ export const MARKETPLACE_INDUSTRIES: readonly MarketplaceIndustry[] = [
     label: "Beauty & wellness",
     examples: "Salons, spas, barbers, nail studios, gyms, yoga studios",
     conversion: "Choose a service and reserve a slot",
-    modules: ["booking", "inbox", "marketing", "feedback", "site", "items", "sales_documents", "payments", "renewals", "hr", "payroll"],
+    modules: ["booking", "reservations", "inbox", "marketing", "feedback", "site", "items", "sales_documents", "payments", "renewals", "hr", "payroll", "loyalty"],
     templates: [],
-    soon: ["service_bookings", "packages", "loyalty", "counter_sale"],
+    soon: ["service_bookings", "packages", "counter_sale"],
   },
   {
     key: "food_hospitality",
     label: "Food & hospitality",
     examples: "Bakeries, cloud kitchens, cafés, restaurants, caterers, homestays, boutique hotels",
     conversion: "Order, reserve a table, request a room or a catering quote",
-    modules: ["inbox", "marketing", "feedback", "site", "forms", "items", "sales_documents", "purchase_documents", "vendors", "payments", "hr", "payroll"],
+    modules: ["reservations", "inbox", "marketing", "feedback", "site", "forms", "items", "digital_menu", "sales_documents", "purchase_documents", "vendors", "payments", "hr", "payroll", "loyalty"],
     templates: [],
-    soon: ["menu_ordering", "reservations", "counter_sale", "loyalty", "rooms"],
+    soon: ["menu_ordering", "counter_sale", "rooms"],
   },
   {
     key: "retail",
     label: "Retail & D2C",
     examples: "Skincare, fashion, jewellery, florists, gifts, furniture, pet shops, kirana stores",
     conversion: "Add to bag and check out",
-    modules: ["items", "sales_documents", "purchase_documents", "vendors", "payments", "receivables", "accounting", "marketing", "inbox", "site", "hr"],
+    modules: ["items", "sales_documents", "purchase_documents", "vendors", "payments", "receivables", "accounting", "marketing", "inbox", "site", "hr", "loyalty"],
     templates: [],
-    soon: ["online_store", "counter_sale", "loyalty"],
+    soon: ["online_store", "counter_sale"],
   },
   {
     key: "home_services",
@@ -183,16 +169,16 @@ export const MARKETPLACE_INDUSTRIES: readonly MarketplaceIndustry[] = [
     label: "Auto services",
     examples: "Garages, detailing studios, tyre shops, car washes, accessory shops",
     conversion: "Book a service or request an estimate",
-    modules: ["booking", "inbox", "marketing", "site", "items", "sales_documents", "payments", "renewals", "feedback", "hr"],
+    modules: ["booking", "inbox", "marketing", "site", "items", "sales_documents", "payments", "renewals", "feedback", "hr", "loyalty"],
     templates: [],
-    soon: ["service_bookings", "loyalty", "counter_sale"],
+    soon: ["service_bookings", "counter_sale"],
   },
   {
     key: "property_community",
     label: "Property & community",
     examples: "Brokers, developers, property managers, coworking spaces, RWAs",
     conversion: "Book a visit or raise an enquiry",
-    modules: ["leads", "booking", "inbox", "marketing", "site", "helpdesk", "commission_parties"],
+    modules: ["leads", "booking", "reservations", "inbox", "marketing", "site", "helpdesk", "commission_parties"],
     templates: ["real_estate", "real_estate_brokers"],
     soon: ["packages"],
   },
@@ -219,9 +205,9 @@ export const MARKETPLACE_INDUSTRIES: readonly MarketplaceIndustry[] = [
     label: "Events & creative",
     examples: "Event agencies, venues, wedding planners, photographers, studios",
     conversion: "Request a date, a venue or a quote",
-    modules: ["leads", "booking", "projects", "sales_documents", "payments", "inbox", "marketing", "site", "forms"],
+    modules: ["leads", "booking", "reservations", "projects", "sales_documents", "payments", "inbox", "marketing", "site", "forms"],
     templates: [],
-    soon: ["reservations"],
+    soon: [],
   },
   {
     key: "wholesale",
@@ -237,18 +223,18 @@ export const MARKETPLACE_INDUSTRIES: readonly MarketplaceIndustry[] = [
     label: "Travel & experiences",
     examples: "Tour operators, activity providers, travel agents, resorts",
     conversion: "Request dates or book an activity",
-    modules: ["leads", "booking", "inbox", "marketing", "site", "forms", "sales_documents", "payments"],
+    modules: ["leads", "booking", "reservations", "inbox", "marketing", "site", "forms", "sales_documents", "payments"],
     templates: [],
-    soon: ["reservations", "rooms"],
+    soon: ["rooms"],
   },
   {
     key: "other_services",
     label: "Other services",
     examples: "Vets, pet grooming, dry cleaning, print shops, equipment rental, associations",
     conversion: "Book, request a pickup or a quote, or renew",
-    modules: ["booking", "inbox", "marketing", "site", "sales_documents", "payments", "renewals"],
+    modules: ["booking", "reservations", "inbox", "marketing", "site", "sales_documents", "payments", "renewals"],
     templates: [],
-    soon: ["service_bookings", "packages", "reservations"],
+    soon: ["service_bookings", "packages"],
   },
 ];
 

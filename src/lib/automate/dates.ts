@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { formatLeadId, formatOrderId } from "@/lib/order-id";
 import type { Clock } from "@/lib/time/zone";
 import { CUSTOM_DATE_TRIGGER, customDateRows } from "@/lib/automate/custom-dates";
+import { LOYALTY_DATE_TRIGGERS, loyaltyOccasionRows } from "@/lib/loyalty/dates";
 
 /**
  * Deskzo Automate's date checks (Phase 2): things that become true with time rather than with a
@@ -15,13 +16,14 @@ import { CUSTOM_DATE_TRIGGER, customDateRows } from "@/lib/automate/custom-dates
  *   · renewal.due     — a subscription ending within 60 days, not cancelled. `daysLeft`.
  *   · lead.quiet      — an open lead that hasn't moved stage in 3 days or more. `daysQuiet`.
  *   · custom_date.coming — one of the workspace's own date fields, 120 days ahead to 30 behind (custom-dates.ts). `daysLeft`.
+ *   · loyalty.birthday, loyalty.anniversary — a loyalty member's day within a week, with their code (src/lib/loyalty/dates.ts). `daysLeft`.
  *
  * A workflow picks its day with a condition ("daysOverdue is 1", "daysLeft is in 30, 15, 7"). The
  * definitions are the ones Collections and the marketing journeys already use, so a workflow, a
  * reminder and a journey agree about what "overdue" and "quiet" mean.
  */
 
-export const DATE_TRIGGERS = ["invoice.due_soon", "invoice.overdue", "renewal.due", "lead.quiet", CUSTOM_DATE_TRIGGER] as const;
+export const DATE_TRIGGERS = ["invoice.due_soon", "invoice.overdue", "renewal.due", "lead.quiet", CUSTOM_DATE_TRIGGER, ...LOYALTY_DATE_TRIGGERS] as const;
 const JOB = "automate-dates";
 const CAP = 1_000;
 const RENEWAL_WINDOW_DAYS = 60;
@@ -146,6 +148,8 @@ export async function emitDateEvents(clock: Clock, now: Date = new Date()): Prom
       }
     }
     if (wanted.has(CUSTOM_DATE_TRIGGER)) rows.push(...(await customDateRows(day)));
+    // Birthdays and anniversaries (Loyalty & offers): nothing where the module isn't installed.
+    rows.push(...(await loyaltyOccasionRows(day, wanted, key)));
     for (let i = 0; i < rows.length; i += 500) await db.automationEvent.createMany({ data: rows.slice(i, i + 500) });
     await db.dailyJobRun.update({ where: { job_day: { job: JOB, day } }, data: { ok: true } });
     return { events: rows.length };

@@ -41,6 +41,7 @@ export const FEATURE_TEAMMATE: Record<AiFeature, TeammateKey | null> = {
   "bank.match": "arjun",
   "hr.answer": "priya",
   "marketing.design": null,
+  "sites.edit": null,
 };
 
 /** The part of Deskzo each one works in: outside the plan, or switched off, they can't work. Deskzo AI is everywhere. */

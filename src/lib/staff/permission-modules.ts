@@ -55,6 +55,7 @@ const BY_PREFIX: Record<string, ModuleRef> = {
   wins: "wins",
   tickets: "helpdesk",
   visitors: "visitors",
+  reservations: "reservations",
   targets: "targets",
   incentives: "incentives",
   hr: "hr",
@@ -67,6 +68,7 @@ const BY_PREFIX: Record<string, ModuleRef> = {
   assets: "it_assets",
   marketing: "marketing",
   forms: "forms",
+  loyalty: "loyalty",
 };
 
 /** The module keys a permission depends on, or an empty list for the core of the app. */
@@ -80,8 +82,55 @@ export function permissionModules(key: string): string[] {
   return typeof named === "string" ? [named] : [...named];
 }
 
-/** A module as the dialog needs it: its name, and whether the company can use it now. */
-export type ModuleState = { key: string; label: string; entitled: boolean; switchedOn: boolean };
+/**
+ * Whether a permission belongs only to modules this workspace hasn't installed — a module that waits to be installed from
+ * Settings › Marketplace (`offUntilInstalled`, owner, 5 Dec 2026) and isn't. The role screens leave such a permission
+ * out rather than note it, so a workspace that never installed an industry module reads its roles as it always did. A
+ * menu section's switch (`section.<module>`, as `sectionPermission` spells it) goes with its module.
+ */
+export function waitsToInstall(key: string, notInstalled: ReadonlySet<string>): boolean {
+  if (notInstalled.size === 0) return false;
+  if (key.startsWith("section.")) {
+    for (const m of notInstalled) if (key === `section.${m.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())}`) return true;
+    return false;
+  }
+  const modules = permissionModules(key);
+  return modules.length > 0 && modules.every((m) => notInstalled.has(m));
+}
+
+/**
+ * A module as the dialog needs it: its name, and whether the company can use it now. `offUntilInstalled` is the
+ * registry's flag (src/lib/modules.ts) — a module that waits to be installed from Settings › Marketplace.
+ */
+export type ModuleState = { key: string; label: string; entitled: boolean; switchedOn: boolean; offUntilInstalled?: boolean };
+
+/**
+ * The modules a permission depends on, its menu section included: `section.loyalty` is Loyalty's even though no prefix
+ * says so. `states` names the modules there are, so a section key is matched to one only when it is a module's.
+ */
+export function permissionModulesOf(key: string, states: Record<string, ModuleState>): string[] {
+  if (key.startsWith("section.")) {
+    const name = key.slice("section.".length).replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    return states[name] ? [name] : [];
+  }
+  return permissionModules(key);
+}
+
+/**
+ * Whether the role editor leaves a permission out altogether (Phase 0 C; deferred from the marketplace, #29): every
+ * module it belongs to waits to be installed and none is. A paid industry module nobody installed is nowhere — not in
+ * the menu, not in Automate — and so not among the permissions either. Once installed, they appear; if the plan later
+ * drops it, `moduleNote` says so beside them, as for any module.
+ *
+ * Nothing stored changes: a role's answers for these keys are kept and apply again once the module is installed.
+ */
+export function hiddenUntilInstalled(moduleKeys: string[], states: Record<string, ModuleState>): boolean {
+  if (moduleKeys.length === 0) return false;
+  return moduleKeys.every((k) => {
+    const s = states[k];
+    return s?.offUntilInstalled === true && !s.switchedOn;
+  });
+}
 
 /**
  * Why a permission's module is unavailable, or null when it is on. With several modules, it is on

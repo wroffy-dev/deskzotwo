@@ -26,8 +26,8 @@ import { chaseDues } from "@/lib/collections/chase";
 import { approvedTemplates } from "@/lib/inbox/templates";
 import { whatsappReady } from "@/lib/inbox/whatsapp";
 import { whatsappNumber } from "@/lib/marketing/providers/whatsapp";
-import { APPOINTMENT_HOURS, firstName, inSentence, isUseKey, templateProblem, whatsappUseDefinition, type UseKey } from "@/lib/whatsapp-uses/catalogue";
-import { inboxNumberFor, readyUse, saveUseSetting, sendUse, whatsappUseSettings, type UseSetting } from "@/lib/whatsapp-uses/server";
+import { APPOINTMENT_HOURS, firstName, inSentence, isUseKey, templateProblem, isUseShown, whatsappUseDefinition, type UseKey } from "@/lib/whatsapp-uses/catalogue";
+import { inboxNumberFor, installedUseModules, readyUse, saveUseSetting, sendUse, whatsappUseSettings, type UseSetting } from "@/lib/whatsapp-uses/server";
 import type { ActionResult } from "@/actions/company";
 
 /**
@@ -37,6 +37,7 @@ import type { ActionResult } from "@/actions/company";
  */
 
 export type WhatsAppUsesView = {
+  /** The uses this workspace has: a customer message only where its module is installed. */
   uses: UseSetting[];
   templates: { name: string; headerFormat: string | null; blanks: number; body: string }[];
   /** A number in the Customer inbox — needed for documents. */
@@ -48,8 +49,10 @@ export type WhatsAppUsesView = {
 export async function getWhatsAppUses(): Promise<WhatsAppUsesView | null> {
   const user = await requireUser();
   if (!(await can(user.id, "settings.manage"))) return null;
-  const uses = await whatsappUseSettings();
-  if (!uses) return null;
+  const all = await whatsappUseSettings();
+  if (!all) return null;
+  const installed = await installedUseModules();
+  const uses = all.filter((u) => isUseShown(whatsappUseDefinition(u.key), installed));
   const [templates, number, ready] = await Promise.all([approvedTemplates(), inboxNumberFor(null), whatsappReady()]);
   return { uses, templates: templates.map((t) => ({ name: t.name, headerFormat: t.headerFormat, blanks: t.blanks, body: t.body })), inboxNumber: !!number, ready };
 }
@@ -61,6 +64,8 @@ export async function saveWhatsAppUse(input: { key: string; enabled: boolean; te
   if (viewingAs) return { ok: false, error: viewingAs };
   if (!isUseKey(input?.key)) return { ok: false, error: "That isn't something WhatsApp is used for here." };
   const use = whatsappUseDefinition(input.key);
+  // A customer message of a module that isn't installed here isn't offered, so it isn't switched on either.
+  if (!isUseShown(use, await installedUseModules())) return { ok: false, error: "That isn't something WhatsApp is used for here." };
   const enabled = input.enabled === true;
   const templateName = String(input.templateName ?? "").trim() || null;
   if (enabled) {

@@ -1,0 +1,283 @@
+import { CalendarCheck, Phone, Smile, Wheat } from "lucide-react";
+import { docNav } from "@/lib/sites/studio/schema";
+import { toneVars } from "@/components/sites/studio/style";
+import { fld, HoursList, link, pageWith, type Ctx } from "@/components/sites/studio/ui";
+import { BagButton, BagDrawer, FloatingBag } from "@/components/sites/studio/demo/store";
+import { MobileMenu } from "@/components/sites/studio/demo/nav";
+
+/**
+ * The header and footer around every page, in three styles that each design's art direction asks for:
+ *
+ *   · editorial (a shop): the name centred, the menu split either side, the bag on the right; on a phone the menu
+ *     folds behind a button, the name stays centred and the bag stays in reach;
+ *   · clinic: the name with a mark, the menu, the phone number and "Book" always in view; on a phone a bar at the bottom
+ *     keeps Call and Book under the thumb;
+ *   · bakery: the name, the menu and the basket; on a phone the pages become a row of chips under the name instead of
+ *     a hidden menu, and the basket floats once something is in it.
+ *
+ * In the editor the header and footer are marked (`data-chrome`), so a click on them opens the site's header and
+ * footer settings.
+ */
+
+function navFor(c: Ctx) {
+  return docNav(c.doc).map((n) => ({ ...n, href: link(c, n.href) }));
+}
+
+function telHref(phone: string) {
+  return `tel:${phone.replace(/[^\d+]/g, "")}`;
+}
+
+function Announcement({ c }: { c: Ctx }) {
+  const h = c.doc.chrome.header;
+  if (!h.showAnnouncement || !h.announcement) return null;
+  return (
+    <div {...fld(c, "chrome.header.announcement")} className="studio-tone px-5 py-2.5 text-center text-xs tracking-[0.08em] @3xl:text-[13px]" style={toneVars(c.doc, { tone: c.doc.chrome.header.style === "bakery" ? "accent" : "inverse" })}>
+      {h.announcement}
+    </div>
+  );
+}
+
+function NavLinks({ c, links, className = "" }: { c: Ctx; links: ReturnType<typeof navFor>; className?: string }) {
+  return (
+    <ul className={`flex items-center gap-7 ${className}`}>
+      {links.map((l) => (
+        <li key={l.href}>
+          <a href={l.href} aria-current={l.slug === c.page.slug ? "page" : undefined} className="inline-flex min-h-11 items-center underline-offset-[6px] hover:underline aria-[current=page]:underline">
+            {l.label}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Wordmark({ c, className = "" }: { c: Ctx; className?: string }) {
+  return (
+    <a href={link(c, "/")} {...fld(c, "name")} className={`studio-h inline-flex min-h-11 items-center ${className}`}>
+      {c.doc.name}
+    </a>
+  );
+}
+
+function EditorialHeader({ c }: { c: Ctx }) {
+  const links = navFor(c);
+  const half = Math.ceil(links.length / 2);
+  return (
+    <div className="mx-auto grid max-w-[90rem] grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-3 @3xl:px-10 @5xl:py-5">
+      <div className="flex items-center">
+        <MobileMenu name={c.doc.name} links={links} current={c.page.slug} action={null} phone={c.data.business.phone} />
+        <nav aria-label="Main" className="hidden text-[13px] uppercase tracking-[0.16em] @5xl:block">
+          <NavLinks c={c} links={links.slice(0, half)} />
+        </nav>
+      </div>
+      <Wordmark c={c} className="justify-center whitespace-nowrap text-center text-lg uppercase tracking-[0.12em] @3xl:text-3xl @3xl:tracking-[0.22em]" />
+      <div className="flex items-center justify-end gap-6">
+        <nav aria-label="More" className="hidden text-[13px] uppercase tracking-[0.16em] @5xl:block">
+          <NavLinks c={c} links={links.slice(half)} />
+        </nav>
+        <BagButton label="Bag" compact />
+      </div>
+    </div>
+  );
+}
+
+function ClinicHeader({ c }: { c: Ctx }) {
+  const links = navFor(c);
+  const action = c.doc.chrome.header.action;
+  const phone = c.data.business.phone;
+  return (
+    <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-6 px-5 py-3 @3xl:px-10 @5xl:py-4">
+      <a href={link(c, "/")} className="inline-flex min-h-11 items-center gap-3">
+        <span aria-hidden="true" className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--r)] bg-[var(--c-accent)] text-[var(--c-on-accent)]">
+          <Smile className="h-5 w-5" strokeWidth={1.8} />
+        </span>
+        <span {...fld(c, "name")} className="studio-h text-lg leading-tight @3xl:text-xl">
+          {c.doc.name}
+        </span>
+      </a>
+      <nav aria-label="Main" className="hidden text-[15px] font-medium @5xl:block">
+        <NavLinks c={c} links={links} className="gap-8" />
+      </nav>
+      <div className="flex items-center gap-3">
+        {phone && (
+          <a href={telHref(phone)} className="hidden min-h-11 items-center gap-2 text-[15px] font-medium @5xl:inline-flex">
+            <Phone className="h-4 w-4" aria-hidden="true" /> {phone}
+          </a>
+        )}
+        {/* Tablet and up only. The "!" is needed: studio.css gives .studio-btn its own display, which beats Tailwind's "hidden". */}
+        {action && (
+          <a {...fld(c, "chrome.header.action")} href={link(c, action.href)} className="studio-btn !hidden !min-h-11 @3xl:!inline-flex">
+            {action.label}
+          </a>
+        )}
+        <MobileMenu name={c.doc.name} links={links} current={c.page.slug} action={action ? { label: action.label, href: link(c, action.href) } : null} phone={phone} />
+      </div>
+    </div>
+  );
+}
+
+function BakeryHeader({ c }: { c: Ctx }) {
+  const links = navFor(c);
+  const action = c.doc.chrome.header.action;
+  return (
+    <>
+      <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-6 px-5 py-3 @3xl:px-10 @5xl:py-4">
+        <a href={link(c, "/")} className="inline-flex min-h-11 items-center gap-2">
+          <Wheat className="h-6 w-6 text-[var(--c-accent)]" aria-hidden="true" strokeWidth={1.6} />
+          <span {...fld(c, "name")} className="studio-h text-xl @3xl:text-2xl">
+            {c.doc.name}
+          </span>
+        </a>
+        <nav aria-label="Main" className="hidden text-[15px] font-medium @5xl:block">
+          <NavLinks c={c} links={links} />
+        </nav>
+        <div className="flex items-center gap-2">
+          <BagButton label="Basket" compact />
+          {action && (
+            <a {...fld(c, "chrome.header.action")} href={link(c, action.href)} className="studio-btn !hidden !min-h-11 @3xl:!inline-flex">
+              {action.label}
+            </a>
+          )}
+        </div>
+      </div>
+      <nav aria-label="Pages" className="border-t border-[var(--c-line)] @5xl:hidden">
+        <ul className="flex gap-2 overflow-x-auto px-5 py-2 [scrollbar-width:none] @3xl:px-10">
+          {links.map((l) => (
+            <li key={l.href} className="shrink-0">
+              <a href={l.href} aria-current={l.slug === c.page.slug ? "page" : undefined} className="studio-chip !min-h-10 whitespace-nowrap text-sm">
+                {l.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </>
+  );
+}
+
+export function SiteHeader({ c }: { c: Ctx }) {
+  const h = c.doc.chrome.header;
+  const store = c.doc.vertical === "store";
+  const bakery = c.doc.vertical === "bakery";
+  return (
+    <>
+      <header data-chrome={c.editing ? "header" : undefined} className={`${h.sticky && !c.editing ? "sticky top-0" : "relative"} z-40 border-b border-[var(--c-line)] bg-[var(--c-bg)] text-[var(--c-text)]`}>
+        <Announcement c={c} />
+        {h.style === "clinic" ? <ClinicHeader c={c} /> : h.style === "bakery" ? <BakeryHeader c={c} /> : <EditorialHeader c={c} />}
+      </header>
+      {(store || bakery) && (
+        <BagDrawer
+          shipping={store ? c.data.shipping : { methods: [], freeOver: null }}
+          checkoutHref={store ? pageWith(c.doc, "checkout", "/") : pageWith(c.doc, "pickupOrder", "/")}
+          title={store ? "Your bag" : "Your order"}
+          actionLabel={store ? "Checkout" : "Choose a pickup time"}
+        />
+      )}
+    </>
+  );
+}
+
+export function SiteFooter({ c }: { c: Ctx }) {
+  const f = c.doc.chrome.footer;
+  const b = c.data.business;
+  const links = navFor(c);
+  const style = c.doc.chrome.header.style;
+  const tone = style === "editorial" ? "inverse" : "surface";
+  return (
+    <footer data-chrome={c.editing ? "footer" : undefined} className="studio-tone mt-auto" style={toneVars(c.doc, { tone })}>
+      <div className="mx-auto grid max-w-[90rem] gap-10 px-5 py-14 @3xl:grid-cols-2 @3xl:px-10 @5xl:grid-cols-[2fr_1fr_1fr_1fr] @5xl:py-20">
+        <div className="space-y-4">
+          <p {...fld(c, "name")} className={`studio-h ${style === "editorial" ? "text-3xl uppercase tracking-[0.2em]" : "text-2xl"}`}>
+            {c.doc.name}
+          </p>
+          {f.blurb && (
+            <p {...fld(c, "chrome.footer.blurb")} className="max-w-sm leading-relaxed text-[var(--s-muted)]">
+              {f.blurb}
+            </p>
+          )}
+        </div>
+        <nav aria-label="Footer">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--s-muted)]">Pages</p>
+          <ul className="space-y-1">
+            <li>
+              <a href={link(c, "/")} className="inline-flex min-h-10 items-center hover:underline">
+                Home
+              </a>
+            </li>
+            {links
+              .filter((l) => l.slug !== "home")
+              .map((l) => (
+                <li key={l.href}>
+                  <a href={l.href} className="inline-flex min-h-10 items-center hover:underline">
+                    {l.label}
+                  </a>
+                </li>
+              ))}
+          </ul>
+        </nav>
+        <div className="space-y-2">
+          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--s-muted)]">Contact</p>
+          {b.phone && (
+            <a href={telHref(b.phone)} className="block hover:underline">
+              {b.phone}
+            </a>
+          )}
+          {b.email && (
+            <a href={`mailto:${b.email}`} className="block break-all hover:underline">
+              {b.email}
+            </a>
+          )}
+          {b.address.length > 0 && (
+            <address className="pt-2 text-sm not-italic leading-relaxed text-[var(--s-muted)]">
+              {b.address.map((l) => (
+                <span key={l} className="block">
+                  {l}
+                </span>
+              ))}
+            </address>
+          )}
+        </div>
+        {f.showHours && c.data.hours.length > 0 ? (
+          <div>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--s-muted)]">Hours</p>
+            <HoursList data={c.data} className="text-sm" />
+          </div>
+        ) : (
+          <div />
+        )}
+      </div>
+      <div className="border-t border-[var(--s-line)]">
+        <div className="mx-auto flex max-w-[90rem] flex-col gap-2 px-5 py-5 text-xs text-[var(--s-muted)] @3xl:flex-row @3xl:justify-between @3xl:px-10">
+          <p>
+            © {new Date().getFullYear()} {c.doc.name}
+          </p>
+          {f.note && <p {...fld(c, "chrome.footer.note")}>{f.note}</p>}
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/** What stays at the bottom of a phone's screen: Call and Book for a clinic, the basket for a shop or bakery. */
+export function PhoneBar({ c }: { c: Ctx }) {
+  if (c.doc.vertical !== "clinic") return <FloatingBag label={c.doc.vertical === "bakery" ? "Basket" : "Bag"} />;
+  const book = pageWith(c.doc, "bookingFlow", "");
+  const phone = c.data.business.phone;
+  if (!book && !phone) return null;
+  return (
+    <div className="sticky bottom-0 z-30 grid grid-cols-2 gap-2 border-t border-[var(--c-line)] bg-[var(--c-bg)] p-3 @3xl:hidden">
+      {phone ? (
+        <a href={telHref(phone)} className="studio-btn-2 !min-h-12">
+          <Phone className="h-4 w-4" aria-hidden="true" /> Call
+        </a>
+      ) : (
+        <span />
+      )}
+      {book && c.page.slug !== book.replace(/^\//, "") && (
+        <a href={link(c, book)} className="studio-btn !min-h-12">
+          <CalendarCheck className="h-4 w-4" aria-hidden="true" /> Book
+        </a>
+      )}
+    </div>
+  );
+}

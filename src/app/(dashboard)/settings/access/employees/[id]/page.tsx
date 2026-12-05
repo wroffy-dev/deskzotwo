@@ -17,6 +17,7 @@ import { LEVEL_WORDS } from "@/lib/authz/level-order";
 import { FIELD_ENTITIES, FIELD_ENTITY_WORDS, SENSITIVE_FIELDS, describePolicy, exportVisibility, visibility, type FieldEntity } from "@/lib/authz/field-policy";
 import { getPermissionDefinition, PERMISSIONS } from "@/lib/permissions";
 import { ACCESS_MODULES, FOLDED_KEYS, REACH_KEYS, moduleOfPermission, permissionsOfModule, sectionsOfModule } from "@/lib/staff/access-modules";
+import { permissionsWaitingInstall } from "@/lib/staff/not-installed";
 import { staffStatus } from "@/lib/staff/status";
 import { workspaceClock } from "@/lib/time/workspace";
 import { acPath } from "@/lib/access-control/nav";
@@ -158,13 +159,14 @@ export default async function EmployeeProfilePage({ params, searchParams }: { pa
 // ─── Modules, as the overview and the Modules tab both show them ───────────────────────────────────
 
 async function moduleSummaries(person: EmployeeFacts, effective: Effective): Promise<ModuleSummary[]> {
-  const [mine, role] = await Promise.all([accessPreview({ userId: person.id }), accessPreview({ role: person.role })]);
+  const [mine, role, waiting] = await Promise.all([accessPreview({ userId: person.id }), accessPreview({ role: person.role }), permissionsWaitingInstall()]);
   const held = new Set(effective.permissions.filter((p) => p.held).map((p) => p.key));
   const roleBy = new Map((role ?? []).map((m) => [m.key, m.standing]));
   const mineBy = new Map((mine ?? []).map((m) => [m.key, m.standing]));
   return ACCESS_MODULES.map((m) => {
     // The keys a module's standing counts (src/lib/staff/access-modules.ts `moduleStanding`).
-    const keys = permissionsOfModule(m.key).filter((d) => !d.everyone && !FOLDED_KEYS.has(d.key));
+    // Less a module this workspace hasn't installed from the Marketplace (src/lib/staff/not-installed.ts).
+    const keys = permissionsOfModule(m.key).filter((d) => !d.everyone && !FOLDED_KEYS.has(d.key) && !waiting.has(d.key));
     return {
       key: m.key,
       label: m.label,
