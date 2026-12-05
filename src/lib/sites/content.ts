@@ -20,7 +20,7 @@ import type { OfferedTemplate } from "@/lib/sites/catalogue";
  * Permissions and module checks are the caller's (src/actions/site.ts).
  */
 
-export type SiteDb = Pick<TenantDb, "site" | "siteRevision" | "$transaction">;
+export type SiteDb = Pick<TenantDb, "site" | "siteRevision" | "siteData" | "siteDraftSnapshot" | "$transaction">;
 
 export type SiteView = {
   id: string;
@@ -56,17 +56,26 @@ export async function readSite(client: SiteDb): Promise<SiteView | null> {
   };
 }
 
-/** Makes the workspace's site from a template version. Already made: returns it unchanged. */
-export async function createSiteFromTemplate(client: SiteDb, template: OfferedTemplate, byUserId: string | null): Promise<SiteView> {
+/**
+ * Makes the workspace's site from a template version. Already made: returns it unchanged. A version-2 design's
+ * website becomes the draft and its sample business data the site's data (src/lib/sites/studio/store.ts reads them);
+ * `publishNeeds` holds publishing back until something is done ("plan": a premium design not bought yet).
+ */
+export async function createSiteFromTemplate(client: SiteDb, template: OfferedTemplate, byUserId: string | null, opts: { publishNeeds?: string | null } = {}): Promise<SiteView> {
   try {
-    await client.site.create({
-      data: {
-        templateVersionId: template.versionId,
-        templateKey: template.key,
-        templateVersion: template.version,
-        draft: template.spec as unknown as Prisma.InputJsonValue,
-        draftSavedById: byUserId,
-      },
+    await client.$transaction(async (tx) => {
+      const site = await tx.site.create({
+        data: {
+          templateVersionId: template.versionId,
+          templateKey: template.key,
+          templateVersion: template.version,
+          draft: (template.studio ? template.studio.doc : template.spec) as unknown as Prisma.InputJsonValue,
+          draftSavedById: byUserId,
+          publishNeeds: opts.publishNeeds ?? null,
+        },
+        select: { id: true },
+      });
+      if (template.studio) await tx.siteData.create({ data: { siteId: site.id, data: template.studio.data as unknown as Prisma.InputJsonValue, updatedById: byUserId } });
     });
   } catch (err) {
     if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
@@ -83,6 +92,9 @@ export async function createSiteFromTemplate(client: SiteDb, template: OfferedTe
 export async function saveDraft(client: SiteDb, spec: unknown, expectedVersion: number, byUserId: string | null): Promise<SiteResult<{ draftVersion: number }>> {
   const checked = checkWebsiteSpec(spec, "draft");
   if (!checked.ok) return { ok: false, error: "Some of the site needs fixing before it can be saved.", issues: checked.issues };
+  // A version-2 site is saved by its own editor (src/lib/sites/studio/store.ts); this one would overwrite it with blocks.
+  const current = await client.site.findUnique({ where: { key: "site" }, select: { draft: true } });
+  if ((current?.draft as { v?: unknown } | null)?.v === 2) return { ok: false, error: "This website is edited in the studio editor." };
   const { count } = await client.site.updateMany({
     where: { key: "site", draftVersion: expectedVersion },
     data: { draft: checked.value as unknown as Prisma.InputJsonValue, draftVersion: { increment: 1 }, draftSavedAt: new Date(), draftSavedById: byUserId },

@@ -132,6 +132,7 @@ export function SignupFlow({
   brandName = DEFAULT_BRAND_NAME,
   product = null,
   design = null,
+  designVersion = null,
   quote = null,
   start = null,
 }: {
@@ -149,13 +150,15 @@ export function SignupFlow({
   product?: ProductKey | null;
   /** A Deskzo Sites design's key, chosen on deskzo.com/sites: the workspace starts with its website made from it. */
   design?: string | null;
+  /** The exact version of that design the visitor previewed; null: the version on offer now. */
+  designVersion?: string | null;
   /** The estimate locked for that design in the configurator ("SQ-…"): kept with the workspace (src/lib/sites/quote.ts). */
   quote?: string | null;
   /** What the live demo read — the company's name and industry, to start the form with (signup-form.tsx `prefillFrom`). */
   start?: { companyName: string; industry: string } | null;
 }) {
   const [stage, setStage] = useState<Stage>({ at: "form" });
-  const [form, setForm] = useState<SignupForm>({ companyName: start?.companyName ?? "", slug: start?.companyName ? suggestedName(start.companyName) : "", ownerName: "", email: "", password: "", country: "IN", industry: start?.industry ?? "", invite, referral: referral?.code ?? "", referralVia: referral?.via ?? "", product: product ?? "", design: design ?? "", quote: design ? (quote ?? "") : "" });
+  const [form, setForm] = useState<SignupForm>({ companyName: start?.companyName ?? "", slug: start?.companyName ? suggestedName(start.companyName) : "", ownerName: "", email: "", password: "", country: "IN", industry: start?.industry ?? "", invite, referral: referral?.code ?? "", referralVia: referral?.via ?? "", product: product ?? "", design: design ?? "", designVersion: design ? (designVersion ?? "") : "", quote: design ? (quote ?? "") : "" });
   // The address an invitation code holds, with the code it belongs to — it applies only while that code is the one typed.
   const [hold, setHold] = useState<{ code: string; slug: string } | null>(held && invite.trim() ? { code: invite.trim(), slug: held } : null);
   const inviteCode = form.invite.trim();
@@ -474,7 +477,7 @@ export function SignupFlow({
           <p className="text-sm font-medium text-text">Your website design: {form.design.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ")}</p>
           <p className="mt-0.5 text-xs text-muted">Your workspace starts with your website made from it, ready to edit.</p>
           {form.quote && <p className="mt-0.5 text-xs text-muted">With your estimate {form.quote}.</p>}
-          <button type="button" className="mt-1.5 text-xs font-medium text-brand hover:underline" onClick={() => setForm((f) => ({ ...f, design: "", quote: "" }))}>
+          <button type="button" className="mt-1.5 text-xs font-medium text-brand hover:underline" onClick={() => setForm((f) => ({ ...f, design: "", designVersion: "", quote: "" }))}>
             Start without a website
           </button>
         </div>

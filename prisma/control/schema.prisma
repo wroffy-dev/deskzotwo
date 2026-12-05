@@ -3544,8 +3544,10 @@ model SiteTemplateVersion {
   /// 1, 2, 3… within the template.
   version     Int
   status      SiteTemplateVersionStatus @default(DRAFT)
-  /// The website, as checked by checkWebsiteSpec — frozen once published.
+  /// The website, as checked by checkWebsiteSpec (version 1) or checkSiteDoc (version 2) — frozen once published.
   spec        Json
+  /// A version-2 design's sample business data (src/lib/sites/studio/data.ts); null for version 1. Frozen with spec.
+  data        Json?
   note        String?
   publishedAt DateTime?
   /// "staff:<id>" or "script:<name>".
