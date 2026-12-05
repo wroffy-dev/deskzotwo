@@ -59,7 +59,9 @@ async function part(title: string, work: () => Promise<void>) {
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const HOUR = 3_600_000;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const src = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+// Read with "\n" line endings: on Windows, git (core.autocrlf) checks files out with CRLF, and the patterns below
+// are written for "\n".
+const src = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8").replace(/\r\n/g, "\n");
 function withDatabase(url: string, database: string): string {
   const u = new URL(url);
   u.pathname = `/${database}`;
