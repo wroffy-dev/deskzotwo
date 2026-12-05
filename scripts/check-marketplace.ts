@@ -366,7 +366,10 @@ async function run(url: string) {
     const catalog = await builderCatalog(owner.id);
     const spec = catalog.triggers.find((t) => t.type === "zz_table.reserved");
     ok("Automate keeps its trigger for workflows that have it, but doesn't offer it", spec?.offered === false, spec);
-    ok("…while every other trigger is offered", catalog.triggers.filter((t) => t.type !== "zz_table.reserved").every((t) => t.offered === undefined));
+    // A real module that also waits to be installed (Reservations, Phase 0 B) keeps its triggers back here too.
+    const realWaiting = new Set(TRIGGERS.filter((t) => t.type !== "zz_table.reserved" && t.module && modules.getModuleDefinition(t.module)?.offUntilInstalled).map((t) => t.type));
+    ok("…while every other trigger is offered", catalog.triggers.filter((t) => t.type !== "zz_table.reserved" && !realWaiting.has(t.type)).every((t) => t.offered === undefined));
+    ok("…and a real module's that waits to be installed isn't either", catalog.triggers.filter((t) => realWaiting.has(t.type)).every((t) => t.offered === false), [...realWaiting]);
     const prompt = draftingSystemPrompt(new Set(["task.create"]), await triggersWaitingToInstall());
     ok("the AI drafting a workflow isn't told about it", !prompt.includes("zz_table.reserved") && prompt.includes("lead.created"));
 

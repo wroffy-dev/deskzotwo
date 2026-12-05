@@ -288,12 +288,21 @@ export type Reserved = {
 
 export const reservationRef = (seq: number) => `R-${seq}`;
 
-/** What the guest typed, checked. */
-function guestOf(input: Pick<ReserveInput, "name" | "phone" | "email" | "notes">): { ok: true; name: string; phone: string; email: string | null; notes: string | null } | { ok: false; error: string } {
+type GuestTyped = Pick<ReserveInput, "name" | "email" | "notes"> & { phone?: string | null };
+type Guest<Phone> = { ok: true; name: string; phone: Phone; email: string | null; notes: string | null };
+
+/**
+ * What the guest typed, checked. A guest booking for themselves must give a phone; staff may leave it empty (a walk-in,
+ * a regular known by name), but a phone they do type must be one.
+ */
+function guestOf(input: GuestTyped): Guest<string> | { ok: false; error: string };
+function guestOf(input: GuestTyped, phoneOptional: true): Guest<string | null> | { ok: false; error: string };
+function guestOf(input: GuestTyped, phoneOptional = false): Guest<string | null> | { ok: false; error: string } {
   const name = clean(input.name, RESERVATION_LIMITS.name);
   if (!name) return { ok: false, error: "Enter your name." };
-  const phone = guestPhone(input.phone);
-  if (!phone) return { ok: false, error: "Enter your phone number — we'll reach you on it about the booking." };
+  const phoneTyped = clean(input.phone, RESERVATION_LIMITS.phone);
+  const phone = phoneTyped ? guestPhone(phoneTyped) : null;
+  if (!phone && !(phoneOptional && !phoneTyped)) return { ok: false, error: phoneOptional ? "Check the phone number." : "Enter your phone number — we'll reach you on it about the booking." };
   const email = clean(input.email, RESERVATION_LIMITS.email).toLowerCase();
   if (email && !EMAIL.test(email)) return { ok: false, error: "Check your email address, or leave it empty." };
   const notes = clean(input.notes, RESERVATION_LIMITS.notes);
@@ -607,10 +616,9 @@ async function staffTime(input: StaffReservationInput, mode: ReservationMode, cl
  * the party; held under its lock. Staff may give a table to a party smaller than it's offered to online.
  */
 export async function createReservation(input: StaffReservationInput, userId: string, now = new Date()): Promise<{ ok: true; id: string; ref: string } | { ok: false; error: string }> {
-  const guest = guestOf({ name: input.name, phone: input.phone || "0000000000", email: input.email, notes: input.notes });
+  const guest = guestOf({ name: input.name, phone: input.phone, email: input.email, notes: input.notes }, true);
   if (!guest.ok) return guest;
-  const phone = input.phone?.trim() ? guestPhone(input.phone) : null;
-  if (input.phone?.trim() && !phone) return { ok: false, error: "Check the phone number." };
+  const phone = guest.phone;
   const party = partyOf(input.party);
   if (!party) return { ok: false, error: `Choose how many people, 1 to ${RESERVATION_LIMITS.party}.` };
   const clock = await workspaceClock();
@@ -675,10 +683,9 @@ export async function createReservation(input: StaffReservationInput, userId: st
 export async function updateReservation(id: string, input: StaffReservationInput, userId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const r = await db.reservation.findUnique({ where: { id }, select: RESERVATION_SELECT });
   if (!r) return { ok: false, error: "That reservation can't be found." };
-  const guest = guestOf({ name: input.name, phone: input.phone || "0000000000", email: input.email, notes: input.notes });
+  const guest = guestOf({ name: input.name, phone: input.phone, email: input.email, notes: input.notes }, true);
   if (!guest.ok) return guest;
-  const phone = input.phone?.trim() ? guestPhone(input.phone) : null;
-  if (input.phone?.trim() && !phone) return { ok: false, error: "Check the phone number." };
+  const phone = guest.phone;
   const party = partyOf(input.party);
   if (!party) return { ok: false, error: `Choose how many people, 1 to ${RESERVATION_LIMITS.party}.` };
   const clock = await workspaceClock();

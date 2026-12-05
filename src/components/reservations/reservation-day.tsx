@@ -55,6 +55,9 @@ export function ReservationDayView({ data }: { data: Day }) {
 
   const span = data.range.to - data.range.from;
   const hours = useMemo(() => Array.from({ length: Math.floor(span / 60) + 1 }, (_, i) => data.range.from + i * 60), [data.range.from, span]);
+  // A label for every hour while they fit; every second or third on a long day (a walk-in seated after midnight stretches
+  // it to the whole day), so they don't run into each other. The lines stay hourly.
+  const labelEvery = span > 16 * 60 ? 3 : span > 12 * 60 ? 2 : 1;
   const minutesOf = (iso: string) => {
     const p = Object.fromEntries(
       new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: data.zone })
@@ -148,7 +151,7 @@ export function ReservationDayView({ data }: { data: Day }) {
                   <div className="flex border-b border-line bg-surface-sunken text-[11px] font-medium text-muted">
                     <div className="w-36 shrink-0 px-3 py-2">Table</div>
                     <div className="relative h-8 flex-1">
-                      {hours.map((m) => (
+                      {hours.filter((_, i) => i % labelEvery === 0).map((m) => (
                         <span key={m} className="absolute top-2 -translate-x-1/2" style={{ left: pct(m) }}>
                           {hourLabel(m)}
                         </span>

@@ -41,6 +41,15 @@ const ok = (label: string, pass: boolean, detail: unknown = "") => {
   else failures += 1;
 };
 const section = (title: string) => console.log(`\n— ${title} —\n`);
+/** An action refused: it threw "not open to you" (requireModuleAccess), returned null, or answered `{ ok: false }`. */
+const refused = async (call: () => Promise<unknown>): Promise<boolean> => {
+  try {
+    const out = await call();
+    return out === null || (typeof out === "object" && out !== null && "ok" in out && out.ok === false);
+  } catch (e) {
+    return e instanceof Error && /NoAccess|ModuleNot/.test(`${e.name} ${e.constructor.name}`);
+  }
+};
 
 function withDatabase(url: string, database: string): string {
   const u = new URL(url);
@@ -275,7 +284,7 @@ async function run(url: string) {
     const waiting = await permissionsWaitingInstall();
     ok("its permissions aren't in the role editor", ["reservations.view", "reservations.manage", "reservations.setup", sectionPermission("reservations")].every((k) => waiting.has(k)), [...waiting]);
     ok("…and nothing else is hidden", [...waiting].every((k) => k.startsWith("reservations.") || k === sectionPermission("reservations")), [...waiting]);
-    ok("the desk's actions refuse", (await staff.reservationDay()) === null && !(await staff.takeReservation({ party: 2, name: "x" })).ok);
+    ok("the desk's actions refuse", (await refused(() => staff.reservationDay())) && (await refused(() => staff.takeReservation({ party: 2, name: "x" }))));
     ok("the public actions say it's closed", (await pub.reservationTimes("anything")) === null);
 
     section("Installed");
@@ -305,13 +314,13 @@ async function run(url: string) {
     const times = await pub.reservationTimes("zz-cafe", 2);
     ok("times are offered for two", !!times && times.days.length >= 2 && times.what === "table", times && { days: times.days.length, what: times.what });
     const t0 = times!.days[1]!.slots[0]!;
-    const t1 = times!.days[1]!.slots[6]!;
     const booked = await pub.makeReservation("zz-cafe", { start: t0, party: 2, ...guest(1), whatsapp: true });
     ok("booked", booked.ok && booked.data.status === "BOOKED" && /^R-\d+$/.test(booked.data.ref) && booked.data.manage.length >= 20, booked);
     const row = booked.ok ? await db.reservation.findFirst({ where: { guestName: `${TAG} Guest 1` } }) : null;
     ok("…on the smallest table that holds them", row?.resourceId === made[0] || row?.resourceId === made[1], row?.resourceId);
     ok("…the phone kept as one number", row?.guestPhone === "+91 98765 10001", row?.guestPhone);
-    ok("…what they agreed to, as given on the form", JSON.stringify(row?.guestConsent) === JSON.stringify({ whatsapp: true, marketing: false, how: "FORM" }), row?.guestConsent);
+    const agreed = row?.guestConsent as { whatsapp?: boolean; marketing?: boolean; how?: string } | null | undefined;
+    ok("…what they agreed to, as given on the form", agreed?.whatsapp === true && agreed.marketing === false && agreed.how === "FORM", row?.guestConsent);
     ok("…the link kept only as a hash", !!row?.tokenHash && booked.ok && row.tokenHash !== booked.data.manage);
     ok("…and Automate hears it", !!row && (await events("reservation.made", row.id)) === 1);
     const robot = await pub.makeReservation("zz-cafe", { start: t0, party: 2, ...guest(2), website: "http://spam.example" });
@@ -327,7 +336,9 @@ async function run(url: string) {
     ok("one phone books three times a day at most", often.slice(0, 3).every((r) => r.ok) && !often[3]!.ok, often.map((r) => r.ok));
 
     section("Six guests race for the last table");
-    const raceAt = new Date(t1);
+    // A time the race's one table is free at: the last offered on its own page, which nothing above has touched.
+    const lockTimes = await pub.reservationTimes("zz-lock", 2);
+    const raceAt = new Date(lockTimes!.days.at(-1)!.slots[0]!);
     const race = await Promise.all(Array.from({ length: 6 }, (_, i) => server.reserve("zz-lock", { start: raceAt.toISOString(), party: 2, name: `${TAG} Racer ${i}`, phone: `98111 2222${i}` }, `203.0.113.${i + 1}`)));
     const won = race.filter((r) => r.ok && r.status === "BOOKED");
     ok("one of them gets it", won.length === 1, race.map((r) => (r.ok ? r.status : r.error)));
@@ -426,7 +437,7 @@ async function run(url: string) {
     const refunds: { noShow?: boolean; throughGateway?: boolean }[] = [];
     RESERVATION_HOOKS.findOrCreateWalkIn = async (input) => {
       const name = input.name ?? input.phone;
-      const company = await db.company.create({ data: { name: `${name} ${randomUUID().slice(0, 6)}`, normalizedName: `${TAG.toLowerCase()} ${randomUUID()}` } });
+      const company = await db.company.create({ data: { name: `${name} ${randomUUID().slice(0, 6)}`, normalizedName: `${TAG.toLowerCase()} ${randomUUID()}`, createdById: owner.id } });
       const contact = await db.contact.create({ data: { companyId: company.id, name, phone: input.phone } });
       return { ok: true, walkIn: { companyId: company.id, contactId: contact.id, name, phone: input.phone, created: true } };
     };
