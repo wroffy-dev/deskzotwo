@@ -88,6 +88,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   // Booking pages (src/lib/booking): made by staff, booked by the public.
   "booking.ts": ["booking"],
   "site.ts": ["site"],
+  // The studio editor of a version-2 website (/site/editor) and "Build a website like this" (/site/start).
+  "site-studio.ts": ["site"],
   "booking-public.ts": "public",
   "bank.ts": ["accounting"],
   "biometric.ts": ["hr"],

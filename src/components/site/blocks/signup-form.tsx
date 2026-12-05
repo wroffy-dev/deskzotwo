@@ -41,6 +41,12 @@ function designFrom(query: SiteRenderContext["searchParams"]): string | null {
   return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key) && key.length <= 60 ? key : null;
 }
 
+/** The exact version of that design the visitor previewed (`?version=<id>`), as the signup page passed it on. */
+function designVersionFrom(query: SiteRenderContext["searchParams"]): string | null {
+  const id = String(query.version ?? "").trim();
+  return /^[a-z0-9]{8,40}$/.test(id) ? id : null;
+}
+
 /** The Deskzo Sites estimate it comes with (`?quote=SQ-…`), as the signup page passed it on. */
 function quoteFrom(query: SiteRenderContext["searchParams"]): string | null {
   const reference = String(query.quote ?? "").trim().toUpperCase();
@@ -87,7 +93,7 @@ export function SignupFormBlock({ props, ctx }: { props: SignupFormProps; ctx: S
             )}
           </div>
           <div className="rounded-2xl border border-line bg-surface p-6 shadow-lg sm:p-8">
-            <SignupFlow suffix={ctx.workspaceSuffix} countries={COUNTRIES} inviteRequired={!ctx.signupOpen} referral={referralFrom(ctx.searchParams)} brandName={ctx.settings.siteName} product={productFrom(ctx.searchParams)} design={designFrom(ctx.searchParams)} quote={quoteFrom(ctx.searchParams)} start={prefillFrom(ctx.searchParams)} {...invitationFrom(ctx.searchParams)} />
+            <SignupFlow suffix={ctx.workspaceSuffix} countries={COUNTRIES} inviteRequired={!ctx.signupOpen} referral={referralFrom(ctx.searchParams)} brandName={ctx.settings.siteName} product={productFrom(ctx.searchParams)} design={designFrom(ctx.searchParams)} designVersion={designVersionFrom(ctx.searchParams)} quote={quoteFrom(ctx.searchParams)} start={prefillFrom(ctx.searchParams)} {...invitationFrom(ctx.searchParams)} />
           </div>
         </div>
       </Container>

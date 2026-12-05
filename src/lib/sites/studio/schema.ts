@@ -1,0 +1,816 @@
+import type { CmsIssue } from "@/lib/cms/types";
+import type { ValidationMode } from "@/lib/cms/validate";
+import { PAGE_SLUG, PAGE_SLUG_MAX_DEPTH, PAGE_SLUG_MAX_LENGTH } from "@/lib/cms/validate";
+
+/**
+ * A Deskzo Sites website, version 2: the page and section schema the studio editor, the renderer and Deskzo AI all
+ * read and write (src/components/sites/studio). Version 1 (src/lib/sites/spec.ts) is the marketing CMS's blocks with
+ * one colour and one font; it stays as it is for the sites already made from it.
+ *
+ * What version 2 adds:
+ *   · brand tokens: the site's colours, two fonts, corners, button shape and type scale, set once for the site;
+ *   · sections from one registry (`SECTIONS`), each with its fields, its layouts and what a new one starts with;
+ *   · a style on each section that overrides the tokens there (background, text colour, spacing, alignment, width,
+ *     layout, heading size and font), with spacing, alignment and heading size settable per screen size;
+ *   · per-screen visibility (desktop, tablet, mobile), and hiding a section everywhere without deleting it;
+ *   · a product page: one design every product is shown with, at /<page>/<product>.
+ *
+ * What it does not hold: products, prices, stock, treatments, dentists, opening hours, booking and pickup times. Those
+ * are the business's data (./data.ts), kept and saved apart, so rolling the pages back never touches them, and a section
+ * only points at them by id. Orders and appointments are kept nowhere here at all.
+ *
+ * Pure: no database and nothing server-only, so the editor checks in the browser what the server checks again.
+ */
+
+export const DOC_VERSION = 2 as const;
+
+// ─── Tokens ───────────────────────────────────────────────────────────────────────────────────────────────
+
+export const FONT_KEYS = ["cormorant", "jost", "jakarta", "fraunces", "dmsans", "system", "georgia"] as const;
+export type FontKey = (typeof FONT_KEYS)[number];
+export const FONT_LABELS: Record<FontKey, string> = {
+  cormorant: "Cormorant (high-contrast serif)",
+  jost: "Jost (geometric sans)",
+  jakarta: "Plus Jakarta Sans (clear sans)",
+  fraunces: "Fraunces (soft serif)",
+  dmsans: "DM Sans (friendly sans)",
+  system: "The device's own sans",
+  georgia: "Georgia (classic serif)",
+};
+
+export const COLOR_KEYS = ["bg", "surface", "text", "muted", "accent", "onAccent", "line"] as const;
+export type ColorKey = (typeof COLOR_KEYS)[number];
+export const COLOR_LABELS: Record<ColorKey, string> = {
+  bg: "Page background",
+  surface: "Panels and cards",
+  text: "Text",
+  muted: "Quiet text",
+  accent: "Brand colour (buttons)",
+  onAccent: "Text on brand colour",
+  line: "Lines and borders",
+};
+
+export type Tokens = {
+  colors: Record<ColorKey, string>;
+  fonts: { heading: FontKey; body: FontKey };
+  /** Corners of buttons, cards and pictures. */
+  radius: "none" | "soft" | "round";
+  /** Buttons: filled, outlined, or filled and fully rounded. */
+  buttons: "solid" | "outline" | "pill";
+  /** How large headings are, site-wide. */
+  scale: "s" | "m" | "l";
+  /** Small labels above headings in capitals and spaced out, or as written. */
+  eyebrowCase: "upper" | "normal";
+};
+
+// ─── Images ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A picture: one of Deskzo's own drawings (`art`, src/components/sites/studio/art), or a picture of the business's own
+ * at an https address. `focus` says which part to keep when it is cropped to fit.
+ */
+export type ImageRef = { art?: string; src?: string; alt: string; focus?: "center" | "top" | "bottom" | "left" | "right" };
+export const IMAGE_FOCUS = ["center", "top", "bottom", "left", "right"] as const;
+
+export type Action = { label: string; href: string };
+
+// ─── Fields ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type FieldDef =
+  | { key: string; label: string; kind: "text"; max: number; required?: boolean; multiline?: boolean; help?: string }
+  | { key: string; label: string; kind: "lines"; max: number; maxItems: number; help?: string }
+  | { key: string; label: string; kind: "image"; required?: boolean }
+  | { key: string; label: string; kind: "action"; required?: boolean }
+  | { key: string; label: string; kind: "select"; options: readonly { value: string; label: string }[] }
+  | { key: string; label: string; kind: "toggle" }
+  | { key: string; label: string; kind: "icon" }
+  /** Points at the business's data (./data.ts) by id: one product, several, a collection, treatments or people. */
+  | { key: string; label: string; kind: "product" | "collection" | "person" }
+  | { key: string; label: string; kind: "products" | "services" | "people"; maxItems: number; help?: string }
+  | { key: string; label: string; kind: "list"; itemLabel: string; maxItems: number; minItems?: number; fields: readonly FieldDef[] };
+
+export const ICONS = ["sparkles", "leaf", "droplet", "sun", "moon", "shield", "clock", "calendar", "map-pin", "phone", "heart", "smile", "baby", "truck", "rotate-ccw", "gift", "cake", "wheat", "check", "accessibility", "wallet", "flask", "hand", "coffee"] as const;
+export type IconKey = (typeof ICONS)[number];
+
+// ─── Sections ──────────────────────────────────────────────────────────────────────────────────────────────
+
+export const DEVICES = ["desktop", "tablet", "mobile"] as const;
+export type Device = (typeof DEVICES)[number];
+
+export const SPACES = ["none", "s", "m", "l", "xl"] as const;
+export type Space = (typeof SPACES)[number];
+export const TONES = ["base", "surface", "accent", "inverse"] as const;
+export type Tone = (typeof TONES)[number];
+export const WIDTHS = ["narrow", "normal", "wide", "full"] as const;
+export type Width = (typeof WIDTHS)[number];
+export const ALIGNS = ["start", "center"] as const;
+export type Align = (typeof ALIGNS)[number];
+export const HEADING_SIZES = ["s", "m", "l", "xl"] as const;
+export type HeadingSize = (typeof HEADING_SIZES)[number];
+
+/** What may differ on a smaller screen: set for tablet or mobile, it wins there. */
+export type ResponsiveStyle = { padTop?: Space; padBottom?: Space; align?: Align; headingSize?: HeadingSize };
+
+export type SectionStyle = ResponsiveStyle & {
+  tone?: Tone;
+  /** "#rrggbb", over the tone's own. */
+  bg?: string;
+  fg?: string;
+  width?: Width;
+  /** One of the section's own layouts (`SECTIONS[type].layouts`). */
+  layout?: string;
+  headingFont?: FontKey;
+  tablet?: ResponsiveStyle;
+  mobile?: ResponsiveStyle;
+};
+
+export type Section = {
+  /** Stable for the section's whole life: a move, an edit or an AI change keeps it. */
+  id: string;
+  type: SectionType;
+  props: Record<string, unknown>;
+  style: SectionStyle;
+  /** Hidden everywhere (kept, not shown). */
+  hidden?: boolean;
+  /** Hidden on these screens only. */
+  hideOn?: Device[];
+};
+
+export type PageKind = "standard" | "product";
+
+export type DocPage = {
+  id: string;
+  /** "home" for the front page; otherwise its address. A product page's address is the start of its products' ("products" → /products/<product>). */
+  slug: string;
+  title: string;
+  inNav: boolean;
+  kind: PageKind;
+  seo: { title: string; description: string };
+  sections: Section[];
+};
+
+export type HeaderStyle = "editorial" | "clinic" | "bakery";
+export type SiteChrome = {
+  header: { style: HeaderStyle; announcement: string; showAnnouncement: boolean; action: Action | null; sticky: boolean };
+  footer: { blurb: string; note: string; showHours: boolean };
+};
+
+/** What the site does for its visitors: a shop (bag and delivery), a clinic (appointments), a bakery (orders to collect). */
+export type Vertical = "store" | "clinic" | "bakery";
+export const VERTICALS: readonly Vertical[] = ["store", "clinic", "bakery"];
+
+export type SiteDoc = {
+  v: typeof DOC_VERSION;
+  name: string;
+  vertical: Vertical;
+  tokens: Tokens;
+  chrome: SiteChrome;
+  pages: DocPage[];
+};
+
+const LAYOUT = (...pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
+const A = (label: string, href: string): Action => ({ label, href });
+
+/**
+ * Every section a version-2 site can hold. `fields` drive the editor's Content panel, the checks and what Deskzo AI
+ * may change; `layouts` are the section's own arrangements (the first is its default); `fresh` is what a section
+ * added from the library starts with. `only` limits a section to one kind of page.
+ */
+export type SectionDef = {
+  type: string;
+  label: string;
+  description: string;
+  group: "Intro" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action";
+  fields: readonly FieldDef[];
+  layouts: readonly { value: string; label: string }[];
+  fresh: () => Record<string, unknown>;
+  only?: PageKind;
+  /** At most one on a page (a checkout, a booking form). */
+  single?: true;
+};
+
+const heading = (label = "Heading", max = 140): FieldDef => ({ key: "heading", label, kind: "text", max });
+const eyebrow: FieldDef = { key: "eyebrow", label: "Small label above", kind: "text", max: 60 };
+const intro: FieldDef = { key: "intro", label: "Introduction", kind: "text", max: 400, multiline: true };
+
+export const SECTIONS = {
+  hero: {
+    type: "hero",
+    label: "Hero",
+    description: "The first thing visitors see: a big heading, a picture and the main buttons.",
+    group: "Intro",
+    fields: [
+      eyebrow,
+      { key: "heading", label: "Heading", kind: "text", max: 120, required: true },
+      { key: "body", label: "Text", kind: "text", max: 300, multiline: true },
+      { key: "primary", label: "Main button", kind: "action" },
+      { key: "secondary", label: "Second button", kind: "action" },
+      { key: "image", label: "Picture", kind: "image" },
+      { key: "note", label: "Small print", kind: "text", max: 160 },
+    ],
+    layouts: LAYOUT(["fullbleed", "Picture fills, words over it"], ["split", "Words beside the picture"], ["framed", "Picture in a frame, words beside"], ["minimal", "Words only, centred"]),
+    fresh: () => ({ eyebrow: "", heading: "A heading that says what you do", body: "", primary: A("Get in touch", "/"), secondary: null, image: null, note: "" }),
+  },
+  pageIntro: {
+    type: "pageIntro",
+    label: "Page heading",
+    description: "A page's title, a line about it and, if you like, a picture.",
+    group: "Intro",
+    fields: [eyebrow, { key: "heading", label: "Heading", kind: "text", max: 120, required: true }, intro, { key: "image", label: "Picture", kind: "image" }],
+    layouts: LAYOUT(["plain", "Words only"], ["image", "With a picture"]),
+    fresh: () => ({ eyebrow: "", heading: "Page title", intro: "", image: null }),
+  },
+  productGrid: {
+    type: "productGrid",
+    label: "Products",
+    description: "Products from your shop: chosen ones, a collection, or all of them, with prices from your product list.",
+    group: "Shop",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      { key: "collection", label: "From the collection", kind: "collection" },
+      { key: "products", label: "Or these products", kind: "products", maxItems: 12, help: "Leave empty to show the collection, or every product." },
+      { key: "limit", label: "How many at most", kind: "select", options: LAYOUT(["4", "4"], ["6", "6"], ["8", "8"], ["12", "12"]) },
+      { key: "filters", label: "Let visitors filter and sort", kind: "toggle" },
+      { key: "action", label: "Button under the products", kind: "action" },
+    ],
+    layouts: LAYOUT(["grid", "Grid"], ["feature", "One large, the rest beside it"], ["rail", "A row that scrolls"]),
+    fresh: () => ({ eyebrow: "", heading: "Shop", intro: "", collection: "", products: [], limit: "8", filters: false, action: null }),
+  },
+  collectionTiles: {
+    type: "collectionTiles",
+    label: "Collections or occasions",
+    description: "Pictures that lead to a collection, a page or an occasion.",
+    group: "Shop",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      {
+        key: "items",
+        label: "Tiles",
+        kind: "list",
+        itemLabel: "Tile",
+        maxItems: 8,
+        minItems: 1,
+        fields: [
+          { key: "title", label: "Title", kind: "text", max: 60, required: true },
+          { key: "text", label: "Line", kind: "text", max: 140 },
+          { key: "image", label: "Picture", kind: "image" },
+          { key: "href", label: "Goes to", kind: "text", max: 300 },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["tiles", "Words over pictures"], ["cards", "Words under pictures"]),
+    fresh: () => ({ eyebrow: "", heading: "Collections", intro: "", items: [{ title: "A collection", text: "", image: null, href: "/" }] }),
+  },
+  routine: {
+    type: "routine",
+    label: "Routine",
+    description: "Steps in order, each with the product that does it — a skincare routine, a set.",
+    group: "Shop",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      {
+        key: "steps",
+        label: "Steps",
+        kind: "list",
+        itemLabel: "Step",
+        maxItems: 6,
+        minItems: 1,
+        fields: [
+          { key: "label", label: "Step", kind: "text", max: 40, required: true },
+          { key: "product", label: "Product", kind: "product" },
+          { key: "note", label: "How to use it", kind: "text", max: 200 },
+        ],
+      },
+      { key: "action", label: "Button", kind: "action" },
+    ],
+    layouts: LAYOUT(["steps", "Steps across"], ["list", "Steps down, with pictures"]),
+    fresh: () => ({ eyebrow: "", heading: "Your routine", intro: "", steps: [{ label: "Step 1", product: "", note: "" }], action: null }),
+  },
+  productDetail: {
+    type: "productDetail",
+    label: "Product details",
+    description: "The product's pictures, price, options and Add to bag. Shows whichever product the page is opened for.",
+    group: "Shop",
+    only: "product",
+    single: true,
+    fields: [
+      { key: "addLabel", label: "Add button", kind: "text", max: 40, required: true },
+      { key: "deliveryNote", label: "Delivery and returns line", kind: "text", max: 200 },
+      { key: "showDetails", label: "Show the product's details list", kind: "toggle" },
+    ],
+    layouts: LAYOUT(["gallery", "Pictures beside the details"], ["stacked", "Picture above the details"]),
+    fresh: () => ({ addLabel: "Add to bag", deliveryNote: "", showDetails: true }),
+  },
+  checkout: {
+    type: "checkout",
+    label: "Checkout",
+    description: "The bag, delivery and a review before the order. On a demo it ends in a sample confirmation and takes no payment.",
+    group: "Shop",
+    single: true,
+    fields: [heading("Heading", 80), { key: "note", label: "Note under the order button", kind: "text", max: 240 }],
+    layouts: LAYOUT(["default", "Form with a summary beside it"]),
+    fresh: () => ({ heading: "Checkout", note: "" }),
+  },
+  promise: {
+    type: "promise",
+    label: "Promises",
+    description: "A short row of what customers can count on: delivery, returns, help.",
+    group: "Shop",
+    fields: [
+      heading("Heading (optional)"),
+      {
+        key: "items",
+        label: "Promises",
+        kind: "list",
+        itemLabel: "Promise",
+        maxItems: 6,
+        minItems: 1,
+        fields: [
+          { key: "icon", label: "Icon", kind: "icon" },
+          { key: "title", label: "Title", kind: "text", max: 60, required: true },
+          { key: "text", label: "Line", kind: "text", max: 160 },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["row", "In a row"], ["grid", "In a grid"]),
+    fresh: () => ({ heading: "", items: [{ icon: "check", title: "A promise", text: "" }] }),
+  },
+  services: {
+    type: "services",
+    label: "Treatments and services",
+    description: "Your treatments or services, with how long they take and their starting price, from your list.",
+    group: "Clinic",
+    fields: [eyebrow, heading(), intro, { key: "services", label: "Only these", kind: "services", maxItems: 24, help: "Leave empty to show them all." }, { key: "showPrices", label: "Show starting prices", kind: "toggle" }, { key: "action", label: "Button", kind: "action" }],
+    layouts: LAYOUT(["cards", "Cards"], ["list", "A list, by kind"]),
+    fresh: () => ({ eyebrow: "", heading: "Treatments", intro: "", services: [], showPrices: true, action: null }),
+  },
+  team: {
+    type: "team",
+    label: "Team",
+    description: "The people who look after your customers, from your team list.",
+    group: "Clinic",
+    fields: [eyebrow, heading(), intro, { key: "people", label: "Only these people", kind: "people", maxItems: 12, help: "Leave empty to show everybody." }, { key: "showBio", label: "Show each person's introduction", kind: "toggle" }],
+    layouts: LAYOUT(["cards", "Cards"], ["row", "Side by side"]),
+    fresh: () => ({ eyebrow: "", heading: "Our team", intro: "", people: [], showBio: true }),
+  },
+  visit: {
+    type: "visit",
+    label: "Address and hours",
+    description: "Where you are, when you're open, and how to get there, from your business details.",
+    group: "Clinic",
+    fields: [eyebrow, heading(), intro, { key: "showMap", label: "Show the area drawing", kind: "toggle" }, { key: "action", label: "Button", kind: "action" }],
+    layouts: LAYOUT(["split", "Details beside a drawing"], ["cards", "Details in cards"]),
+    fresh: () => ({ eyebrow: "", heading: "Visit us", intro: "", showMap: true, action: null }),
+  },
+  bookingFlow: {
+    type: "bookingFlow",
+    label: "Appointment booking",
+    description: "Treatment, dentist, day and time, then the patient's details. On a demo it ends in a sample confirmation and books nothing.",
+    group: "Clinic",
+    single: true,
+    fields: [heading("Heading", 80), intro, { key: "note", label: "Note before confirming", kind: "text", max: 240 }],
+    layouts: LAYOUT(["default", "Steps with a summary"]),
+    fresh: () => ({ heading: "Book an appointment", intro: "", note: "" }),
+  },
+  menu: {
+    type: "menu",
+    label: "Menu",
+    description: "What you bake or sell, with pictures and prices, by category, from your product list.",
+    group: "Bakery",
+    fields: [eyebrow, heading(), intro, { key: "collection", label: "Only this category or occasion", kind: "collection" }, { key: "chips", label: "Let visitors pick a category", kind: "toggle" }, { key: "limit", label: "How many at most", kind: "select", options: LAYOUT(["4", "4"], ["6", "6"], ["8", "8"], ["24", "All"]) }, { key: "action", label: "Button", kind: "action" }],
+    layouts: LAYOUT(["grid", "Pictures in a grid"], ["list", "A menu list"]),
+    fresh: () => ({ eyebrow: "", heading: "Menu", intro: "", collection: "", chips: true, limit: "24", action: null }),
+  },
+  pickupOrder: {
+    type: "pickupOrder",
+    label: "Order for pickup",
+    description: "The basket, a pickup day and time (with the notice each item needs), and contact details. On a demo it ends in a sample confirmation.",
+    group: "Bakery",
+    single: true,
+    fields: [heading("Heading", 80), intro, { key: "note", label: "Note before confirming", kind: "text", max: 240 }],
+    layouts: LAYOUT(["default", "Steps with the basket beside"]),
+    fresh: () => ({ heading: "Your order", intro: "", note: "" }),
+  },
+  story: {
+    type: "story",
+    label: "Picture and text",
+    description: "A picture beside a few paragraphs: your story, your approach, your kitchen.",
+    group: "Story",
+    fields: [eyebrow, heading(), { key: "body", label: "Paragraphs", kind: "lines", max: 600, maxItems: 5 }, { key: "image", label: "Picture", kind: "image" }, { key: "action", label: "Button", kind: "action" }],
+    layouts: LAYOUT(["imageRight", "Picture on the right"], ["imageLeft", "Picture on the left"], ["overlap", "Words over the picture's edge"]),
+    fresh: () => ({ eyebrow: "", heading: "Our story", body: ["A few words about how you work."], image: null, action: null }),
+  },
+  features: {
+    type: "features",
+    label: "Cards",
+    description: "Short points with a title each: services, reasons, ingredients.",
+    group: "Story",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      {
+        key: "items",
+        label: "Cards",
+        kind: "list",
+        itemLabel: "Card",
+        maxItems: 9,
+        minItems: 1,
+        fields: [
+          { key: "icon", label: "Icon", kind: "icon" },
+          { key: "title", label: "Title", kind: "text", max: 80, required: true },
+          { key: "text", label: "Text", kind: "text", max: 280, multiline: true },
+          { key: "href", label: "Goes to (optional)", kind: "text", max: 300 },
+        ],
+      },
+      { key: "columns", label: "Columns on a wide screen", kind: "select", options: LAYOUT(["2", "2"], ["3", "3"], ["4", "4"]) },
+    ],
+    layouts: LAYOUT(["cards", "Cards"], ["list", "A list"], ["numbered", "Numbered"]),
+    fresh: () => ({ eyebrow: "", heading: "Why us", intro: "", items: [{ icon: "check", title: "A point", text: "", href: "" }], columns: "3" }),
+  },
+  steps: {
+    type: "steps",
+    label: "Steps",
+    description: "How something works, in order: booking, ordering, a first visit.",
+    group: "Story",
+    fields: [eyebrow, heading(), intro, { key: "items", label: "Steps", kind: "list", itemLabel: "Step", maxItems: 6, minItems: 1, fields: [{ key: "title", label: "Title", kind: "text", max: 80, required: true }, { key: "text", label: "Text", kind: "text", max: 240, multiline: true }] }],
+    layouts: LAYOUT(["row", "Across"], ["column", "Down"]),
+    fresh: () => ({ eyebrow: "", heading: "How it works", intro: "", items: [{ title: "First", text: "" }] }),
+  },
+  gallery: {
+    type: "gallery",
+    label: "Gallery",
+    description: "A few pictures together.",
+    group: "Story",
+    fields: [eyebrow, heading(), { key: "images", label: "Pictures", kind: "list", itemLabel: "Picture", maxItems: 8, minItems: 1, fields: [{ key: "image", label: "Picture", kind: "image", required: true }, { key: "caption", label: "Caption", kind: "text", max: 120 }] }],
+    layouts: LAYOUT(["mosaic", "Mosaic"], ["row", "In a row"]),
+    fresh: () => ({ eyebrow: "", heading: "", images: [] }),
+  },
+  quote: {
+    type: "quote",
+    label: "A note in your words",
+    description: "A short note from the owner or the team, signed. Not for reviews: those must be real and the reviewer's own.",
+    group: "Story",
+    fields: [{ key: "text", label: "Note", kind: "text", max: 400, multiline: true, required: true }, { key: "by", label: "Signed", kind: "text", max: 80 }, { key: "image", label: "Picture", kind: "image" }],
+    layouts: LAYOUT(["centered", "Centred"], ["side", "Beside a picture"]),
+    fresh: () => ({ text: "A few words from you.", by: "", image: null }),
+  },
+  text: {
+    type: "text",
+    label: "Text",
+    description: "Headed paragraphs: a policy, care instructions, anything longer.",
+    group: "Story",
+    fields: [heading(), { key: "body", label: "Paragraphs", kind: "lines", max: 1200, maxItems: 12 }],
+    layouts: LAYOUT(["default", "One column"]),
+    fresh: () => ({ heading: "", body: [""] }),
+  },
+  faq: {
+    type: "faq",
+    label: "Questions and answers",
+    description: "The questions people ask before they buy, book or order.",
+    group: "Help",
+    fields: [eyebrow, heading(), intro, { key: "items", label: "Questions", kind: "list", itemLabel: "Question", maxItems: 16, minItems: 1, fields: [{ key: "q", label: "Question", kind: "text", max: 200, required: true }, { key: "a", label: "Answer", kind: "text", max: 800, multiline: true, required: true }] }],
+    layouts: LAYOUT(["accordion", "Open one at a time"], ["twoColumn", "Heading beside the questions"]),
+    fresh: () => ({ eyebrow: "", heading: "Questions", intro: "", items: [{ q: "A question people ask?", a: "The answer." }] }),
+  },
+  cta: {
+    type: "cta",
+    label: "Call to action",
+    description: "A band that asks for the one thing you want visitors to do.",
+    group: "Action",
+    fields: [{ key: "heading", label: "Heading", kind: "text", max: 120, required: true }, { key: "body", label: "Text", kind: "text", max: 240, multiline: true }, { key: "primary", label: "Button", kind: "action" }, { key: "secondary", label: "Second button", kind: "action" }, { key: "image", label: "Picture", kind: "image" }],
+    layouts: LAYOUT(["band", "A coloured band"], ["card", "A card"], ["split", "Beside a picture"]),
+    fresh: () => ({ heading: "Ready when you are", body: "", primary: A("Get in touch", "/"), secondary: null, image: null }),
+  },
+} as const satisfies Record<string, SectionDef>;
+
+export type SectionType = keyof typeof SECTIONS;
+export const SECTION_TYPES = Object.keys(SECTIONS) as SectionType[];
+export const isSectionType = (v: unknown): v is SectionType => typeof v === "string" && Object.prototype.hasOwnProperty.call(SECTIONS, v);
+export const sectionDef = (type: SectionType): SectionDef => SECTIONS[type] as SectionDef;
+
+// ─── Checking ──────────────────────────────────────────────────────────────────────────────────────────────
+
+export const MAX_PAGES = 30;
+export const MAX_SECTIONS = 40;
+const HEX = /^#[0-9a-f]{6}$/;
+const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(CONTROL, "").trim().slice(0, max) : "");
+const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T) : undefined);
+
+/** A link a site may hold: one of its own paths or #anchors, https or http, a mailto:, a tel:. Null otherwise. */
+export function cleanHref(raw: unknown): string | null {
+  const href = typeof raw === "string" ? raw.trim() : "";
+  if (!href || href.length > 300 || /[\s\u0000-\u001f\\]/.test(href)) return null;
+  if (href.startsWith("/")) return href.startsWith("//") ? null : href;
+  if (href.startsWith("#")) return /^#[a-z][a-z0-9-]{0,47}$/.test(href) ? href : null;
+  if (/^tel:\+?[0-9 -]{6,20}$/.test(href)) return href;
+  if (/^mailto:[^\s@?#]+@[^\s@?#]+\.[^\s@?#]+$/i.test(href)) return href;
+  try {
+    const url = new URL(href);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const ART_KEY = /^[a-z]+\.[a-z0-9-]{1,40}$/;
+
+export function cleanImage(raw: unknown): ImageRef | null {
+  if (!isObj(raw)) return null;
+  const alt = str(raw.alt, 200);
+  const focus = oneOf(raw.focus, IMAGE_FOCUS);
+  if (typeof raw.art === "string" && ART_KEY.test(raw.art)) return { art: raw.art, alt, ...(focus ? { focus } : {}) };
+  const src = typeof raw.src === "string" ? raw.src.trim() : "";
+  if (src && src.length <= 1000 && /^https:\/\/[^\s"'<>\\]+$/.test(src)) {
+    try {
+      new URL(src);
+      return { src, alt, ...(focus ? { focus } : {}) };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function cleanField(f: FieldDef, raw: unknown, mode: ValidationMode, path: string, issues: CmsIssue[], sectionId: string): unknown {
+  const issue = (message: string) => issues.push({ path, message, blockId: sectionId });
+  switch (f.kind) {
+    case "text": {
+      const v = f.multiline ? (typeof raw === "string" ? raw.replace(CONTROL, "").replace(/\r\n?/g, "\n").trim().slice(0, f.max) : "") : str(raw, f.max).replace(/\n/g, " ");
+      if (f.required && !v && mode === "publish") issue(`${f.label} is empty.`);
+      return v;
+    }
+    case "lines": {
+      const list = Array.isArray(raw) ? raw.slice(0, f.maxItems).map((l) => (typeof l === "string" ? l.replace(CONTROL, "").trim().slice(0, f.max) : "")) : [];
+      return mode === "publish" ? list.filter(Boolean) : list;
+    }
+    case "image": {
+      const img = cleanImage(raw);
+      if (raw != null && !img && mode === "publish") issue("This picture can't be used. Pick one of the drawings or an https picture.");
+      if (f.required && !img && mode === "publish") issue(`${f.label} is missing.`);
+      if (img && !img.alt && mode === "publish") issue("Say in a few words what the picture shows, for people who can't see it.");
+      return img;
+    }
+    case "action": {
+      if (raw == null) {
+        if (f.required && mode === "publish") issue(`${f.label} is missing.`);
+        return null;
+      }
+      if (!isObj(raw)) return null;
+      const label = str(raw.label, 60);
+      const href = cleanHref(raw.href);
+      if (!label && !raw.href) return null;
+      if (mode === "publish" && !label) issue("A button needs words on it.");
+      if (mode === "publish" && !href) issue("A button needs a page or address to go to.");
+      return { label, href: href ?? (typeof raw.href === "string" ? raw.href.slice(0, 300) : "") };
+    }
+    case "select":
+      return oneOf(raw, f.options.map((o) => o.value)) ?? f.options[0]!.value;
+    case "toggle":
+      return raw === true;
+    case "icon":
+      return oneOf(raw, ICONS) ?? "check";
+    case "product":
+    case "collection":
+    case "person":
+      return typeof raw === "string" && (raw === "" || ID.test(raw)) ? raw : "";
+    case "products":
+    case "services":
+    case "people":
+      return Array.isArray(raw) ? [...new Set(raw.filter((x): x is string => typeof x === "string" && ID.test(x)))].slice(0, f.maxItems) : [];
+    case "list": {
+      const items = Array.isArray(raw) ? raw.slice(0, f.maxItems) : [];
+      if (Array.isArray(raw) && raw.length > f.maxItems) issue(`At most ${f.maxItems} ${f.itemLabel.toLowerCase()}s.`);
+      if (mode === "publish" && f.minItems && items.length < f.minItems) issue(`Add at least ${f.minItems} ${f.itemLabel.toLowerCase()}.`);
+      return items.map((item, i) => {
+        const obj = isObj(item) ? item : {};
+        const out: Record<string, unknown> = {};
+        for (const sub of f.fields) out[sub.key] = cleanField(sub, obj[sub.key], mode, `${path}[${i}].${sub.key}`, issues, sectionId);
+        return out;
+      });
+    }
+  }
+}
+
+/** A section's content, cleaned: only its own fields, each of its own kind. */
+export function cleanProps(type: SectionType, raw: unknown, mode: ValidationMode, path: string, issues: CmsIssue[], sectionId: string): Record<string, unknown> {
+  const obj = isObj(raw) ? raw : {};
+  const out: Record<string, unknown> = {};
+  for (const f of sectionDef(type).fields) out[f.key] = cleanField(f, obj[f.key], mode, `${path}.${f.key}`, issues, sectionId);
+  return out;
+}
+
+function cleanResponsive(raw: unknown): ResponsiveStyle {
+  const o = isObj(raw) ? raw : {};
+  const out: ResponsiveStyle = {};
+  const padTop = oneOf(o.padTop, SPACES);
+  const padBottom = oneOf(o.padBottom, SPACES);
+  const align = oneOf(o.align, ALIGNS);
+  const headingSize = oneOf(o.headingSize, HEADING_SIZES);
+  if (padTop) out.padTop = padTop;
+  if (padBottom) out.padBottom = padBottom;
+  if (align) out.align = align;
+  if (headingSize) out.headingSize = headingSize;
+  return out;
+}
+
+export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
+  const o = isObj(raw) ? raw : {};
+  const out: SectionStyle = cleanResponsive(o);
+  const tone = oneOf(o.tone, TONES);
+  const width = oneOf(o.width, WIDTHS);
+  const layout = oneOf(o.layout, sectionDef(type).layouts.map((l) => l.value));
+  const headingFont = oneOf(o.headingFont, FONT_KEYS);
+  if (tone) out.tone = tone;
+  if (typeof o.bg === "string" && HEX.test(o.bg.toLowerCase())) out.bg = o.bg.toLowerCase();
+  if (typeof o.fg === "string" && HEX.test(o.fg.toLowerCase())) out.fg = o.fg.toLowerCase();
+  if (width) out.width = width;
+  if (layout) out.layout = layout;
+  if (headingFont) out.headingFont = headingFont;
+  const tablet = cleanResponsive(o.tablet);
+  const mobile = cleanResponsive(o.mobile);
+  if (Object.keys(tablet).length) out.tablet = tablet;
+  if (Object.keys(mobile).length) out.mobile = mobile;
+  return out;
+}
+
+export function cleanTokens(raw: unknown, issues: CmsIssue[]): Tokens {
+  const o = isObj(raw) ? raw : {};
+  const c = isObj(o.colors) ? o.colors : {};
+  const colors = {} as Record<ColorKey, string>;
+  for (const k of COLOR_KEYS) {
+    const v = typeof c[k] === "string" ? (c[k] as string).trim().toLowerCase() : "";
+    if (!HEX.test(v)) issues.push({ path: `tokens.colors.${k}`, message: `Pick a colour for ${COLOR_LABELS[k].toLowerCase()}.` });
+    colors[k] = HEX.test(v) ? v : "#000000";
+  }
+  const f = isObj(o.fonts) ? o.fonts : {};
+  return {
+    colors,
+    fonts: { heading: oneOf(f.heading, FONT_KEYS) ?? "system", body: oneOf(f.body, FONT_KEYS) ?? "system" },
+    radius: oneOf(o.radius, ["none", "soft", "round"] as const) ?? "soft",
+    buttons: oneOf(o.buttons, ["solid", "outline", "pill"] as const) ?? "solid",
+    scale: oneOf(o.scale, ["s", "m", "l"] as const) ?? "m",
+    eyebrowCase: oneOf(o.eyebrowCase, ["upper", "normal"] as const) ?? "upper",
+  };
+}
+
+function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
+  const o = isObj(raw) ? raw : {};
+  const h = isObj(o.header) ? o.header : {};
+  const ft = isObj(o.footer) ? o.footer : {};
+  const action = isObj(h.action) && str(h.action.label, 40) && cleanHref(h.action.href) ? { label: str(h.action.label, 40), href: cleanHref(h.action.href)! } : null;
+  const fallback: HeaderStyle = vertical === "store" ? "editorial" : vertical === "clinic" ? "clinic" : "bakery";
+  return {
+    header: {
+      style: oneOf(h.style, ["editorial", "clinic", "bakery"] as const) ?? fallback,
+      announcement: str(h.announcement, 140),
+      showAnnouncement: h.showAnnouncement === true,
+      action,
+      sticky: h.sticky !== false,
+    },
+    footer: { blurb: str(ft.blurb, 300), note: str(ft.note, 200), showHours: ft.showHours !== false },
+  };
+}
+
+/** A page's address problem, or null. As version 1's, plus "products" style prefixes for product pages. */
+export function slugProblem(slug: string): string | null {
+  if (slug === "home") return null;
+  if (!slug) return "Give the page an address.";
+  if (slug.length > PAGE_SLUG_MAX_LENGTH) return `An address is at most ${PAGE_SLUG_MAX_LENGTH} characters.`;
+  if (!PAGE_SLUG.test(slug)) return "Use lower-case letters, numbers and hyphens, with / between levels.";
+  if (slug.split("/").length > PAGE_SLUG_MAX_DEPTH) return `An address has at most ${PAGE_SLUG_MAX_DEPTH} levels.`;
+  if (["media", "preview", "api", "_next"].includes(slug.split("/")[0]!)) return "This address is used by the site itself.";
+  return null;
+}
+
+export type DocChecked = { ok: true; value: SiteDoc; issues: CmsIssue[] } | { ok: false; value: SiteDoc; issues: CmsIssue[] };
+
+/**
+ * Checks a whole version-2 site. "draft" lets half-written content through (autosave); "publish" asks for what a live
+ * site needs. Unknown fields and section types are dropped, ids kept, text cleaned. `value` is always the cleaned
+ * site, so the editor can keep working on it while it shows the issues.
+ */
+export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
+  const issues: CmsIssue[] = [];
+  const o = isObj(input) ? input : {};
+  if (o.v !== DOC_VERSION) issues.push({ path: "v", message: "This website was saved by a different editor." });
+  const name = str(o.name, 120);
+  if (!name && mode === "publish") issues.push({ path: "name", message: "Give the site a name." });
+  const vertical = oneOf(o.vertical, VERTICALS) ?? "store";
+  const tokens = cleanTokens(o.tokens, issues);
+  const chrome = cleanChrome(o.chrome, vertical);
+
+  const rawPages = Array.isArray(o.pages) ? o.pages : [];
+  if (rawPages.length > MAX_PAGES) issues.push({ path: "pages", message: `A site has at most ${MAX_PAGES} pages.` });
+  const pages: DocPage[] = [];
+  const slugs = new Set<string>();
+  const pageIds = new Set<string>();
+  const sectionIds = new Set<string>();
+  rawPages.slice(0, MAX_PAGES).forEach((raw, i) => {
+    const p = isObj(raw) ? raw : {};
+    const path = `pages[${i}]`;
+    let id = typeof p.id === "string" && ID.test(p.id) ? p.id : `page-${i + 1}`;
+    while (pageIds.has(id)) id = `${id}-x`;
+    pageIds.add(id);
+    const slug = typeof p.slug === "string" ? p.slug.trim().toLowerCase() : "";
+    const problem = slugProblem(slug);
+    if (problem) issues.push({ path: `${path}.slug`, message: problem });
+    else if (slugs.has(slug)) issues.push({ path: `${path}.slug`, message: "Two pages have this address." });
+    slugs.add(slug);
+    const kind: PageKind = p.kind === "product" ? "product" : "standard";
+    if (kind === "product" && slug === "home") issues.push({ path: `${path}.slug`, message: "The product page can't be the front page." });
+    const title = str(p.title, 80);
+    if (!title && mode === "publish") issues.push({ path: `${path}.title`, message: "Give the page a title." });
+    const seoRaw = isObj(p.seo) ? p.seo : {};
+    const rawSections = Array.isArray(p.sections) ? p.sections : [];
+    if (rawSections.length > MAX_SECTIONS) issues.push({ path: `${path}.sections`, message: `A page has at most ${MAX_SECTIONS} sections.` });
+    const sections: Section[] = [];
+    const singles = new Set<string>();
+    rawSections.slice(0, MAX_SECTIONS).forEach((rs, j) => {
+      const s = isObj(rs) ? rs : {};
+      const spath = `${path}.sections[${j}]`;
+      if (!isSectionType(s.type)) {
+        issues.push({ path: spath, message: "A kind of section this site can't show was left out." });
+        return;
+      }
+      let sid = typeof s.id === "string" && ID.test(s.id) ? s.id : `s-${i + 1}-${j + 1}`;
+      while (sectionIds.has(sid)) sid = `${sid}-x`;
+      sectionIds.add(sid);
+      const def = sectionDef(s.type);
+      if (def.only && def.only !== kind) issues.push({ path: spath, message: `${def.label} only goes on the product page.`, blockId: sid });
+      if (def.single) {
+        if (singles.has(s.type)) issues.push({ path: spath, message: `A page has one ${def.label.toLowerCase()} at most.`, blockId: sid });
+        singles.add(s.type);
+      }
+      const hideOn = Array.isArray(s.hideOn) ? [...new Set(s.hideOn.filter((d): d is Device => oneOf(d, DEVICES) !== undefined))] : [];
+      sections.push({ id: sid, type: s.type, props: cleanProps(s.type, s.props, mode, `${spath}.props`, issues, sid), style: cleanStyle(s.type, s.style), ...(s.hidden === true ? { hidden: true } : {}), ...(hideOn.length ? { hideOn } : {}) });
+    });
+    if (kind === "product" && !sections.some((s) => s.type === "productDetail")) issues.push({ path: `${path}.sections`, message: "The product page needs its product details section." });
+    pages.push({ id, slug, title, inNav: p.inNav === true, kind, seo: { title: str(seoRaw.title, 70), description: str(seoRaw.description, 200) }, sections });
+  });
+  if (!slugs.has("home")) issues.push({ path: "pages", message: "A website needs a front page (home)." });
+  if (pages.filter((p) => p.kind === "product").length > 1) issues.push({ path: "pages", message: "A site has one product page design." });
+
+  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, pages };
+  return issues.length ? { ok: false, value, issues } : { ok: true, value, issues };
+}
+
+// ─── Reading ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The page a path shows, and the product it is for when it is under the product page ("/products/serum"). */
+export function resolvePath(doc: SiteDoc, path: string): { page: DocPage; productSlug: string | null } | null {
+  const want = path.replace(/^\/+|\/+$/g, "").toLowerCase() || "home";
+  const exact = doc.pages.find((p) => p.slug === want && p.kind === "standard");
+  if (exact) return { page: exact, productSlug: null };
+  const product = doc.pages.find((p) => p.kind === "product");
+  if (product && want.startsWith(`${product.slug}/`)) {
+    const rest = want.slice(product.slug.length + 1);
+    if (/^[a-z0-9-]{1,60}$/.test(rest)) return { page: product, productSlug: rest };
+  }
+  return null;
+}
+
+/** The kind of the section with this id, wherever it is in the site. */
+export function findSectionType(doc: SiteDoc, id: string): SectionType | null {
+  for (const p of doc.pages) for (const s of p.sections) if (s.id === id) return s.type;
+  return null;
+}
+
+/** Where a page is: "/" for the front page. */
+export const pageHref = (page: Pick<DocPage, "slug">) => (page.slug === "home" ? "/" : `/${page.slug}`);
+
+/** The header menu: pages marked for it, the front page first. */
+export function docNav(doc: SiteDoc): { label: string; href: string; slug: string }[] {
+  const pages = doc.pages.filter((p) => p.inNav && p.kind === "standard");
+  pages.sort((a, b) => (a.slug === "home" ? -1 : b.slug === "home" ? 1 : 0));
+  return pages.map((p) => ({ label: p.title, href: pageHref(p), slug: p.slug }));
+}
+
+/** A short, safe id for a new section or page. */
+export function newId(prefix = "s"): string {
+  const bytes = typeof crypto !== "undefined" && "getRandomValues" in crypto ? crypto.getRandomValues(new Uint8Array(5)) : Uint8Array.from({ length: 5 }, () => Math.floor(Math.random() * 256));
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 8)}`;
+}
+
+/** A new section of `type`, with what the library gives it. */
+export function freshSection(type: SectionType): Section {
+  const def = sectionDef(type);
+  return { id: newId(), type, props: def.fresh(), style: {} };
+}
+
+/** The heading a section is known by in the editor's layers: its own heading, or its kind. */
+export function sectionTitle(s: Section): string {
+  const p = s.props;
+  const own = typeof p.heading === "string" && p.heading.trim() ? p.heading.trim() : typeof p.text === "string" && p.text.trim() ? p.text.trim() : "";
+  return own ? own.slice(0, 60) : sectionDef(s.type).label;
+}

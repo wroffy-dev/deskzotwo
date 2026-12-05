@@ -1,0 +1,37 @@
+import { headers } from "next/headers";
+import { cache } from "react";
+import { db } from "@/lib/db";
+import { moduleEntitled } from "@/lib/entitlements";
+import { liveSpec } from "@/lib/sites/content";
+import { classifySiteHost } from "@/lib/sites/host";
+import { liveStudio } from "@/lib/sites/studio/store";
+import { requestHost } from "@/lib/tenancy/host";
+import { tenantBySlug } from "@/lib/tenancy/registry";
+import { runAsTenant } from "@/lib/tenancy/resolve";
+
+/**
+ * The published website a request on a site's host is for (src/app/site-public/): only on that workspace's own site
+ * host, only for a running workspace whose plan has the "site" module, and only what was published. A site made in
+ * the studio editor (version 2) comes back as its document and the business's data; an older one as its spec.
+ */
+
+/** The site's own address, as visitors and search engines see it. */
+export function siteOrigin(host: string, proto: string | null): string {
+  const scheme = proto === "http" || proto === "https" ? proto : /(^|\.)localhost(:\d+)?$/.test(host) ? "http" : "https";
+  return `${scheme}://${host}`;
+}
+
+export const findLiveSite = cache(async (slug: string) => {
+  const h = await headers();
+  const host = requestHost(h);
+  const site = typeof host === "string" ? classifySiteHost(host) : null;
+  if (!site || site.kind !== "site" || site.slug !== slug || typeof host !== "string") return null;
+  const tenant = await tenantBySlug(slug);
+  if (!tenant || tenant.status !== "ACTIVE" || tenant.moving) return null;
+  if (!moduleEntitled(tenant.entitlements, tenant.country, "site")) return null;
+  const origin = siteOrigin(host, h.get("x-forwarded-proto"));
+  const studio = await runAsTenant(tenant, () => liveStudio(db));
+  if (studio) return { kind: "studio" as const, origin, ...studio };
+  const live = await runAsTenant(tenant, () => liveSpec(db));
+  return live ? { kind: "spec" as const, origin, spec: live.spec } : null;
+});
