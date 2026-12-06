@@ -1,5 +1,8 @@
-import Link from "next/link";
 import { SELECTED_PARAM } from "@/lib/view-mode";
+import { SplitDetail, SplitSwitchProvider } from "@/components/ui/split-list-client";
+
+// The row is a client component now — it lights the moment it's clicked (src/components/ui/split-list-client.tsx).
+export { SplitRow } from "@/components/ui/split-list-client";
 
 /**
  * The split view's frame: a narrow list of records on the left, the open one on the right.
@@ -9,6 +12,8 @@ import { SELECTED_PARAM } from "@/lib/view-mode";
  * would be wrong on most of them. `SplitListPage` makes the page a viewport-height column; this
  * grid is the part that flexes. `min-h-0` is what lets a flex or grid child scroll instead of
  * growing to fit its content.
+ *
+ * Switching records shows the click at once and streams the record in (SplitSwitchProvider, SplitDetail).
  */
 export function SplitListShell({
   countLabel,
@@ -27,18 +32,23 @@ export function SplitListShell({
       className="relative mt-5 grid grid-cols-1 gap-0 overflow-hidden rounded-xl border border-line bg-surface lg:max-h-[calc(100vh-7.5rem)] lg:min-h-0 lg:flex-1 lg:grid-cols-[var(--split-list-width)_1fr]"
       style={{ ["--split-list-width" as string]: listWidth }}
     >
-      <aside className="relative max-h-72 overflow-y-auto border-b border-line lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r">
-        <div className="sticky top-0 z-10 border-b border-line bg-surface-sunken px-4 py-2.5 text-xs uppercase tracking-wide text-subtle">
-          {countLabel}
-        </div>
-        {listPane}
-      </aside>
-      {/*
-        Each pane is the box its absolutely placed bits (a hidden select, a timeline's line) are placed in. Without it they
-        were placed against the page, outside the panes' scroll, and stretched the page below them into empty space
-        (owner, 2 Dec 2026).
-      */}
-      <section className="relative p-5 lg:min-h-0 lg:overflow-y-auto">{children}</section>
+      {/* Which record a click is opening, for the row and the pane to show at once (split-list-client.tsx). */}
+      <SplitSwitchProvider>
+        <aside className="relative max-h-72 overflow-y-auto border-b border-line lg:max-h-none lg:min-h-0 lg:border-b-0 lg:border-r">
+          <div className="sticky top-0 z-10 border-b border-line bg-surface-sunken px-4 py-2.5 text-xs uppercase tracking-wide text-subtle">
+            {countLabel}
+          </div>
+          {listPane}
+        </aside>
+        {/*
+          Each pane is the box its absolutely placed bits (a hidden select, a timeline's line) are placed in. Without it they
+          were placed against the page, outside the panes' scroll, and stretched the page below them into empty space
+          (owner, 2 Dec 2026).
+        */}
+        <section className="relative p-5 lg:min-h-0 lg:overflow-y-auto">
+          <SplitDetail>{children}</SplitDetail>
+        </section>
+      </SplitSwitchProvider>
     </div>
   );
 }
@@ -58,43 +68,6 @@ export function SplitListPage({ active, children }: { active: boolean; children:
 /** Shown in the detail pane when a list has nothing to open. */
 export function SplitListEmpty({ message }: { message: string }) {
   return <p className="py-16 text-center text-sm text-subtle">{message}</p>;
-}
-
-/**
- * A row in the narrow pane. Deliberately not a table: at a third of the width there's no room to
- * line columns up, so each row leads with the two things people scan for and stacks the rest.
- */
-export function SplitRow({
-  href,
-  active,
-  title,
-  trailing,
-  subtitle,
-  badges,
-}: {
-  href: string;
-  active: boolean;
-  title: React.ReactNode;
-  /** The figure or date that belongs on the title's line, right-aligned. */
-  trailing?: React.ReactNode;
-  subtitle?: React.ReactNode;
-  badges?: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      scroll={false}
-      aria-current={active ? "true" : undefined}
-      className={`block px-4 py-3 transition-colors ${active ? "bg-brand-subtle" : "hover:bg-surface-sunken"}`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span className={`truncate text-sm font-medium ${active ? "text-brand" : "text-text"}`}>{title}</span>
-        {trailing && <span className="shrink-0 text-sm text-text">{trailing}</span>}
-      </div>
-      {subtitle && <div className="mt-0.5 truncate text-xs text-subtle">{subtitle}</div>}
-      {badges && <div className="mt-1.5 flex flex-wrap items-center gap-1.5">{badges}</div>}
-    </Link>
-  );
 }
 
 /**

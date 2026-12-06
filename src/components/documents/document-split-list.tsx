@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type {
   TradeDocumentStatus,
@@ -15,6 +14,7 @@ import { formatCalendarDay } from "@/lib/time/zone";
 import { statusTone, tradeDocumentStatusLabels } from "@/lib/trade-documents";
 import { isDraftNumber } from "@/lib/document-numbering";
 import { SELECTED_PARAM } from "@/lib/view-mode";
+import { SplitRow } from "@/components/ui/split-list";
 
 type DocumentRow = {
   id: string;
@@ -62,39 +62,30 @@ export function DocumentSplitList({
 
   return (
     <div className="divide-y divide-line">
-      {documents.map((doc) => {
-        const active = doc.id === selectedId;
-        return (
-          <Link
-            key={doc.id}
-            href={hrefFor(doc.id)}
-            scroll={false}
-            aria-current={active ? "true" : undefined}
-            className={`block px-4 py-3 transition-colors ${
-              active ? "bg-brand-subtle" : "hover:bg-surface-sunken"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <span className={`truncate text-sm font-medium ${active ? "text-brand" : "text-text"}`}>
-                {doc.company.name}
-              </span>
-              <span className="shrink-0 text-sm font-semibold text-text">{formatCurrency(doc.total)}</span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-2 text-xs text-subtle">
-              <span className="font-mono">{isDraftNumber(doc.docNumber) ? "Draft" : doc.docNumber}</span>
-              <span>·</span>
-              <span>{formatCalendarDay(doc.issueDate)}</span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-2">
+      {/* The shared row (src/components/ui/split-list-client.tsx): it lights the moment it's clicked. */}
+      {documents.map((doc) => (
+        <SplitRow
+          key={doc.id}
+          href={hrefFor(doc.id)}
+          active={doc.id === selectedId}
+          title={doc.company.name}
+          trailing={<span className="font-semibold">{formatCurrency(doc.total)}</span>}
+          subtitle={
+            <>
+              <span className="font-mono">{isDraftNumber(doc.docNumber) ? "Draft" : doc.docNumber}</span> · {formatCalendarDay(doc.issueDate)}
+            </>
+          }
+          badges={
+            <>
               <Badge tone={statusTone[doc.status]}>{tradeDocumentStatusLabels[doc.status]}</Badge>
               {(approvalRequiredIds ? approvalRequiredIds.includes(doc.id) : approvalEnabled) && doc.approvalStatus && doc.approvalStatus !== "APPROVED" && (
                 <Badge tone={approvalStatusTone[doc.approvalStatus]}>{approvalStatusLabels[doc.approvalStatus]}</Badge>
               )}
               {doc.irn && <Badge tone="green">IRN</Badge>}
-            </div>
-          </Link>
-        );
-      })}
+            </>
+          }
+        />
+      ))}
       {documents.length === 0 && <p className="px-4 py-8 text-center text-sm text-subtle">Nothing here yet.</p>}
     </div>
   );
