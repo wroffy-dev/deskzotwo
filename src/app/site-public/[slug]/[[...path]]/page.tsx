@@ -80,7 +80,7 @@ export default async function Page({ params }: { params: Promise<Params> }) {
         // Built from the published site only, and escaped so nothing in it can end the script tag.
         <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(o) }} />
       ))}
-      <StudioSite doc={site.doc} data={site.data} at={{ page, product }} mode="live" storeKey={`deskzo-site:${slug}`} business={business} />
+      <StudioSite doc={site.doc} data={site.data} at={{ page, product }} mode="live" storeKey={`deskzo-site:${slug}`} business={business} takes={site.takes} />
     </>
   );
 }

@@ -338,9 +338,12 @@ const productDetail: Render = (c, s) => {
   );
 };
 
+/** Where an order or a booking is sent from: the page's address ("" for home) and the section's id (src/lib/sites/order-form.ts). */
+const placeOf = (c: Ctx, s: { id: string }) => ({ page: c.page.slug === "home" ? "" : c.page.slug, section: s.id });
+
 const checkout: Render = (c, s) => (
   <Inner width={widthClass(s.style.width, "normal")} className={padClasses(s.style, { top: "m", bottom: "l" })}>
-    <Checkout heading={str(s.props.heading) || "Checkout"} note={str(s.props.note)} data={{ shipping: c.data.shipping, business: c.data.business }} shopHref={pageWith(c.doc, "productGrid", "/")} />
+    <Checkout heading={str(s.props.heading) || "Checkout"} note={str(s.props.note)} data={{ shipping: c.data.shipping, business: c.data.business }} shopHref={pageWith(c.doc, "productGrid", "/")} place={placeOf(c, s)} />
   </Inner>
 );
 
@@ -614,7 +617,7 @@ const visit: Render = (c, s) => {
 
 const bookingFlow: Render = (c, s) => (
   <Inner width={widthClass(s.style.width, "normal")} className={padClasses(s.style, { top: "m", bottom: "l" })}>
-    <Booking heading={str(s.props.heading) || "Book an appointment"} intro={str(s.props.intro)} note={str(s.props.note)} data={{ services: c.data.services, people: c.data.people, hours: c.data.hours, booking: c.data.booking, business: c.data.business }} />
+    <Booking heading={str(s.props.heading) || "Book an appointment"} intro={str(s.props.intro)} note={str(s.props.note)} data={{ services: c.data.services, people: c.data.people, hours: c.data.hours, booking: c.data.booking, business: c.data.business }} place={placeOf(c, s)} />
   </Inner>
 );
 
@@ -636,7 +639,7 @@ const menu: Render = (c, s) => {
 
 const pickupOrder: Render = (c, s) => (
   <Inner width={widthClass(s.style.width, "normal")} className={padClasses(s.style, { top: "m", bottom: "l" })}>
-    <Pickup heading={str(s.props.heading) || "Your order"} intro={str(s.props.intro)} note={str(s.props.note)} data={{ hours: c.data.hours, pickup: c.data.pickup, business: c.data.business, products: c.data.products }} menuHref={pageWith(c.doc, "menu", "/")} />
+    <Pickup heading={str(s.props.heading) || "Your order"} intro={str(s.props.intro)} note={str(s.props.note)} data={{ hours: c.data.hours, pickup: c.data.pickup, business: c.data.business, products: c.data.products }} menuHref={pageWith(c.doc, "menu", "/")} place={placeOf(c, s)} />
   </Inner>
 );
 

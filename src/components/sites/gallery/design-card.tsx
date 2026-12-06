@@ -103,8 +103,7 @@ export function DesignCard({ design: t, headingLevel = 3 }: { design: HubDesign;
         {things.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="What it does">
             {things.map((thing) => {
-              // "Online booking (coming soon)" keeps its icon (src/lib/sites/catalogue.ts marks what a live site doesn't do yet).
-              const Icon = ABILITY_ICONS[thing.replace(/ \(coming soon\)$/, "")] ?? Check;
+              const Icon = ABILITY_ICONS[thing] ?? Check;
               return (
                 <li key={thing} className="inline-flex items-center gap-1.5 rounded-lg bg-surface-sunken px-2.5 py-1.5 text-[13px] text-text">
                   <Icon aria-hidden="true" className="h-3.5 w-3.5 text-muted" />

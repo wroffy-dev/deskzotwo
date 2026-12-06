@@ -266,7 +266,7 @@ const ITEM_ORDER: Partial<Record<string, readonly string[]>> = {
   Sales: ["/leads", "/contacts", "/companies", "/customers", "/forecast", "/wins", "/booking-pages", "/companies/duplicates", "/mail-log"],
   Marketing: ["/marketing", "/marketing/send", "/marketing/journeys", "/marketing/forms", "/loyalty", "/loyalty/offers", "/loyalty/settings", "/marketing/templates", "/marketing/audiences", "/marketing/lists", "/marketing/suppressions"],
   Support: ["/tickets", "/tickets/inbox", "/inbox", "/customer-requests", "/feedback", "/customer-portal", "/tickets/load", "/inbox/reports", "/feedback/mine"],
-  Website: ["/site", "/site/business", "/site/enquiries", "/site/settings", "/site/features"],
+  Website: ["/site", "/site/business", "/site/enquiries", "/site/orders", "/site/bookings", "/site/settings", "/site/features"],
   People: [
     "/people/overview", "/people/me", "/people", "/people/attendance", "/people/shifts", "/people/leave", "/people/reviews", "/people/learning", "/people/insurance", "/people/referrals", "/expenses", "/people/payroll", "/people/hiring", "/people/letters",
     "/people/files", "/people/hr-desk", "/people/attendance/exceptions", "/people/celebrations", "/speak-up", "/surveys", "/people/feedback", "/people/devices",

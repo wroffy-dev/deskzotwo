@@ -147,12 +147,13 @@ export const USES: readonly UseDefinition[] = [
     key: "booking.confirmed",
     group: "customers",
     label: "Booking confirmations",
-    description: "When a table, room or court is booked — online, or by staff — to the phone number the guest gave.",
+    description: "When a table, room or court is booked — online, or by staff — or a website's appointment request is confirmed, to the phone number the guest gave.",
     values: ["Their first name", "What is booked (\"a table for 4\")", "When (their day and time)", "The business's name", "The link to change or cancel it (or \"–\")"],
     document: false,
     automatic: true,
     sample: "Hi {{1}}, your booking at {{4}} is confirmed: {{2}} on {{3}}. To change or cancel it: {{5}}",
-    modules: ["reservations", "service_bookings", "rooms"],
+    // "site": a website's appointment requests, confirmed in Website › Bookings (src/lib/sites/site-orders-admin.ts).
+    modules: ["reservations", "service_bookings", "rooms", "site"],
     metaCategory: "UTILITY",
   },
   {
@@ -176,7 +177,7 @@ export const USES: readonly UseDefinition[] = [
     document: false,
     automatic: true,
     sample: "Hi {{1}}, your booking at {{4}} for {{2}} on {{3}} is cancelled. Refund: {{5}}",
-    modules: ["reservations", "service_bookings", "rooms"],
+    modules: ["reservations", "service_bookings", "rooms", "site"],
     metaCategory: "UTILITY",
   },
   {
@@ -200,7 +201,8 @@ export const USES: readonly UseDefinition[] = [
     document: false,
     automatic: true,
     sample: "Hi {{1}}, your order {{2}} at {{4}} is ready. Collect it from {{3}}.",
-    modules: ["menu_ordering", "counter_sale"],
+    // "site": a website's pickup orders, marked ready in Website › Orders (src/lib/sites/site-orders-admin.ts).
+    modules: ["menu_ordering", "counter_sale", "site"],
     metaCategory: "UTILITY",
   },
   {

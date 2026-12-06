@@ -25,15 +25,20 @@ export function SiteSettings({ site, people }: { site: SiteAdminView; people: { 
   const [mode, setMode] = useState<"open" | OfflineMode>(site.offline?.mode ?? "open");
   const [heading, setHeading] = useState(site.offline?.heading ?? "");
   const [words, setWords] = useState(site.offline?.text ?? "");
+  const [orders, setOrders] = useState(site.takes.orders);
+  const [onlinePay, setOnlinePay] = useState(site.takes.onlinePay);
+  const [bookings, setBookings] = useState(site.takes.bookings);
   const [error, setError] = useState<string | null>(null);
   const offline = mode === "open" ? null : { mode, heading: heading.trim(), text: words.trim() };
   const offlineChanged = JSON.stringify(offline) !== JSON.stringify(site.offline);
-  const changed = name.trim() !== (site.name ?? "") || owner !== (site.enquiryOwnerUserId ?? "") || shown === site.searchHidden || offlineChanged;
+  const takes = { orders, bookings, onlinePay: orders && onlinePay };
+  const takesChanged = takes.orders !== site.takes.orders || takes.bookings !== site.takes.bookings || takes.onlinePay !== site.takes.onlinePay;
+  const changed = name.trim() !== (site.name ?? "") || owner !== (site.enquiryOwnerUserId ?? "") || shown === site.searchHidden || offlineChanged || takesChanged;
 
   const save = () =>
     start(async () => {
       setError(null);
-      const r = await saveSiteSettings(site.key, { name: name.trim(), enquiryOwnerUserId: owner || null, searchHidden: !shown, ...(site.studio ? { offline } : {}) });
+      const r = await saveSiteSettings(site.key, { name: name.trim(), enquiryOwnerUserId: owner || null, searchHidden: !shown, ...(site.studio ? { offline, takes } : {}) });
       if (!r.ok) return setError(r.error);
       toast.success("Website settings saved.");
       router.refresh();
@@ -89,6 +94,53 @@ export function SiteSettings({ site, people }: { site: SiteAdminView; people: { 
           </Select>
         </CardContent>
       </Card>
+
+      {site.studio && (
+        <Card>
+          <CardHeader className="text-sm font-medium text-text">Orders and bookings</CardHeader>
+          <CardContent className="space-y-4 text-sm text-muted">
+            <p>
+              Off, the website&apos;s checkout, pickup and booking pages show how to call you instead. On, what visitors send comes to{" "}
+              <span className="font-medium text-text">Website › Orders</span> and <span className="font-medium text-text">Bookings</span>, and everybody who manages the website is told.
+            </p>
+            {site.sampleData && (
+              <p className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-warning">
+                The published website still has its design&apos;s sample products and details, so it takes nothing yet. Put in your own in Business details and publish.
+              </p>
+            )}
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p id="site-orders-label" className="font-medium text-text">
+                  Take orders
+                </p>
+                <p id="site-orders-help">A shop&apos;s checkout and a bakery&apos;s order to collect. Prices are worked out again when an order comes in; customers pay on delivery or at the counter unless online payment is on.</p>
+              </div>
+              <Switch checked={orders} onChange={setOrders} disabled={pending} aria-labelledby="site-orders-label" aria-describedby="site-orders-help" />
+            </div>
+            <div className={`flex items-start justify-between gap-4 border-l-2 border-line pl-4 ${orders ? "" : "opacity-60"}`}>
+              <div className="space-y-1">
+                <p id="site-pay-label" className="font-medium text-text">
+                  Let customers pay online
+                </p>
+                <p id="site-pay-help">
+                  Through your own payment gateway, on its payment page. The money is a deposit on the customer&apos;s account until it&apos;s settled against an invoice.{" "}
+                  {site.payBlocked ?? "Your gateway is in test mode, so no real money moves."}
+                </p>
+              </div>
+              <Switch checked={orders && onlinePay} onChange={setOnlinePay} disabled={pending || !orders || (!!site.payBlocked && !site.takes.onlinePay)} aria-labelledby="site-pay-label" aria-describedby="site-pay-help" />
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p id="site-bookings-label" className="font-medium text-text">
+                  Take appointment requests
+                </p>
+                <p id="site-bookings-help">A clinic&apos;s booking page. Each request waits for you to confirm or decline it. Table reservations come through the Reservations module instead.</p>
+              </div>
+              <Switch checked={bookings} onChange={setBookings} disabled={pending} aria-labelledby="site-bookings-label" aria-describedby="site-bookings-help" />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader className="text-sm font-medium text-text">Search engines</CardHeader>

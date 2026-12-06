@@ -145,7 +145,7 @@ async function pure() {
   ok("under CRM, with an icon of its own", navHeadingOf("Website") === "CRM" && navGroupIcon("Website") !== navGroupIcon("Marketing"));
   const both = buildNavigation({ openModules: ["site", "marketing"], permissions: ["site.edit", "site.publish", "marketing.manage"], country: "IN" });
   const web = both.find((s) => s.group === "Website");
-  ok("a publisher sees Overview, Business details, Enquiries, Settings and Features, in that order", JSON.stringify(web?.items.map((i) => `${i.label} ${i.href}`)) === JSON.stringify(["Overview /site", "Business details /site/business", "Enquiries /site/enquiries", "Settings /site/settings", "Features /site/features"]), web);
+  ok("a publisher sees Overview, Business details, Enquiries, Orders, Bookings, Settings and Features, in that order", JSON.stringify(web?.items.map((i) => `${i.label} ${i.href}`)) === JSON.stringify(["Overview /site", "Business details /site/business", "Enquiries /site/enquiries", "Orders /site/orders", "Bookings /site/bookings", "Settings /site/settings", "Features /site/features"]), web);
   ok("…and Marketing has no website link", !both.find((s) => s.group === "Marketing")?.items.some((i) => i.href.startsWith("/site")));
   const order = both.map((s) => s.group);
   ok("it comes after Marketing", order.indexOf("Website") === order.indexOf("Marketing") + 1, order);

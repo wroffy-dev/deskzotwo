@@ -10,4 +10,6 @@ import type { DepositView } from "@/lib/deposits/view";
 export const DEPOSIT_PAID: Record<string, (deposit: DepositView) => Promise<void>> = {
   // A table or room booking's deposit (Phase 0 B): the reservation marked paid.
   reservation: async (d) => (await import("@/lib/reservations/deposits")).onDepositPaid(d),
+  // A website order paid online (roadmap Phase 1 — src/lib/sites/site-orders.ts): the order marked paid.
+  site_order: async (d) => (await import("@/lib/sites/site-orders")).onSiteOrderDepositPaid(d),
 };

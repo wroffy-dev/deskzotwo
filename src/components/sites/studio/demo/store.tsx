@@ -4,16 +4,19 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Minus, Plus, ShoppingBag, X } from "lucide-react";
 import type { ImageRef, Vertical } from "@/lib/sites/studio/schema";
 import { rupees, type SiteData } from "@/lib/sites/studio/data";
+import { TAKES_NOTHING, type SiteTakes } from "@/lib/sites/offline";
 import { Picture } from "@/components/sites/studio/art";
 import { siteHref } from "@/components/sites/studio/href";
 
 /**
- * The bag on a version-2 site, in the visitor's browser and nowhere else: a demo's bag is kept in this tab's session
- * storage so it survives moving between pages, and is gone when the tab closes. Nothing here calls a server — adding to
- * the bag, the checkout and the confirmation write no order, take no payment and send nothing.
+ * The bag on a version-2 site, in the visitor's browser: kept in this tab's session storage so it survives moving
+ * between pages, and gone when the tab closes. Nothing here calls a server; the checkout, the pickup order and the
+ * booking journey do, on a published site that takes them (./place.ts).
  *
- *   · `mode` "demo": a design's preview or the owner's private preview — the journey ends in a sample confirmation;
- *   · `mode` "live": the published site — the bag works, and the last step says online orders aren't open yet;
+ *   · `mode` "demo": a design's preview or the owner's private preview — the journey ends in a sample confirmation, and
+ *     writes no order, takes no payment and sends nothing;
+ *   · `mode` "live": the published site — the bag works, and the last step places a real order or appointment request
+ *     where Website › Settings has the site take them (`takes`), or says how to order or book instead;
  *   · `mode` "edit": the editor's canvas — nothing here reacts.
  */
 
@@ -35,6 +38,8 @@ export type BagLine = {
 
 type Demo = {
   mode: SiteMode;
+  /** What a published site takes (Website › Settings): nothing on a demo or in the editor. */
+  takes: SiteTakes;
   vertical: Vertical;
   base: string;
   lines: BagLine[];
@@ -44,6 +49,8 @@ type Demo = {
   setQty: (key: string, qty: number) => void;
   remove: (key: string) => void;
   clear: () => void;
+  /** The price of each line now, by its key, as the site's host gave them when they had changed. */
+  reprice: (units: Record<string, number>) => void;
   bagOpen: boolean;
   openBag: (open: boolean) => void;
   /** Words for a screen reader after a change ("Added Niacinamide serum to your bag"). */
@@ -59,7 +66,7 @@ export function useDemo(): Demo {
 }
 
 
-export function DemoProvider({ storeKey, mode, vertical, base, children }: { storeKey: string; mode: SiteMode; vertical: Vertical; base: string; children: ReactNode }) {
+export function DemoProvider({ storeKey, mode, vertical, base, takes, children }: { storeKey: string; mode: SiteMode; vertical: Vertical; base: string; takes?: SiteTakes | null; children: ReactNode }) {
   const [lines, setLines] = useState<BagLine[]>([]);
   const [bagOpen, setBagOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -101,10 +108,12 @@ export function DemoProvider({ storeKey, mode, vertical, base, children }: { sto
   const setQty = useCallback((key: string, qty: number) => setLines((now) => (qty <= 0 ? now.filter((l) => l.key !== key) : now.map((l) => (l.key === key ? { ...l, qty: Math.min(20, qty) } : l)))), []);
   const remove = useCallback((key: string) => setLines((now) => now.filter((l) => l.key !== key)), []);
   const clear = useCallback(() => setLines([]), []);
+  const reprice = useCallback((units: Record<string, number>) => setLines((now) => now.map((l) => (typeof units[l.key] === "number" ? { ...l, unit: units[l.key]! } : l))), []);
 
   const value = useMemo<Demo>(
     () => ({
       mode,
+      takes: mode === "live" && takes ? takes : TAKES_NOTHING,
       vertical,
       base,
       lines,
@@ -114,11 +123,12 @@ export function DemoProvider({ storeKey, mode, vertical, base, children }: { sto
       setQty,
       remove,
       clear,
+      reprice,
       bagOpen,
       openBag: setBagOpen,
       announce: setMessage,
     }),
-    [mode, vertical, base, lines, add, setQty, remove, clear, bagOpen],
+    [mode, takes, vertical, base, lines, add, setQty, remove, clear, reprice, bagOpen],
   );
   return (
     <DemoContext.Provider value={value}>
@@ -209,15 +219,6 @@ export function BagLines({ editable = true }: { editable?: boolean }) {
       ))}
     </ul>
   );
-}
-
-/** Delivery for a shop's bag: free over the threshold, otherwise the cheapest method's price. */
-export function deliveryFor(data: Pick<SiteData, "shipping">, subtotal: number, methodId?: string): number {
-  const methods = data.shipping.methods;
-  if (!methods.length) return 0;
-  const method = methods.find((m) => m.id === methodId) ?? methods[0]!;
-  if (data.shipping.freeOver !== null && subtotal >= data.shipping.freeOver && method === methods[0]) return 0;
-  return method.price;
 }
 
 /** The side panel the bag opens in. Escape or the close button closes it, and focus goes back where it was. */

@@ -47,6 +47,18 @@ Candidates to reuse are listed below. Read each one before building on it; none 
 
 ### Phase 1: real orders and bookings (needed before launch)
 
+**Built 6 Dec 2026** (`src/lib/sites/site-orders.ts`, `site-orders-admin.ts`, `item-prices.ts`, `order-form.ts`; `check:site-orders`). A published site that Website › Settings switches on takes real orders and appointment requests; the editor, the owner's preview and a site still showing its design's sample details keep the demo. What the owner should know, and may want to decide otherwise:
+
+1. **Website orders are their own records** (`site_orders`, references `W-1`), listed in Website › Orders, not the CRM's Orders. The CRM order (`CompanyProduct`) is one item for a business customer that needs approval and a vendor to fulfil; a bag of croissants is neither.
+2. **The customer is a CRM walk-in** found or made by their mobile number (`src/lib/walk-ins`, channel Website), so every order and request needs a mobile; an email alone isn't enough.
+3. **Paying online** makes a CRM deposit and a pay link from the workspace's own gateway, and is offered only while that gateway is in test mode — `SITES_LIVE_PAYMENTS=on` lets a live gateway take money. No gateway was called while this was built. A paid deposit marks the order paid (`DEPOSIT_PAID`, source `site_order`). Gateway links have no return address, so the confirmation shows a Pay button rather than sending the visitor away.
+4. **A product linked to a CRM item** (Business details › Products › Link to an item) takes the item's selling price plus its GST, as the Digital menu shows prices before tax; it's sold out when the item is switched off or sold out on the Digital menu. The browser never sends a price: the server prices the bag again and, if it changed, the bag takes the new prices and the visitor places it again.
+5. **Messages to customers go on WhatsApp only, and only when they ticked the box**: "ready to collect" (`order.ready`) when a pickup order is marked ready, and `booking.confirmed` / `booking.cancelled` when a request is confirmed, declined or cancelled — each only where an admin has switched that message on. There is no customer email: the CRM has no order email to reuse.
+6. **Off until switched on**, per site, in Website › Settings (orders, paying online, appointment requests), and nothing is taken while the site still shows its design's sample details.
+7. **Cash on delivery and paying at the counter** are always offered when orders are on.
+8. **Appointment requests stay in Website › Bookings** (`site_bookings`, references `A-1`). The CRM's booking module needs its hosts to be users and has no "requested" state; a dentist on the site is a profile, not a user. Confirming checks the same dentist isn't already confirmed at that time.
+9. **No stock is held** for an order: that comes with stock from inventory in Phase 2. Table reservations stay with the Reservations module.
+
 - **Products from the CRM.** A site's products come from CRM items, so a price changes in one place. Today they are a copy in the site's business data.
 - **Checkout and payment.**
   - Checkout creates a CRM order and takes payment through the tenant's own gateway.
@@ -63,7 +75,7 @@ Candidates to reuse are listed below. Read each one before building on it; none 
 
 **Started 6 Dec 2026** (owner: "website should be a separate menu not under marketing"): Website is its own section of the menu, under CRM, with Overview (`/site`), Enquiries (`/site/enquiries`) and Settings (`/site/settings`: the name here, the address, who enquiries go to, kept out of search engines). Enquiries and Settings need `site.publish`.
 
-- Orders, bookings and customers, as lists with their status.
+- Orders and bookings, as lists with their status: **done 6 Dec 2026** (Website › Orders and Bookings). Customers are CRM walk-ins.
 - Selling rules: discount codes, delivery zones and charges, GST on each item, invoices from the CRM's documents.
 - Stock shown on the site from inventory, with "sold out" and "only a few left".
 - A reminder about an abandoned bag, only with consent.
@@ -195,10 +207,10 @@ How it is switched: the `site_pro` module. Adding it to plans (`Plan`/`PlanPrice
 
 ## 7. Left before launch, in order
 
-1. Real orders, payments and bookings (Phase 1), on test keys first.
+1. Real orders, payments and bookings (Phase 1), on test keys first. **Built 6 Dec 2026**; live payments wait for the owner (`SITES_LIVE_PAYMENTS`).
 2. The purchase of a premium design clears `publishNeeds`. This is the configure and quote flow, owned by the plans work.
 3. `site_pro` added to plans.
-4. Site admin at `/site` (Overview, Enquiries and Settings done 6 Dec 2026; orders, bookings and the business-data editor to come), and custom domains.
+4. Site admin at `/site` (Overview, Enquiries, Settings, Orders and Bookings done 6 Dec 2026; the business-data editor to come), and custom domains.
 5. The gallery and the admin console showing v2 designs, then synced to the admin repo (`ops.ts`, `crm-sync.json`).
 6. Uploads and the media library, with the security rules in section 5.
 7. Production `SITES_DOMAIN`, wildcard TLS, and custom domains.
