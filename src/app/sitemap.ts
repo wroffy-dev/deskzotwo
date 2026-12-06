@@ -6,7 +6,7 @@ import { searchPolicy } from "@/lib/cms/search-policy";
 import { taxonomySitemapEntries } from "@/lib/cms/taxonomy";
 import { controlConfigured } from "@/lib/platform/control-db";
 import { listSitePages, listSitePosts } from "@/lib/platform/site-content";
-import { INDUSTRY_PAGES } from "@/lib/sites/industries";
+import { INDUSTRY_PAGES, pagesShown } from "@/lib/sites/industry-pages";
 import { templateHub } from "@/lib/sites/template-hub";
 import { classifyHost, protocolFor, requestHost } from "@/lib/tenancy/host";
 
@@ -56,12 +56,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 async function sitesSitemapPaths(): Promise<{ path: string; changeFrequency: "weekly" | "monthly"; priority: number }[]> {
   if (!controlConfigured()) return [];
   const hub = await templateHub();
-  const onSale = new Set(hub.filter((i) => i.designs.length).map((i) => i.key));
+  const shown = pagesShown(new Set(hub.flatMap((i) => i.designs.map((d) => d.key))));
   return [
     { path: "/sites", changeFrequency: "weekly" as const, priority: 0.8 },
     { path: "/sites/templates", changeFrequency: "weekly" as const, priority: 0.7 },
     { path: "/sites/plans", changeFrequency: "monthly" as const, priority: 0.5 },
-    ...INDUSTRY_PAGES.filter((p) => onSale.has(p.category)).map((p) => ({ path: `/sites/for/${p.slug}`, changeFrequency: "monthly" as const, priority: 0.7 })),
+    { path: "/sites/for", changeFrequency: "monthly" as const, priority: 0.6 },
+    // The pages for each kind of business a visitor can open now (src/lib/sites/industry-pages `pagesShown`).
+    ...INDUSTRY_PAGES.filter((p) => shown.has(p.slug)).map((p) => ({ path: `/sites/for/${p.slug}`, changeFrequency: "monthly" as const, priority: p.kind === "designed" ? 0.7 : 0.6 })),
     ...hub.flatMap((i) => i.designs).map((d) => ({ path: `/sites/${d.key}`, changeFrequency: "monthly" as const, priority: 0.6 })),
   ];
 }

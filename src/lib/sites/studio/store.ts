@@ -168,12 +168,23 @@ export async function studioHistory(client: SiteDb, take = 40, siteKey: string =
   return out.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, take);
 }
 
-/** Saves the business data, whole, with its own version guard. Pages are untouched. */
+/**
+ * Saves the business data, whole, with its own version guard. Pages are untouched. A site whose design carried no data
+ * has no row yet (`readStudioSite` reads it as version 0): its first save makes it, and a second made at the same moment
+ * is refused by the row's one-per-site key rather than overwriting the first.
+ */
 export async function saveSiteData(client: SiteDb, raw: unknown, expectedVersion: number, byUserId: string | null, siteKey: string = PRIMARY_SITE_KEY): Promise<SiteResult<{ version: number }> & { issues?: CmsIssue[] }> {
   const checked = checkSiteData(raw);
   if (!checked.ok) return { ok: false, error: "Some of the details need fixing.", issues: checked.issues };
   const site = await client.site.findUnique({ where: { key: siteKey }, select: { id: true } });
   if (!site) return { ok: false, error: "There is no site yet." };
+  if (expectedVersion === 0) {
+    const made = await client.siteData
+      .create({ data: { siteId: site.id, data: checked.value as unknown as Prisma.InputJsonValue, version: 1, updatedById: byUserId } })
+      .then(() => true)
+      .catch(() => false);
+    return made ? { ok: true, data: { version: 1 } } : { ok: false, error: "Somebody else changed these details since you opened them. Reload to see their changes." };
+  }
   const { count } = await client.siteData.updateMany({ where: { siteId: site.id, version: expectedVersion }, data: { data: checked.value as unknown as Prisma.InputJsonValue, version: { increment: 1 }, updatedById: byUserId } });
   if (count === 0) return { ok: false, error: "Somebody else changed these details since you opened them. Reload to see their changes." };
   return { ok: true, data: { version: expectedVersion + 1 } };

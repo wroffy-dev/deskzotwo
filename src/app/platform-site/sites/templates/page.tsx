@@ -49,7 +49,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Can I use my own domain?",
-    a: "Yes. Your website is live on your Deskzo address as soon as you publish it, and you can connect your own domain when you like. HTTPS is included, and it is hosted in India.",
+    a: "Not yet. Your website is live on your Deskzo address as soon as you publish it, with HTTPS, hosted in India. Using your own domain, such as www.yourbusiness.com, isn't available yet.",
   },
   {
     q: "Can I change my website after it is published?",

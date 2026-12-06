@@ -81,7 +81,7 @@ const COMES_WITH: { id: string; icon: LucideIcon; title: string; text: string }[
   { id: "deskzo-ai", icon: Sparkles, title: "Ask Deskzo AI for changes", text: "Say what you want in plain words. You see it before and after, and nothing goes live until you publish." },
   { id: "search", icon: Search, title: "Ready for Google and AI search", text: "A sitemap, search data and an llms.txt file are made from your content. Sample content stays out of search." },
   { id: "enquiries", icon: Inbox, title: "Enquiries land in your workspace", text: "Add an enquiry form, and each enquiry goes straight to your Deskzo workspace, next to your customers." },
-  { id: "domain", icon: Lock, title: "Your own domain, HTTPS included", text: "Live on your Deskzo address the moment you publish. Connect your own domain whenever you like." },
+  { id: "domain", icon: Lock, title: "Your web address, HTTPS included", text: "Live on your Deskzo address the moment you publish, with HTTPS. Using your own domain isn't available yet." },
   { id: "hosting", icon: MapPin, title: "Hosted in India", text: "Your website is served from India, close to the people who visit it." },
 ];
 
@@ -89,7 +89,7 @@ const STEPS: [string, string][] = [
   ["Pick a design", "Made for your industry, with the pages and buttons your customers need."],
   ["Sign up", "Your workspace starts with your website already made from the design."],
   ["Make it yours", "Your words, services, hours and colours. See it on a phone as you go."],
-  ["Publish", "Live on your Deskzo address at once; connect your own domain when you like."],
+  ["Publish", "Live on your Deskzo address at once, with HTTPS, hosted in India."],
 ];
 
 /** Questions people ask before they pick one. Every answer is what the Sites pages already promise; the FAQPage data says the same. */
@@ -97,7 +97,7 @@ const FAQ: { q: string; a: string }[] = [
   { q: "Can I try a design before I sign up?", a: "Yes. Every design has a live preview with sample content: click through its pages, book a demo appointment or fill a demo bag. Nothing you do in a preview is saved or sent." },
   { q: "Is it free to start?", a: "Yes. Building from any design is free: you get a private draft that only you and your team can see. A premium design asks you to choose a plan when you want to publish it." },
   { q: "What's the difference between free and premium designs?", a: "Free designs are complete websites you can make your own and publish. Premium designs have more pages and the screens for appointment booking, a shop or cake orders, which you can try in the preview. You see an estimate before you pay." },
-  { q: "Can I use my own domain?", a: "Yes. Your website is live on your Deskzo address as soon as you publish it, and you can connect your own domain when you like. HTTPS is included, and it is hosted in India." },
+  { q: "Can I use my own domain?", a: "Not yet. Your website is live on your Deskzo address as soon as you publish it, with HTTPS, hosted in India. Using your own domain, such as www.yourbusiness.com, isn't available yet." },
   { q: "Will my website show up on Google?", a: "Every website gets a sitemap, search data for its pages and an llms.txt file for AI search, all made from your content. Pages with sample content are kept out of search until you replace it." },
   { q: "Does Deskzo AI change my website on its own?", a: "No. It suggests a change and shows it to you before and after. You apply it or not, you can undo it, and nothing goes live until you publish." },
   { q: "Where do enquiries from my website go?", a: "Straight into your Deskzo workspace, so your team answers them where your customers already are." },
@@ -256,7 +256,7 @@ export default async function SitesMarketplace({ searchParams }: PageProps<"/pla
           {(
             [
               [Lock, "HTTPS included"],
-              [Globe, "Your own domain"],
+              [Globe, "Your Deskzo address"],
               [MapPin, "Hosted in India"],
               [Inbox, "Enquiries into your workspace"],
             ] as const
@@ -417,7 +417,7 @@ export default async function SitesMarketplace({ searchParams }: PageProps<"/pla
                   tier: "FREE" as const,
                   title: "Free designs",
                   line: "Make it yours and publish it, at no charge for the design.",
-                  points: ["A complete website made for your industry", "Edit words, photos, colours and sections yourself", "Live on your Deskzo address, HTTPS included", "Connect your own domain when you like"],
+                  points: ["A complete website made for your industry", "Edit words, photos, colours and sections yourself", "Live on your Deskzo address, HTTPS included", "Hosted in India"],
                   cta: "See free designs",
                 },
                 {
@@ -450,7 +450,7 @@ export default async function SitesMarketplace({ searchParams }: PageProps<"/pla
           <div className="mt-5 rounded-2xl border border-line bg-surface p-6 sm:p-8">
             <h3 className="font-semibold text-text">Included with every website</h3>
             <ul className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-              {["HTTPS on every page", "Hosted in India", "Your own domain", "Made for phones", "The section editor", "Sitemap and search data", "Enquiries into your workspace", "A live preview before you sign up"].map((item) => (
+              {["HTTPS on every page", "Hosted in India", "Your Deskzo address", "Made for phones", "The section editor", "Sitemap and search data", "Enquiries into your workspace", "A live preview before you sign up"].map((item) => (
                 <li key={item} className="flex items-center gap-2.5 text-[15px] text-text">
                   <Check aria-hidden="true" className="h-[18px] w-[18px] shrink-0 text-success" />
                   {item}

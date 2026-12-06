@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExternalLink, Inbox, PenLine, Settings } from "lucide-react";
+import { ExternalLink, Inbox, PenLine, Settings, Store } from "lucide-react";
 import { loadSitePage } from "@/actions/site";
 import { loadStudioEditor } from "@/actions/site-studio";
 import { loadEnquirySummary, loadSiteAdmin, type SiteAdminView } from "@/actions/site-admin";
@@ -104,11 +104,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
             </p>
             <Address admin={admin} />
             {site.publishNeeds && <p className="text-sm text-warning">{PUBLISH_NEEDS_WORDS[site.publishNeeds] ?? "Publishing isn't open for this site yet."}</p>}
-            {site.data.sample && <p className="text-sm text-muted">It still has the design&apos;s sample business, products and pictures. Replace them before you publish.</p>}
+            {site.data.sample && (
+              <p className="text-sm text-muted">
+                It still has the design&apos;s sample business, products and pictures. Replace them before you publish: the words and pictures in the editor, and the products, prices, contact details and hours in{" "}
+                <Link href={`/site/business${q}`} className="font-medium text-brand hover:underline">
+                  Business details
+                </Link>
+                .
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Link href={`/site/editor${q}`} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3 text-sm font-semibold text-brand-contrast hover:brightness-110">
               <PenLine className="h-4 w-4" aria-hidden="true" /> Open the editor
+            </Link>
+            <Link href={`/site/business${q}`} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong px-3 text-sm font-medium hover:bg-surface-sunken">
+              <Store className="h-4 w-4" aria-hidden="true" /> Business details
             </Link>
             <a href={sitePreviewBase(site.key)} target="_blank" rel="noopener" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong px-3 text-sm font-medium hover:bg-surface-sunken">
               <ExternalLink className="h-4 w-4" aria-hidden="true" /> Preview the draft

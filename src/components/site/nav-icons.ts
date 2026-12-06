@@ -78,8 +78,9 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   "partner-portal": LogIn,
   // Deskzo Sites' own menus (src/components/sites/chrome/nav.ts)
   "/sites/for/dental-clinics": Smile,
-  "/sites/templates?category=beauty": Flower2,
-  "/sites/templates?category=bakery": CakeSlice,
+  "/sites/for/skincare-brands": Flower2,
+  "/sites/for/bakeries": CakeSlice,
+  "/sites/for": Store,
   "/sites/templates": LayoutTemplate,
   "/sites/templates?tier=free": Tag,
   "/sites/templates?tier=premium": Crown,
