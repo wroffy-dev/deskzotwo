@@ -83,8 +83,9 @@ export type Action = { label: string; href: string };
 // ─── Fields ────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type FieldDef =
-  /** `check`: on publishing, a link must be one a site may hold (`cleanHref`), a video a YouTube or Vimeo address (`videoEmbed`). */
-  | { key: string; label: string; kind: "text"; max: number; required?: boolean; multiline?: boolean; help?: string; check?: "href" | "video" }
+  /** `check`: on publishing, a link must be one a site may hold (`cleanHref`), a video a YouTube or Vimeo address (`videoEmbed`).
+   *  `pick`: the editor offers the workspace's own to choose from (its reservation pages, by address), still kept as text. */
+  | { key: string; label: string; kind: "text"; max: number; required?: boolean; multiline?: boolean; help?: string; check?: "href" | "video"; pick?: "reservationPage" }
   /** `itemLabel`: what one row is called ("category"), for the add button and the rows' names; a paragraph when absent.
    *  `oneLine`: each row is a one-line box (a name), not a paragraph's. */
   | { key: string; label: string; kind: "lines"; max: number; maxItems: number; help?: string; itemLabel?: string; oneLine?: true }

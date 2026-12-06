@@ -414,6 +414,14 @@ async function checkStudio(): Promise<void> {
   );
   const paragraphs = await renderHtml(createElement(Field, { def: schema.sectionDef("text").fields.find((f) => f.kind === "lines")!, value: ["Hello"], path: "body", env, onChange: () => {} }));
   ok("… and another section's paragraphs are still paragraphs, in boxes of several lines", paragraphs.includes("Add a paragraph") && paragraphs.includes('aria-label="Remove paragraph 1"') && paragraphs.includes("<textarea"));
+  const resvField = (key: string) => schema.sectionDef("reservation").fields.find((f) => f.key === key)!;
+  const pageField = await renderHtml(createElement(Field, { def: resvField("page"), value: "dinner", path: "page", env, onChange: () => {} }));
+  ok(
+    "in the editor, the reservation page is chosen from a list, keeping the page already chosen while the list is read",
+    pageField.includes("<select") && !pageField.includes("<input") && pageField.includes('<option value="dinner"') && pageField.includes(">/reserve/dinner</option>") && pageField.includes("Reading your pages"),
+    pageField.slice(0, 600),
+  );
+  ok("… and its other words are still typed", (await renderHtml(createElement(Field, { def: resvField("label"), value: "Book", path: "label", env, onChange: () => {} }))).includes("<input"));
 
   ok("each needs its module; every other section needs none", biz.sectionModule("reservation") === "reservations" && biz.sectionModule("digitalMenu") === "digital_menu" && biz.sectionModule("hero") === null);
   ok(

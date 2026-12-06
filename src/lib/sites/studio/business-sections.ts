@@ -33,7 +33,7 @@ export const BUSINESS_SECTIONS = {
       eyebrow,
       heading,
       intro,
-      { key: "page", label: "Reservation page", kind: "text", max: 80, help: "Its address: the part after /reserve/, as Reservations › Tables & pages shows it." },
+      { key: "page", label: "Reservation page", kind: "text", max: 80, pick: "reservationPage", help: "One of your open pages from Reservations › Tables & pages." },
       { key: "display", label: "Shown as", kind: "select", options: L(["button", "A button to the page"], ["embed", "The page itself, here"]) },
       { key: "label", label: "Button words", kind: "text", max: 40 },
       { key: "note", label: "A line under it", kind: "text", max: 240 },
