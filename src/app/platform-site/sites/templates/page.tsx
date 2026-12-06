@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = {
   title: "Website templates for your business",
   description: "Browse every Deskzo Sites template by industry: complete websites for clinics, salons, cafés and more. Preview any of them, build yours for free and publish when it's ready.",
+  alternates: { canonical: "/sites/templates" },
 };
 
 /** Designs a row shows for an industry before "See all". */
@@ -49,7 +50,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Can I use my own domain?",
-    a: "Yes. Your website is live on your Deskzo address as soon as you publish it, and you can connect your own domain when you like. HTTPS is included, and it is hosted in India.",
+    a: "Not yet. Your website is live on your Deskzo address as soon as you publish it, with HTTPS, hosted in India. Using your own domain, such as www.yourbusiness.com, isn't available yet.",
   },
   {
     q: "Can I change my website after it is published?",

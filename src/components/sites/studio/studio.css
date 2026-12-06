@@ -194,3 +194,90 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Effects (owner, 6 Dec 2026, as Elementor's motion effects). Entrances: a section waits, faded, only once the page's
+ * script has said it is ready (site-extras.tsx MotionWatcher), then moves in when it comes into view. Never for
+ * people who asked for less motion, and without script every section is simply there.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .studio-root [data-motion] {
+    transition:
+      opacity 0.7s ease,
+      transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .studio-root[data-motion-ready] [data-motion]:not([data-shown]) {
+    opacity: 0;
+  }
+  .studio-root[data-motion-ready] [data-motion="rise"]:not([data-shown]) {
+    transform: translateY(2.5rem);
+  }
+  .studio-root[data-motion-ready] [data-motion="zoom"]:not([data-shown]) {
+    transform: scale(0.94);
+  }
+  .studio-root[data-motion-ready] [data-motion="left"]:not([data-shown]) {
+    transform: translateX(-3rem);
+  }
+  .studio-root[data-motion-ready] [data-motion="right"]:not([data-shown]) {
+    transform: translateX(3rem);
+  }
+
+  /* The background picture moving slower than the page, where the browser drives it from the scroll itself. */
+  @supports (animation-timeline: view()) {
+    .studio-parallax {
+      animation: studio-parallax linear both;
+      animation-timeline: view();
+      animation-range: cover;
+      will-change: transform;
+    }
+  }
+}
+
+@keyframes studio-parallax {
+  from {
+    transform: translateY(-10%) scale(1.22);
+  }
+  to {
+    transform: translateY(10%) scale(1.22);
+  }
+}
+
+/* Popups (site-extras.tsx PopupShell): a box in the middle, a card in a corner, or a bar along the bottom. */
+.studio-popup {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: var(--f-b);
+  border-radius: var(--r);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+}
+.studio-popup[open] {
+  animation: studio-fade 0.25s ease both;
+}
+.studio-popup::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+.studio-popup-centre {
+  inset: 0;
+  margin: auto;
+  width: min(32rem, calc(100vw - 2rem));
+}
+/* A corner card or a bar waits above the cookie notice while it shows (site-extras.tsx sets its height). */
+.studio-popup-corner {
+  position: fixed;
+  inset: auto 1rem calc(1rem + var(--studio-cookie-h, 0px)) auto;
+  width: min(22rem, calc(100vw - 2rem));
+  z-index: 60;
+}
+.studio-popup-bar {
+  position: fixed;
+  inset: auto 0 var(--studio-cookie-h, 0px) 0;
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  z-index: 60;
+}

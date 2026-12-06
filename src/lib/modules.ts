@@ -804,8 +804,11 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     // and change what the published site does; somebody who only edits the pages sees the Overview.
     navItems: [
       { href: "/site", label: "Overview", icon: Globe, permission: ["site.edit", "site.publish"] },
+      { href: "/site/business", label: "Business details", icon: Store, permission: ["site.edit", "site.publish"] },
       { href: "/site/enquiries", label: "Enquiries", icon: Inbox, permission: "site.publish" },
       { href: "/site/settings", label: "Settings", icon: SlidersHorizontal, permission: "site.publish" },
+      // What the editor offers, with where each is used, to switch off what isn't (owner, 6 Dec 2026).
+      { href: "/site/features", label: "Features", icon: Layers, permission: "site.publish" },
     ],
   },
   {

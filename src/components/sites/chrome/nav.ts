@@ -6,7 +6,7 @@ import { industryHref, SITES_INDUSTRIES } from "@/lib/sites/industries";
  * separate and vast product"), from a mock the owner approved. Every page under deskzo.com/sites wears them instead of
  * the main site's (src/components/sites/chrome/switch.tsx); the main site's are the CMS's, these are written here.
  *
- * Each link goes somewhere real: an industry without a page of its own yet opens the gallery filtered to it, and the
+ * Each link goes somewhere real: an industry without a page of its own opens the gallery filtered to it, and the
  * features open their part of /sites (`id`s on its "Make it yours" list) until they have pages of their own. Guides
  * join the menus with the first guide.
  */
@@ -25,7 +25,7 @@ const FEATURES = {
   ai: { label: "Deskzo AI", href: "/sites#deskzo-ai", description: "Ask for a change in plain words and see it before and after" },
   enquiries: { label: "Enquiries into your workspace", href: "/sites#enquiries", description: "Add an enquiry form; each enquiry reaches your Deskzo workspace" },
   search: { label: "Google and AI search", href: "/sites#search", description: "A sitemap, search data and an llms.txt file, made from your content" },
-  domain: { label: "Your own domain", href: "/sites#domain", description: "Live on your Deskzo address at once, HTTPS included" },
+  domain: { label: "Your web address", href: "/sites#domain", description: "Live on your Deskzo address at once, HTTPS included" },
   hosting: { label: "Hosted in India", href: "/sites#hosting", description: "Served close to the people who visit it" },
 } as const;
 
@@ -33,7 +33,10 @@ export const SITES_NAV: NavItem[] = [
   {
     label: "Templates",
     columns: [
-      { title: "Websites for", items: SITES_INDUSTRIES.map((i) => ({ label: i.name, href: industryHref(i), description: i.line })) },
+      {
+        title: "Websites for",
+        items: [...SITES_INDUSTRIES.map((i) => ({ label: i.name, href: industryHref(i), description: i.line })), { label: "Every kind of business", href: "/sites/for", description: "Doctors, hotels, garages, shops and more" }],
+      },
       {
         title: "Browse",
         items: [
@@ -59,7 +62,7 @@ export const SITES_NAV: NavItem[] = [
 
 /** The Sites footer's columns. A link to a page switched off for now is left out there (`linkShown`). */
 export const SITES_FOOTER_COLUMNS: { title: string; links: SiteLink[] }[] = [
-  { title: "Websites for", links: [...SITES_INDUSTRIES.map((i) => ({ label: i.name, href: industryHref(i) })), { label: "All templates", href: "/sites/templates" }] },
+  { title: "Websites for", links: [...SITES_INDUSTRIES.map((i) => ({ label: i.name, href: industryHref(i) })), { label: "Every kind of business", href: "/sites/for" }, { label: "All templates", href: "/sites/templates" }] },
   { title: "Features", links: [FEATURES.builder, FEATURES.ai, FEATURES.enquiries, FEATURES.search, { label: "Domains and hosting", href: "/sites#domain" }].map(({ label, href }) => ({ label, href })) },
   {
     title: "Plans and help",

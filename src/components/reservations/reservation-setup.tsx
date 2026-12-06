@@ -359,7 +359,7 @@ export function ReservationSetupScreen({ setup, zone }: { setup: ReservationSetu
                 <Label htmlFor="page-slug">Address</Label>
                 <div className="flex items-center gap-1 text-sm text-muted">
                   <span className="shrink-0">/reserve/</span>
-                  <Input id="page-slug" required pattern="[a-z0-9][a-z0-9-]{2,40}" value={page.slug} onChange={(e) => setPage({ ...page, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })} placeholder="table" />
+                  <Input id="page-slug" required pattern="[a-z0-9][a-z0-9\-]{2,40}" title="3 to 41 lower-case letters, digits and hyphens, starting with a letter or digit" value={page.slug} onChange={(e) => setPage({ ...page, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })} placeholder="table" />
                 </div>
               </div>
             </div>

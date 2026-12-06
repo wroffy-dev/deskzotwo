@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ImageIcon, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
 import { loadSitePictures, uploadSitePicture } from "@/actions/site-pictures";
+import { loadReservationPageChoices, type ReservationPageChoice } from "@/actions/site-business";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ART_LIBRARY, Picture } from "@/components/sites/studio/art";
@@ -25,7 +26,7 @@ export function Field(props: Props) {
   const { def } = props;
   switch (def.kind) {
     case "text":
-      return <TextField {...props} def={def} />;
+      return def.pick === "reservationPage" ? <ReservationPageField {...props} def={def} /> : <TextField {...props} def={def} />;
     case "lines":
       return <LinesField {...props} def={def} />;
     case "image":
@@ -95,6 +96,74 @@ function TextField({ def, value, path, onChange }: Props & { def: Extract<FieldD
           <Input id={id} value={v} maxLength={def.max} required={def.required} onChange={(e) => onChange(e.target.value, path)} />
         )
       }
+    </Row>
+  );
+}
+
+/**
+ * A reservation page, chosen from the workspace's open ones (src/actions/site-business.ts) and kept by its address, as
+ * the section reads it. The list is read again when the editor's tab or window comes back, so a page made in another
+ * tab shows up; if it can't be read, the address is typed as before.
+ */
+function ReservationPageField({ def, value, path, onChange, env }: Props & { def: Extract<FieldDef, { kind: "text" }> }) {
+  const v = typeof value === "string" ? value : "";
+  const [state, setState] = useState<{ installed: boolean; pages: ReservationPageChoice[] } | "loading" | "failed">("loading");
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      loadReservationPageChoices().then(
+        (r) => {
+          if (live) setState(r.ok ? r.data : "failed");
+        },
+        () => {
+          if (live) setState("failed");
+        },
+      );
+    const shown = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    void load();
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", shown);
+    };
+  }, []);
+  if (state === "failed") return <TextField def={{ ...def, help: "Its address: the part after /reserve/, as Reservations › Tables & pages shows it." }} value={value} path={path} env={env} onChange={onChange} />;
+  const pages = state === "loading" ? [] : state.pages;
+  const known = pages.some((p) => p.slug === v);
+  /** What the line under it says: the field's help, unless the site would leave the section out, and why. */
+  const why = state === "loading" ? null : !state.installed ? "off" : !pages.length ? "none" : v && !known ? "closed" : null;
+  return (
+    <Row label={def.label} path={path}>
+      {(id) => (
+        <>
+          <Select id={id} value={v} onChange={(e) => onChange(e.target.value)}>
+            <option value="">{state === "loading" ? "Reading your pages…" : pages.length ? "Choose a page" : "No open pages yet"}</option>
+            {pages.map((p) => (
+              <option key={p.slug} value={p.slug}>
+                {`${p.title} · /reserve/${p.slug}`}
+              </option>
+            ))}
+            {v && !known && <option value={v}>{state === "loading" ? `/reserve/${v}` : `/reserve/${v} — not open now`}</option>}
+          </Select>
+          {why === null ? (
+            def.help && <p className="text-xs text-muted">{def.help}</p>
+          ) : why === "off" ? (
+            <p className="text-xs text-muted">Reservations isn&apos;t installed, so your site leaves this section out.</p>
+          ) : (
+            <p className="text-xs text-muted">
+              {why === "closed" ? "That page isn't open, so your site leaves this section out. Choose an open one, or open it again in " : "You have no open reservation page yet. Make one in "}
+              <a href="/reservations/setup" target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline">
+                Reservations › Tables &amp; pages
+              </a>
+              ; it shows here when you come back.
+            </p>
+          )}
+        </>
+      )}
     </Row>
   );
 }

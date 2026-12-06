@@ -31,6 +31,8 @@ const load = cache(async (slug: string, path: string[] | undefined) => {
   const site = await findLiveSite(slug);
   if (!site) return null;
   const wanted = (path ?? []).join("/");
+  // Coming soon or down for maintenance (Website › Settings): that screen, at every address.
+  if (site.kind === "studio" && site.offline) return { kind: "offline" as const, site, offline: site.offline };
   if (site.kind === "studio") {
     const at = resolvePath(site.doc, wanted);
     if (!at) return null;
@@ -47,6 +49,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug, path } = await params;
   const found = await load(slug, path);
   if (!found) return { title: "Not found", robots: { index: false } };
+  if (found.kind === "offline") return { title: `${found.offline.heading} · ${found.site.doc.name}`, description: found.offline.text, robots: { index: false } };
   if (found.kind === "studio") return studioMetadata(found.site.doc, found.site.data, found.page, found.product, { origin: found.site.origin }, { searchHidden: found.site.searchHidden });
   const { spec, page } = found;
   const hidden = page.doc.seo.noindex || found.searchHidden;
@@ -64,6 +67,11 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   const found = await load(slug, path);
   if (!found) notFound();
   if (found.kind === "spec") return <SiteView spec={found.spec} page={found.page} live={found.blocks} />;
+  if (found.kind === "offline") {
+    const { site } = found;
+    const home = site.doc.pages.find((p) => p.slug === "home") ?? site.doc.pages[0]!;
+    return <StudioSite doc={site.doc} data={site.data} at={{ page: home, product: null }} mode="live" storeKey={`deskzo-site:${slug}`} offline={found.offline} />;
+  }
   const { site, page, product, business } = found;
   const ld = studioJsonLd(site.doc, site.data, page, product, { origin: site.origin });
   return (

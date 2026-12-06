@@ -1,5 +1,6 @@
-import { CalendarCheck, Phone, Smile, Wheat } from "lucide-react";
-import { docNav, mediaPath, type LogoSize } from "@/lib/sites/studio/schema";
+import { CalendarCheck, MessageCircle, Phone, Smile, Wheat } from "lucide-react";
+import { cleanHref, docNav, mediaPath, phoneDigits, SOCIAL_LABELS, type LogoSize } from "@/lib/sites/studio/schema";
+import { SocialMark } from "@/components/sites/studio/elements";
 import { toneVars } from "@/components/sites/studio/style";
 import { fld, HoursList, link, pageWith, type Ctx } from "@/components/sites/studio/ui";
 import { BagButton, BagDrawer, FloatingBag } from "@/components/sites/studio/demo/store";
@@ -242,6 +243,7 @@ export function SiteFooter({ c }: { c: Ctx }) {
               {f.blurb}
             </p>
           )}
+          <FooterSocial c={c} />
         </div>
         <nav aria-label="Footer">
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-[var(--s-muted)]">Pages</p>
@@ -302,6 +304,62 @@ export function SiteFooter({ c }: { c: Ctx }) {
         </div>
       </div>
     </footer>
+  );
+}
+
+/** The footer's links to the business elsewhere (owner, 6 Dec 2026), as round marks; an unusable address is left out. */
+function FooterSocial({ c }: { c: Ctx }) {
+  const links = (c.doc.chrome.footer.social ?? []).flatMap((s, i) => {
+    const href = cleanHref(s.href);
+    return href || c.editing ? [{ ...s, i, href: href ? link(c, href) : undefined }] : [];
+  });
+  if (links.length === 0) return null;
+  return (
+    <ul {...fld(c, "chrome.footer.social")} aria-label="Find us elsewhere" className="flex flex-wrap gap-2 pt-1">
+      {links.map((s) => (
+        <li key={s.i}>
+          <a
+            href={s.href}
+            aria-label={SOCIAL_LABELS[s.network]}
+            title={SOCIAL_LABELS[s.network]}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--s-line)] text-sm transition-colors hover:border-[var(--s-fg)]"
+            {...(s.href && /^https?:\/\//.test(s.href) ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          >
+            <SocialMark network={s.network} />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The button in the corner of every page (owner, 6 Dec 2026, as Elementor's floating buttons): WhatsApp opens a chat
+ * with the first message written, Call rings the number. It rides the bottom of the screen, above a phone's bottom
+ * bar and basket; in the editor a click on it opens its settings.
+ */
+export function ChatButton({ c }: { c: Ctx }) {
+  const chat = c.doc.chrome.chat;
+  if (!chat) return null;
+  const digits = phoneDigits(chat.number);
+  if (!digits && !c.editing) return null;
+  const whatsapp = chat.kind === "whatsapp";
+  const href = !digits ? undefined : whatsapp ? `https://wa.me/${digits}${chat.message ? `?text=${encodeURIComponent(chat.message)}` : ""}` : `tel:+${digits}`;
+  const label = whatsapp ? "Chat with us on WhatsApp" : "Call us";
+  return (
+    <div data-chrome={c.editing ? "footer" : undefined} className="pointer-events-none sticky bottom-0 z-30 h-0">
+      <a
+        {...fld(c, "chrome.chat")}
+        href={href}
+        aria-label={label}
+        title={label}
+        {...(whatsapp && href ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+        className="studio-focus pointer-events-auto absolute bottom-[max(6rem,calc(var(--studio-cookie-h,0px)+1rem))] right-4 inline-flex h-14 w-14 items-center justify-center rounded-full shadow-[0_10px_30px_rgba(0,0,0,0.25)] transition-transform hover:scale-105 @3xl:bottom-[max(1.5rem,calc(var(--studio-cookie-h,0px)+1rem))] @3xl:right-6"
+        style={whatsapp ? { background: "#128c7e", color: "#ffffff" } : { background: "var(--c-accent)", color: "var(--c-on-accent)" }}
+      >
+        {whatsapp ? <MessageCircle className="h-7 w-7" aria-hidden="true" /> : <Phone className="h-6 w-6" aria-hidden="true" />}
+      </a>
+    </div>
   );
 }
 

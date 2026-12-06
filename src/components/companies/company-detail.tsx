@@ -312,16 +312,19 @@ export async function CompanyDetail({
     hasEffectivePermission(userId, "companies.merge"),
     hasEffectivePermission(userId, "leads.create"),
   ]);
+  // A tab's own rows are read only when that tab is open (owner, 6 Dec 2026: switching records in the split view was
+  // slow) — the tickets, tasks and projects lists, and the catalogue's pickers, which Details and Products use.
+  const onTab = (...keys: string[]) => keys.includes(tab ?? "details");
   const [company, itemOptions, companyTickets, companyTasks, assignableUsers, vendorOptions, companyCalls, domainBriefing, companyProjects, customerCategories] = await Promise.all([
     getCompany(id),
-    itemsEnabled ? listItemOptions() : Promise.resolve([]),
-    helpdeskEnabled ? listTickets({ companyId: id }) : Promise.resolve([]),
-    tasksEnabled ? listTasks({ companyId: id }) : Promise.resolve([]),
+    itemsEnabled && onTab("details", "products") ? listItemOptions() : Promise.resolve([]),
+    helpdeskEnabled && onTab("tickets") ? listTickets({ companyId: id }) : Promise.resolve([]),
+    tasksEnabled && onTab("tasks") ? listTasks({ companyId: id }) : Promise.resolve([]),
     listAssignableUsers(),
-    itemsEnabled ? listVendorOptions() : Promise.resolve([]),
+    itemsEnabled && onTab("products") ? listVendorOptions() : Promise.resolve([]),
     callsEnabled ? listCompanyCalls(id) : Promise.resolve([]),
     domainsEnabled ? getDomainBriefing(id) : Promise.resolve(null),
-    projectsEnabled ? listProjects({ companyId: id }) : Promise.resolve([]),
+    projectsEnabled && onTab("projects") ? listProjects({ companyId: id }) : Promise.resolve([]),
     listCustomerCategories(),
   ]);
   if (!company) notFound();

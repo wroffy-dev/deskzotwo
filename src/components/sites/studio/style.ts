@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { Align, Device, FontKey, HeadingSize, Section, SectionStyle, SiteDoc, Space, Tone, Width } from "@/lib/sites/studio/schema";
+import type { Align, Device, FontKey, Gradient, HeadingSize, Section, SectionStyle, SiteDoc, Space, Tone, Width } from "@/lib/sites/studio/schema";
 
 /**
  * How the studio renderer turns tokens and section styles into classes and CSS variables.
@@ -97,7 +97,7 @@ export const fadeClasses = (s: Pick<Section, "hideOn">) => (s.hideOn ?? []).map(
 export const onlyOnClasses = (d: Device) => ONLY_ON[d];
 
 /** How heavy headings are in each font, so a light serif and a sturdy sans both read as headings. */
-export const HEADING_WEIGHT: Record<FontKey, number> = { cormorant: 500, jost: 500, jakarta: 700, fraunces: 500, dmsans: 600, system: 650, georgia: 400 };
+export const HEADING_WEIGHT: Record<FontKey, number> = { cormorant: 500, jost: 500, jakarta: 700, fraunces: 500, dmsans: 600, playfair: 600, lora: 600, merriweather: 700, montserrat: 600, poppins: 600, inter: 650, nunito: 700, hind: 600, system: 650, georgia: 400 };
 
 /** The colours a section is drawn in, as CSS variables its insides use (`var(--s-bg)` and so on). */
 export function toneVars(doc: SiteDoc, style: SectionStyle, fallback: Tone = "base"): CSSProperties {
@@ -121,8 +121,9 @@ export function toneVars(doc: SiteDoc, style: SectionStyle, fallback: Tone = "ba
     v.bg = style.bg;
     v.card = `color-mix(in srgb, ${v.fg} 6%, ${style.bg})`;
   }
-  // A background picture (owner, 6 Dec 2026) darkened by its overlay: light words over it, a dark colour while it loads.
-  if (style.bgImage && (style.overlay ?? "medium") !== "none") {
+  // A background picture or video (owner, 6 Dec 2026) darkened by its overlay: light words over it, a dark colour while
+  // it loads (and where the video doesn't play and there is no picture: on a phone).
+  if ((style.bgImage || style.bgVideo) && (style.overlay ?? "medium") !== "none") {
     if (!style.bg) v.bg = c.text;
     v.fg = "#ffffff";
     v.muted = "rgba(255, 255, 255, 0.82)";
@@ -143,10 +144,13 @@ export function toneVars(doc: SiteDoc, style: SectionStyle, fallback: Tone = "ba
     "--s-accent": v.accent,
     "--s-on-accent": v.onAccent,
     ...(style.headingFont ? { "--f-h": `var(--font-${style.headingFont})`, "--f-h-w": String(HEADING_WEIGHT[style.headingFont]) } : {}),
-    background: "var(--s-bg)",
+    // Two colours (owner, 6 Dec 2026): the background fades from the section's own to the second.
+    background: style.bg2 ? `linear-gradient(${GRADIENT_DIRECTION[style.gradient ?? "down"]}, ${v.bg}, ${style.bg2})` : "var(--s-bg)",
     color: "var(--s-fg)",
   } as CSSProperties;
 }
+
+const GRADIENT_DIRECTION: Record<Gradient, string> = { down: "180deg", across: "90deg", corner: "135deg" };
 
 /** The site's own variables: colours, fonts and corners, set on its root. */
 export function rootVars(doc: SiteDoc): CSSProperties {

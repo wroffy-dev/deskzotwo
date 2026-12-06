@@ -8,7 +8,7 @@ import { ScaledSite } from "@/components/sites/studio/preview/scaled";
 import { StudioSite, studioPage } from "@/components/sites/studio/site";
 import { studioAbilities } from "@/lib/sites/catalogue";
 import { configureHref } from "@/lib/sites/configurator";
-import { buildHref, offeredDesign, previewHref } from "@/lib/sites/gallery";
+import { buildHref, designHref, offeredDesign, previewHref } from "@/lib/sites/gallery";
 import { pageAt } from "@/lib/sites/spec";
 
 /**
@@ -25,8 +25,9 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const t = await offeredDesign(design);
   if (!t) return { title: "Design not found" };
   return {
-    title: `${t.name}: a website design for ${t.category.name.toLowerCase()}`,
+    title: `${t.name}: a website template for ${t.category.name.toLowerCase()}`,
     description: `${t.summary} See it on a desktop and a phone, try its demo, and build your own from it.`,
+    alternates: { canonical: designHref(t.key) },
   };
 }
 

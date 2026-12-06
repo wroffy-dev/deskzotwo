@@ -25,6 +25,10 @@ import { currentTenant } from "@/lib/tenancy/resolve";
 import { studioLive } from "@/lib/sites/live-blocks";
 import type { SiteLive } from "@/lib/sites/block-modules";
 import { newSiteSlot, siteInPlan, websiteAllowance } from "@/lib/sites/workspace-sites";
+import { mayChangeData } from "@/lib/sites/business-data";
+import type { SiteData } from "@/lib/sites/studio/data";
+import type { CmsIssue } from "@/lib/cms/types";
+import type { Vertical } from "@/lib/sites/studio/schema";
 
 /**
  * The studio editor's actions (/site/editor): a version-2 website's draft, its History, publishing, and the
@@ -55,6 +59,7 @@ const toCount = (v: unknown): number | null => (typeof v === "number" && Number.
 function refresh() {
   revalidatePath("/site");
   revalidatePath("/site/editor");
+  revalidatePath("/site/business");
 }
 
 export type StudioEditorData = {
@@ -154,14 +159,66 @@ export async function restoreStudio(from: unknown, expectedVersion: unknown, sit
   return out;
 }
 
-/** Saves the business's data (products, prices, treatments, team, hours, booking and pickup rules), apart from the pages. */
-export async function saveStudioData(data: unknown, expectedVersion: unknown, siteKey?: unknown): Promise<SiteResult<{ version: number }>> {
-  const user = await person("site.edit");
+/** Website › Business details: one website's business data, and whether this person may change it now. */
+export type SiteBusinessView = {
+  key: string;
+  /** What the website is called: the workspace's name for it, else the name on the website. */
+  name: string;
+  vertical: Vertical;
+  /** The design it was made from, for the sample notice. */
+  design: string;
+  data: SiteData;
+  version: number;
+  published: boolean;
+  mayChange: boolean;
+  /** The path its product pages live under ("products", "bakes"), for a product's web address; null without one. */
+  productBase: string | null;
+  /** The kinds of section its draft's pages use, for which tabs it needs (src/lib/sites/business-data.ts `businessTabs`). */
+  sections: string[];
+};
+
+/**
+ * The business data of one of the websites, for Website › Business details. Null when it isn't a version-2 website,
+ * isn't in the plan, or the person may neither edit nor publish it.
+ */
+export async function loadSiteBusiness(siteKey?: unknown): Promise<SiteBusinessView | null> {
+  const user = await person("either");
+  if (!user) return null;
+  const key = await siteInPlan(siteKey);
+  if (!key) return null;
+  const site = await readStudioSite(db, key);
+  if (!site) return null;
+  const [edit, publish] = [await can(user.id, "site.edit"), await can(user.id, "site.publish")];
+  return {
+    key: site.key,
+    name: site.name || site.doc.name || "Your website",
+    vertical: site.doc.vertical,
+    design: site.template.key,
+    data: site.data,
+    version: site.dataVersion,
+    published: !!site.live,
+    mayChange: mayChangeData({ edit, publish, published: !!site.live }),
+    productBase: site.doc.pages.find((p) => p.kind === "product")?.slug ?? null,
+    sections: [...new Set(site.doc.pages.flatMap((p) => p.sections.filter((s) => !s.hidden).map((s) => s.type)))],
+  };
+}
+
+/**
+ * Saves the business's data (products, prices, treatments, team, hours, booking and pickup rules), apart from the pages.
+ * It has no draft — a published website shows it at once — so once the website is published it takes `site.publish`
+ * (src/lib/sites/business-data.ts `mayChangeData`).
+ */
+export async function saveStudioData(data: unknown, expectedVersion: unknown, siteKey?: unknown): Promise<SiteResult<{ version: number }> & { issues?: CmsIssue[] }> {
+  const user = await person("either");
   if (!user) return { ok: false, error: NOT_ALLOWED_EDIT };
   const version = toCount(expectedVersion);
   if (version === null) return { ok: false, error: RELOAD };
   const key = await siteInPlan(siteKey);
   if (!key) return { ok: false, error: NOT_IN_PLAN };
+  const site = await db.site.findUnique({ where: { key }, select: { liveRevisionId: true } });
+  if (!site) return { ok: false, error: RELOAD };
+  const [edit, publish] = [await can(user.id, "site.edit"), await can(user.id, "site.publish")];
+  if (!mayChangeData({ edit, publish, published: !!site.liveRevisionId })) return { ok: false, error: "Your website is published, so these details go live as soon as they're saved. Changing them takes permission to publish the website." };
   const out = await saveSiteData(db, data, version, user.id, key);
   if (out.ok) {
     await recordAudit({ userId: user.id, action: "UPDATE", entityType: "Site", entityId: "site-data", entityLabel: "Website business details changed" });

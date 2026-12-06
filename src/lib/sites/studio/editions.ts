@@ -62,12 +62,13 @@ export function editionProblems(before: SiteDoc, after: SiteDoc, edition: SiteEd
       if (!old) {
         if (sectionIsPro(s.type)) problems.add(`${sectionDef(s.type).label} is in Pro plans.`);
         if (s.style.tablet || s.style.mobile || s.hideOn?.length) problems.add("Settings for each screen size are in Pro plans.");
-        if (s.style.bg || s.style.fg || s.style.headingFont) problems.add("A section's own colours and heading font are in Pro plans.");
+        if (s.style.bg || s.style.fg || s.style.bg2 || s.style.headingFont) problems.add("A section's own colours and heading font are in Pro plans.");
         continue;
       }
       if (json(old.style.tablet) !== json(s.style.tablet) || json(old.style.mobile) !== json(s.style.mobile) || json(old.hideOn ?? []) !== json(s.hideOn ?? [])) problems.add("Settings for each screen size are in Pro plans.");
       // Taking an own colour or font away is always allowed: only setting or changing one is Pro.
-      for (const k of ["bg", "fg", "headingFont"] as const) if (s.style[k] && s.style[k] !== old.style[k]) problems.add("A section's own colours and heading font are in Pro plans.");
+      // A second colour to fade to (owner, 6 Dec 2026) is one of a section's own colours.
+      for (const k of ["bg", "fg", "bg2", "headingFont"] as const) if (s.style[k] && s.style[k] !== old.style[k]) problems.add("A section's own colours and heading font are in Pro plans.");
     }
   if (after.pages.length > BASIC_PAGE_LIMIT && after.pages.length > before.pages.length) problems.add(`Basic has up to ${BASIC_PAGE_LIMIT} pages; Pro has up to 30.`);
   return [...problems];

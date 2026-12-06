@@ -62,7 +62,7 @@ const reservation: Render = (c, s) => {
     const yours = Object.keys(pages);
     return (
       <Note c={c} s={s}>
-        {page ? `No reservation page is open at /reserve/${page}.` : "Name the reservation page this section books on."}{" "}
+        {page ? `No reservation page is open at /reserve/${page}.` : "Choose the reservation page this section books on, in its settings."}{" "}
         {yours.length ? `Yours: ${yours.join(", ")}.` : "Make one in Reservations › Tables & pages first."}
       </Note>
     );

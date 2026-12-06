@@ -6,6 +6,7 @@ import { listSites, liveSpec, siteWithinPlan } from "@/lib/sites/content";
 import { PRIMARY_SITE_KEY } from "@/lib/sites/keys";
 import { classifySiteHost } from "@/lib/sites/host";
 import { liveStudio } from "@/lib/sites/studio/store";
+import { offlineWords, readSiteSwitches } from "@/lib/sites/site-switches";
 import { requestHost } from "@/lib/tenancy/host";
 import { tenantBySlug } from "@/lib/tenancy/registry";
 import { runAsTenant } from "@/lib/tenancy/resolve";
@@ -24,6 +25,9 @@ import { runAsTenant } from "@/lib/tenancy/resolve";
  *
  * And which website it is (`key`), and whether Website › Settings keeps it out of search engines (`searchHidden`,
  * owner 6 Dec 2026): its pages then say noindex, its robots.txt is shut and its sitemap is empty.
+ *
+ * And, for a studio site, the words of Website › Settings' coming-soon or maintenance screen while it is on (`offline`,
+ * src/lib/sites/site-switches.ts): every page shows that instead, kept out of search engines as above.
  */
 
 /** The site's own address, as visitors and search engines see it. */
@@ -43,9 +47,12 @@ export const findLiveSite = cache(async (slug: string) => {
   const key = site.siteKey;
   if (key !== PRIMARY_SITE_KEY && !siteWithinPlan(await runAsTenant(tenant, () => listSites(db)), key, websitesAllowed(tenant.entitlements))) return null;
   const origin = siteOrigin(host, h.get("x-forwarded-proto"));
-  const [studio, settings] = await runAsTenant(tenant, () => Promise.all([liveStudio(db, key), db.site.findUnique({ where: { key }, select: { searchHidden: true } })]));
+  const [studio, settings, switches] = await runAsTenant(tenant, () => Promise.all([liveStudio(db, key), db.site.findUnique({ where: { key }, select: { searchHidden: true } }), readSiteSwitches(key)]));
   const searchHidden = settings?.searchHidden === true;
-  if (studio) return { kind: "studio" as const, origin, tenant, key, searchHidden, ...studio };
+  if (studio) {
+    const offline = switches.offline ? offlineWords(switches.offline) : null;
+    return { kind: "studio" as const, origin, tenant, key, searchHidden: searchHidden || !!offline, offline, ...studio };
+  }
   const live = await runAsTenant(tenant, () => liveSpec(db, key));
   return live ? { kind: "spec" as const, origin, tenant, key, searchHidden, spec: live.spec } : null;
 });

@@ -8,7 +8,11 @@ import { moduleAvailableForTenant, requireModuleAccess } from "@/lib/modules-acc
 import { enquirySummary, siteEnquiries, type SiteEnquiryRow } from "@/lib/sites/enquiries";
 import { publicSiteUrl } from "@/lib/sites/host";
 import { siteInPlan } from "@/lib/sites/workspace-sites";
-import { DOC_VERSION } from "@/lib/sites/studio/schema";
+import { checkSiteDoc, DOC_VERSION } from "@/lib/sites/studio/schema";
+import { featureRows, isFeatureKey, type FeatureRow } from "@/lib/sites/studio/features";
+import { sectionInstalled } from "@/lib/sites/studio/business-sections";
+import { installedBlockModules } from "@/lib/sites/live-blocks";
+import { cleanOffline, readSiteSwitches, writeFeaturesOff, writeOffline, type Offline } from "@/lib/sites/site-switches";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import type { ActionResult } from "@/actions/company";
 
@@ -19,6 +23,7 @@ import type { ActionResult } from "@/actions/company";
  *   · Overview: `site.edit` or `site.publish`, as the Website page always was.
  *   · Enquiries and Settings: `site.publish`. Enquiries hold the names, numbers and messages of people who wrote in, which
  *     somebody who only edits the pages has no need to see; Settings change what the published site does.
+ *   · Features (owner, 6 Dec 2026): `site.publish`, as Settings — what the editor offers, with where each is used.
  */
 
 const NOT_ALLOWED = "You can't manage the website.";
@@ -43,6 +48,8 @@ export type SiteAdminView = {
   published: boolean;
   searchHidden: boolean;
   enquiryOwnerUserId: string | null;
+  /** The coming-soon or maintenance screen, while it is on (src/lib/sites/site-switches.ts). */
+  offline: Offline | null;
   mayEdit: boolean;
   mayPublish: boolean;
   /** Whether the plan has Leads: without it an enquiry makes a contact only. */
@@ -57,7 +64,7 @@ export async function loadSiteAdmin(siteKey?: unknown): Promise<SiteAdminView | 
   if (!key) return null;
   const site = await db.site.findUnique({ where: { key }, select: { key: true, name: true, draft: true, liveRevisionId: true, searchHidden: true, enquiryOwnerUserId: true } });
   if (!site) return null;
-  const [tenant, leadsOn] = await Promise.all([currentTenant(), moduleAvailableForTenant("leads")]);
+  const [tenant, leadsOn, switches] = await Promise.all([currentTenant(), moduleAvailableForTenant("leads"), readSiteSwitches(site.key)]);
   const draft = site.draft as { v?: unknown; name?: unknown } | null;
   const siteName = typeof draft?.name === "string" && draft.name.trim() ? draft.name.trim() : "Your website";
   return {
@@ -69,6 +76,7 @@ export async function loadSiteAdmin(siteKey?: unknown): Promise<SiteAdminView | 
     published: !!site.liveRevisionId,
     searchHidden: site.searchHidden,
     enquiryOwnerUserId: site.enquiryOwnerUserId,
+    offline: switches.offline,
     mayEdit,
     mayPublish,
     leadsOn,
@@ -101,7 +109,7 @@ export async function enquiryPeople(): Promise<{ id: string; name: string }[]> {
   return db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
 }
 
-export type SiteSettingsInput = { name: string; enquiryOwnerUserId: string | null; searchHidden: boolean };
+export type SiteSettingsInput = { name: string; enquiryOwnerUserId: string | null; searchHidden: boolean; offline?: Offline | null };
 
 /** Website › Settings, saved whole. */
 export async function saveSiteSettings(siteKey: unknown, input: SiteSettingsInput): Promise<ActionResult<null>> {
@@ -116,14 +124,66 @@ export async function saveSiteSettings(siteKey: unknown, input: SiteSettingsInpu
   const searchHidden = input?.searchHidden === true;
   const before = await db.site.findUnique({ where: { key }, select: { name: true, enquiryOwnerUserId: true, searchHidden: true } });
   if (!before) return { ok: false, error: NOT_IN_PLAN };
-  await db.site.update({ where: { key }, data: { name: raw || null, enquiryOwnerUserId: ownerId, searchHidden } });
+  // Coming soon or maintenance (owner, 6 Dec 2026, as Elementor's maintenance mode): saved first, as it is the one that
+  // can be refused (a workspace waiting for its update), so nothing is half saved.
+  const offlineBefore = (await readSiteSwitches(key)).offline;
+  const offline = input && "offline" in input ? cleanOffline(input.offline) : offlineBefore;
+  const offlineChanged = JSON.stringify(offline) !== JSON.stringify(offlineBefore);
+  if (offlineChanged) {
+    const refused = await writeOffline(key, offline);
+    if (refused) return { ok: false, error: refused };
+  }
+  await db.site.update({ where: { key }, data: { name: raw || null, enquiryOwnerUserId: ownerId, searchHidden }, select: { key: true } });
   const changed = [
     (before.name ?? "") !== raw ? `name ${raw ? `"${raw}"` : "cleared"}` : "",
     before.enquiryOwnerUserId !== ownerId ? (ownerId ? "enquiries to one person" : "enquiries by the assignment rules") : "",
     before.searchHidden !== searchHidden ? (searchHidden ? "hidden from search engines" : "shown to search engines") : "",
+    offlineChanged ? (offline ? (offline.mode === "soon" ? "coming-soon screen on" : "maintenance screen on") : "open to visitors") : "",
   ].filter(Boolean);
   if (changed.length) await recordAudit({ userId: user.id, action: "UPDATE", entityType: "Site", entityId: key, entityLabel: `Website settings: ${changed.join(", ")}` });
   revalidatePath("/site");
   revalidatePath("/site/settings");
+  return { ok: true, data: null };
+}
+
+export type SiteFeaturesView = { key: string; siteName: string; studio: boolean; rows: FeatureRow[] };
+
+/**
+ * Website › Features: every section kind and site-wide feature the editor offers, with where the draft uses each and
+ * whether it is switched off. A module's section is listed only where the module is installed, as the library has it.
+ */
+export async function loadSiteFeatures(siteKey: unknown): Promise<SiteFeaturesView | null> {
+  const { mayPublish } = await who();
+  if (!mayPublish) return null;
+  const key = await siteInPlan(siteKey);
+  if (!key) return null;
+  const site = await db.site.findUnique({ where: { key }, select: { key: true, draft: true } });
+  if (!site) return null;
+  const draft = site.draft as { v?: unknown } | null;
+  const studio = draft?.v === DOC_VERSION;
+  const doc = checkSiteDoc(site.draft, "draft").value;
+  if (!studio) return { key, siteName: doc.name || "Your website", studio, rows: [] };
+  const [{ featuresOff }, installed] = await Promise.all([readSiteSwitches(key), installedBlockModules()]);
+  return { key, siteName: doc.name || "Your website", studio, rows: featureRows(doc, featuresOff, (t) => sectionInstalled(t, installed)) };
+}
+
+/** Website › Features, saved whole: the keys switched off. Never changes a page: what is used stays where it is. */
+export async function saveSiteFeatures(siteKey: unknown, off: unknown): Promise<ActionResult<null>> {
+  const { user, mayPublish } = await who();
+  if (!mayPublish) return { ok: false, error: NOT_ALLOWED };
+  const key = await siteInPlan(siteKey);
+  if (!key) return { ok: false, error: NOT_IN_PLAN };
+  const keys = Array.isArray(off) ? off.filter((k): k is string => typeof k === "string" && isFeatureKey(k)) : [];
+  const before = (await readSiteSwitches(key)).featuresOff;
+  const refused = await writeFeaturesOff(key, keys);
+  if (refused) return { ok: false, error: refused };
+  const now = new Set(keys);
+  const switchedOff = keys.filter((k) => !before.includes(k));
+  const switchedOn = before.filter((k) => !now.has(k));
+  if (switchedOff.length || switchedOn.length) {
+    const words = [switchedOff.length ? `${switchedOff.length} switched off` : "", switchedOn.length ? `${switchedOn.length} switched on` : ""].filter(Boolean).join(", ");
+    await recordAudit({ userId: user.id, action: "UPDATE", entityType: "Site", entityId: key, entityLabel: `Website features: ${words}` });
+  }
+  revalidatePath("/site/features");
   return { ok: true, data: null };
 }

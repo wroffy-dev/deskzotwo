@@ -7,11 +7,13 @@ import { StudioEditor } from "@/components/sites/studio/editor/editor";
 import { configureHref } from "@/lib/sites/configurator";
 import { platformDomain, protocolFor } from "@/lib/tenancy/host";
 import { siteQuery } from "@/lib/sites/keys";
+import { readSiteSwitches } from "@/lib/sites/site-switches";
 
 /**
  * The studio editor of the workspace's version-2 website (/site/editor). A workspace without one, a site made by the
  * first editor, or a person who may neither edit nor publish goes to the Website page, which says what there is.
- * `?site=<key>` opens another of the workspace's websites (src/lib/sites/keys.ts).
+ * `?site=<key>` opens another of the workspace's websites (src/lib/sites/keys.ts). What Website › Features switched off
+ * isn't offered (src/lib/sites/studio/features.ts).
  */
 
 export const metadata: Metadata = { title: "Website editor" };
@@ -29,5 +31,6 @@ export default async function EditorPage({ searchParams }: { searchParams: Promi
   const siteKey = typeof asked === "string" ? asked : undefined;
   const data = await loadStudioEditor(siteKey);
   if (!data) redirect(siteKey ? `/site${siteQuery(siteKey)}` : "/site");
-  return <StudioEditor initial={data} plansHref={plansFor(data.site.template.key)} />;
+  const { featuresOff } = await readSiteSwitches(data.site.key);
+  return <StudioEditor initial={data} plansHref={plansFor(data.site.template.key)} featuresOff={featuresOff} />;
 }
