@@ -273,7 +273,7 @@ export function NotesPanel({
             <label htmlFor={`${id}-scope`} className="sr-only">
               Which pages
             </label>
-            <select id={`${id}-scope`} value={scope} onChange={(e) => setScope(e.target.value === "all" ? "all" : "page")} className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2 text-[13px] text-text">
+            <select id={`${id}-scope`} value={scope} onChange={(e) => setScope(e.target.value === "all" ? "all" : "page")} className="h-8 min-w-28 flex-1 rounded-md border border-line-strong bg-surface px-2 text-[13px] text-text">
               <option value="page">This page</option>
               <option value="all">All pages</option>
             </select>
