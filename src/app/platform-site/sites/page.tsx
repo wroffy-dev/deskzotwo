@@ -74,9 +74,14 @@ export default async function SitesMarketplace({ searchParams }: PageProps<"/pla
             <h2 className="text-3xl font-semibold tracking-tight text-text">Designs for your industry</h2>
             <p className="text-muted">Each design is a complete website — pages, sample content and the buttons your customers need.</p>
           </div>
-          <Link href="/contact?topic=sales" className="text-sm font-medium text-brand hover:underline">
-            Can&apos;t find your business? Ask us
-          </Link>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+            <Link href="/sites/templates" className="text-brand hover:underline">
+              Browse every template
+            </Link>
+            <Link href="/contact?topic=sales" className="text-brand hover:underline">
+              Can&apos;t find your business? Ask us
+            </Link>
+          </div>
         </div>
 
         {withDesigns.length > 0 && (

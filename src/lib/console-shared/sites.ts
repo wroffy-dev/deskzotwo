@@ -19,8 +19,8 @@ export const VERSION_NOTE_MAX = 300;
 /** The website of one version, as JSON text: far more than a five-page design needs. */
 export const SITE_JSON_MAX = 1_000_000;
 
-/** Design keys the public site's own pages use (deskzo.com/sites/configure/…, /sites/quote/…, /sites/plans): never a design's. */
-export const RESERVED_DESIGN_KEYS = ["configure", "quote", "plans"] as const;
+/** Design keys the public site's own pages use (deskzo.com/sites/configure/…, /sites/quote/…, /sites/plans, /sites/templates): never a design's. */
+export const RESERVED_DESIGN_KEYS = ["configure", "quote", "plans", "templates"] as const;
 
 /** What is wrong with a key as typed, or null. */
 export function siteKeyProblem(key: string, max: number): string | null {
