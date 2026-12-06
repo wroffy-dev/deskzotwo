@@ -664,8 +664,12 @@ const CHILD_SHAPES: Record<ChildRecord, ChildShape> = {
   // Calls, timeline rows and record meetings all say whose they are in `userId`.
   activities: { ownedBy: (ids) => ({ userId: { in: ids } }), inBranch: (p) => peopleBranch(p, "userId") },
   tasks: {
-    ownedBy: (ids) => ({ OR: [{ assignedToUserId: { in: ids } }, { createdByUserId: { in: ids } }] }),
-    inBranch: (p) => peopleBranch(p, "assignedToUserId"),
+    // A task shared with somebody (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts) is theirs as its main assignee's is.
+    ownedBy: (ids) => ({ OR: [{ assignedToUserId: { in: ids } }, { coAssignees: { some: { userId: { in: ids } } } }, { createdByUserId: { in: ids } }] }),
+    inBranch: async (p) => {
+      const people = await branchPeople(p.branchId);
+      return { OR: [{ assignedToUserId: { in: people } }, { coAssignees: { some: { userId: { in: people } } } }] };
+    },
   },
   expenses: { ownedBy: (ids) => ({ userId: { in: ids } }), inBranch: (p) => peopleBranch(p, "userId") },
 };

@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ImageIcon, Plus, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ImageIcon, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
+import { loadSitePictures, uploadSitePicture } from "@/actions/site-pictures";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ART_LIBRARY, Picture } from "@/components/sites/studio/art";
@@ -101,39 +102,199 @@ function TextField({ def, value, path, onChange }: Props & { def: Extract<FieldD
 function LinesField({ def, value, path, onChange }: Props & { def: Extract<FieldDef, { kind: "lines" }> }) {
   const lines = Array.isArray(value) ? value.map((l) => (typeof l === "string" ? l : "")) : [];
   const set = (next: string[], key?: string) => onChange(next, key);
+  const item = def.itemLabel ?? "paragraph";
   return (
     <fieldset data-edit-field={path} className="space-y-2">
       <legend className="text-[13px] font-medium text-text">{def.label}</legend>
       {lines.map((l, i) => (
-        <div key={i} data-edit-field={`${path}.${i}`} className="flex gap-1.5">
-          <Textarea aria-label={`${def.label}: paragraph ${i + 1}`} value={l} maxLength={def.max} rows={Math.min(8, Math.max(2, Math.ceil(l.length / 46)))} onChange={(e) => set(lines.map((x, j) => (j === i ? e.target.value : x)), `${path}.${i}`)} />
-          <button type="button" className="mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-sunken hover:text-danger" aria-label={`Remove paragraph ${i + 1}`} onClick={() => set(lines.filter((_, j) => j !== i))}>
+        <div key={i} data-edit-field={`${path}.${i}`} className={`flex gap-1.5 ${def.oneLine ? "items-center" : ""}`}>
+          {def.oneLine ? (
+            <Input aria-label={`${def.label}: ${item} ${i + 1}`} value={l} maxLength={def.max} onChange={(e) => set(lines.map((x, j) => (j === i ? e.target.value : x)), `${path}.${i}`)} />
+          ) : (
+            <Textarea aria-label={`${def.label}: ${item} ${i + 1}`} value={l} maxLength={def.max} rows={Math.min(8, Math.max(2, Math.ceil(l.length / 46)))} onChange={(e) => set(lines.map((x, j) => (j === i ? e.target.value : x)), `${path}.${i}`)} />
+          )}
+          <button type="button" className={`${def.oneLine ? "" : "mt-1"} inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-sunken hover:text-danger`} aria-label={`Remove ${item} ${i + 1}`} onClick={() => set(lines.filter((_, j) => j !== i))}>
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
       ))}
       {lines.length < def.maxItems && (
         <button type="button" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline" onClick={() => set([...lines, ""])}>
-          <Plus className="h-3.5 w-3.5" /> Add a paragraph
+          <Plus className="h-3.5 w-3.5" /> Add a {item}
         </button>
       )}
+      {def.help && <p className="text-xs text-muted">{def.help}</p>}
     </fieldset>
   );
 }
 
 function ImageField({ def, value, path, onChange }: Props) {
   const image = value && typeof value === "object" ? (value as ImageRef) : null;
+  return <PicturePicker label={def.label} value={image} path={path} onChange={onChange} />;
+}
+
+// ─── Your pictures ───────────────────────────────────────────────────────────────────────────────────────────
+
+type LibraryPicture = { id: string; filename: string; alt: string; width: number; height: number; url: string };
+type Library = { rows: LibraryPicture[]; page: number; pages: number; loading: boolean; error: string | null; loaded: boolean };
+
+/**
+ * The workspace's uploaded pictures (src/actions/site-pictures.ts), shared by every picker in the editor: loaded once
+ * when a picker first opens, a page at a time, with each upload put first.
+ */
+const library = (() => {
+  let state: Library = { rows: [], page: 0, pages: 1, loading: false, error: null, loaded: false };
+  const listeners = new Set<() => void>();
+  const set = (next: Partial<Library>) => {
+    state = { ...state, ...next };
+    listeners.forEach((l) => l());
+  };
+  return {
+    get: () => state,
+    subscribe: (l: () => void) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    async more() {
+      if (state.loading || (state.loaded && state.page >= state.pages)) return;
+      set({ loading: true, error: null });
+      const r = await loadSitePictures({ page: state.page + 1 });
+      if (!r.ok) return set({ loading: false, error: r.error });
+      const known = new Set(state.rows.map((x) => x.id));
+      set({ rows: [...state.rows, ...r.data.rows.filter((x) => !known.has(x.id))], page: r.data.page, pages: r.data.pages, loading: false, loaded: true });
+    },
+    add(row: LibraryPicture) {
+      set({ rows: [row, ...state.rows.filter((x) => x.id !== row.id)] });
+    },
+  };
+})();
+const EMPTY_LIBRARY: Library = { rows: [], page: 0, pages: 1, loading: false, error: null, loaded: false };
+
+const PICTURE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
+
+/** Upload a picture and the library to choose from. Calls `onPick` with the picture chosen or just uploaded. */
+function YourPictures({ current, onPick }: { current: string | undefined; onPick: (p: LibraryPicture) => void }) {
+  const lib = useSyncExternalStore(library.subscribe, library.get, () => EMPTY_LIBRARY);
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  useEffect(() => {
+    if (!lib.loaded && !lib.loading && !lib.error) void library.more();
+  }, [lib.loaded, lib.loading, lib.error]);
+
+  const upload = useCallback(
+    async (file: File) => {
+      setNote(null);
+      if (file.size > 5 * 1024 * 1024) return setNote({ kind: "error", text: "That picture is larger than 5 MB. Save it smaller and try again." });
+      setBusy(true);
+      const form = new FormData();
+      form.set("file", file);
+      const r = await uploadSitePicture(form).catch(() => ({ ok: false as const, error: "The picture couldn't be uploaded. Check your connection and try again." }));
+      setBusy(false);
+      if (!r.ok) return setNote({ kind: "error", text: r.error });
+      library.add(r.data.row);
+      setNote({ kind: "ok", text: r.data.duplicate ? "You'd uploaded this picture before; it's chosen." : "Uploaded and chosen." });
+      onPick(r.data.row);
+    },
+    [onPick],
+  );
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Your pictures</p>
+        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="inline-flex h-8 items-center gap-1.5 rounded-base bg-brand px-2.5 text-[13px] font-medium text-brand-contrast disabled:opacity-60">
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Upload className="h-3.5 w-3.5" aria-hidden="true" />}
+          {busy ? "Uploading…" : "Upload"}
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept={PICTURE_TYPES}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void upload(f);
+          }}
+        />
+      </div>
+      <p className="text-xs text-muted">PNG, JPEG, WebP or GIF, up to 5 MB. Use pictures you have the rights to.</p>
+      <p role={note?.kind === "error" ? "alert" : "status"} className={`text-xs ${note?.kind === "error" ? "text-danger" : "text-muted"}`}>
+        {note?.text ?? ""}
+      </p>
+      {lib.rows.length > 0 ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {lib.rows.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={current === p.id}
+              aria-label={`Your picture ${p.alt || p.filename}`}
+              title={p.filename}
+              onClick={() => onPick(p)}
+              className={`aspect-[4/3] overflow-hidden rounded border bg-surface-sunken ${current === p.id ? "border-brand ring-2 ring-brand" : "border-line hover:border-line-strong"}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- the workspace's own uploaded picture, served by the app */}
+              <img src={p.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      ) : lib.loaded && !lib.loading ? (
+        <p className="text-xs text-muted">None yet. Upload your logo, your shop, your team or your work.</p>
+      ) : null}
+      {lib.loading && <p className="text-xs text-muted">Loading your pictures…</p>}
+      {lib.error && <p className="text-xs text-danger">{lib.error}</p>}
+      {lib.loaded && lib.page < lib.pages && !lib.loading && (
+        <button type="button" onClick={() => void library.more()} className="text-[13px] font-medium text-brand hover:underline">
+          Show more
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Chooses a picture: one of the workspace's own (uploaded here), one of Deskzo's drawings, or one at an https address;
+ * then what it shows and, where it is cropped, which part to keep. The logo, the site icon and section backgrounds use
+ * it with fewer of these (`drawings`, `address`, `describe`, `crop`).
+ */
+export function PicturePicker({
+  label,
+  value: image,
+  path,
+  onChange,
+  help,
+  drawings = true,
+  address: byAddress = true,
+  describe = true,
+  crop = true,
+}: {
+  label: string;
+  value: ImageRef | null;
+  path: string;
+  onChange: (v: ImageRef | null, key?: string) => void;
+  help?: string;
+  drawings?: boolean;
+  address?: boolean;
+  describe?: boolean;
+  crop?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState(image?.src ?? "");
   const id = useId();
   const addressOk = /^https:\/\/[^\s"'<>\\]+$/.test(address.trim());
+  const keep = image?.focus && crop ? { focus: image.focus } : {};
   const choose = (next: ImageRef | null) => onChange(next);
+  const pickOwn = (p: LibraryPicture) => onChange({ media: p.id, alt: image?.alt || p.alt, ...keep });
   return (
     <div data-edit-field={path} className="space-y-2">
-      <p className="text-[13px] font-medium text-text">{def.label}</p>
+      <p className="text-[13px] font-medium text-text">{label}</p>
       <div className="flex items-start gap-3">
         <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded border border-line bg-surface-sunken">
-          {image ? <Picture image={image} className="h-full w-full" decorative /> : <ImageIcon className="absolute inset-0 m-auto h-5 w-5 text-subtle" aria-hidden="true" />}
+          {image ? <Picture image={image} className={`h-full w-full ${crop ? "" : "!object-contain"}`} decorative /> : <ImageIcon className="absolute inset-0 m-auto h-5 w-5 text-subtle" aria-hidden="true" />}
         </div>
         <div className="flex flex-wrap gap-1.5">
           <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex h-8 items-center rounded-base border border-line-strong bg-surface px-2.5 text-[13px] font-medium hover:bg-surface-sunken">
@@ -146,63 +307,72 @@ function ImageField({ def, value, path, onChange }: Props) {
           )}
         </div>
       </div>
+      {help && <p className="text-xs text-muted">{help}</p>}
       {open && (
         <div className="space-y-3 rounded-lg border border-line bg-surface-raised p-3">
-          {ART_LIBRARY.map((g) => (
-            <div key={g.group} className="space-y-1.5">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted">{g.group} drawings</p>
-              <div className="grid grid-cols-3 gap-1.5">
-                {g.keys.map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={image?.art === k}
-                    aria-label={`Drawing ${k.split(".")[1]?.replace(/-/g, " ")}`}
-                    onClick={() => {
-                      choose({ art: k, alt: image?.alt || (k.split(".")[1] ?? "").replace(/-/g, " "), ...(image?.focus ? { focus: image.focus } : {}) });
-                    }}
-                    className={`aspect-[4/3] overflow-hidden rounded border ${image?.art === k ? "border-brand ring-2 ring-brand" : "border-line hover:border-line-strong"}`}
-                  >
-                    <Picture image={{ art: k, alt: "" }} className="h-full w-full" decorative />
-                  </button>
-                ))}
+          <YourPictures current={image?.media} onPick={pickOwn} />
+          {drawings &&
+            ART_LIBRARY.map((g) => (
+              <div key={g.group} className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted">{g.group} drawings</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {g.keys.map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={image?.art === k}
+                      aria-label={`Drawing ${k.split(".")[1]?.replace(/-/g, " ")}`}
+                      onClick={() => {
+                        choose({ art: k, alt: image?.alt || (k.split(".")[1] ?? "").replace(/-/g, " "), ...keep });
+                      }}
+                      className={`aspect-[4/3] overflow-hidden rounded border ${image?.art === k ? "border-brand ring-2 ring-brand" : "border-line hover:border-line-strong"}`}
+                    >
+                      <Picture image={{ art: k, alt: "" }} className="h-full w-full" decorative />
+                    </button>
+                  ))}
+                </div>
               </div>
+            ))}
+          {byAddress && (
+            <div className="space-y-1.5">
+              <label htmlFor={`${id}-src`} className="text-xs font-semibold uppercase tracking-wide text-muted">
+                Or a picture&apos;s web address
+              </label>
+              <div className="flex gap-1.5">
+                <Input id={`${id}-src`} value={address} placeholder="https://…" inputMode="url" onChange={(e) => setAddress(e.target.value)} />
+                <button type="button" disabled={!addressOk} onClick={() => choose({ src: address.trim(), alt: image?.alt ?? "", ...keep })} className="inline-flex h-9 shrink-0 items-center rounded-base bg-brand px-3 text-[13px] font-medium text-brand-contrast disabled:opacity-45">
+                  Use
+                </button>
+              </div>
+              <p className="text-xs text-muted">A picture you have the rights to, at an https address.</p>
             </div>
-          ))}
-          <div className="space-y-1.5">
-            <label htmlFor={`${id}-src`} className="text-xs font-semibold uppercase tracking-wide text-muted">
-              Or your own picture&apos;s address
-            </label>
-            <div className="flex gap-1.5">
-              <Input id={`${id}-src`} value={address} placeholder="https://…" inputMode="url" onChange={(e) => setAddress(e.target.value)} />
-              <button type="button" disabled={!addressOk} onClick={() => choose({ src: address.trim(), alt: image?.alt ?? "", ...(image?.focus ? { focus: image.focus } : {}) })} className="inline-flex h-9 shrink-0 items-center rounded-base bg-brand px-3 text-[13px] font-medium text-brand-contrast disabled:opacity-45">
-                Use
-              </button>
-            </div>
-            <p className="text-xs text-muted">A picture you have the rights to, at an https address.</p>
-          </div>
+          )}
         </div>
       )}
-      {image && (
-        <div className="grid grid-cols-[1fr_auto] gap-2">
-          <div className="space-y-1">
-            <label htmlFor={`${id}-alt`} className="text-xs font-medium text-muted">
-              What it shows (for screen readers)
-            </label>
-            <Input id={`${id}-alt`} value={image.alt} maxLength={200} onChange={(e) => onChange({ ...image, alt: e.target.value }, `${path}.alt`)} />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor={`${id}-focus`} className="text-xs font-medium text-muted">
-              When cropped, keep
-            </label>
-            <Select id={`${id}-focus`} value={image.focus ?? "center"} onChange={(e) => onChange({ ...image, focus: e.target.value as ImageRef["focus"] })}>
-              {IMAGE_FOCUS.map((f) => (
-                <option key={f} value={f}>
-                  {FOCUS_LABEL[f]}
-                </option>
-              ))}
-            </Select>
-          </div>
+      {image && (describe || crop) && (
+        <div className={`grid gap-2 ${describe && crop ? "grid-cols-[1fr_auto]" : ""}`}>
+          {describe && (
+            <div className="space-y-1">
+              <label htmlFor={`${id}-alt`} className="text-xs font-medium text-muted">
+                What it shows (for screen readers)
+              </label>
+              <Input id={`${id}-alt`} value={image.alt} maxLength={200} onChange={(e) => onChange({ ...image, alt: e.target.value }, `${path}.alt`)} />
+            </div>
+          )}
+          {crop && (
+            <div className="space-y-1">
+              <label htmlFor={`${id}-focus`} className="text-xs font-medium text-muted">
+                When cropped, keep
+              </label>
+              <Select id={`${id}-focus`} value={image.focus ?? "center"} onChange={(e) => onChange({ ...image, focus: e.target.value as ImageRef["focus"] })}>
+                {IMAGE_FOCUS.map((f) => (
+                  <option key={f} value={f}>
+                    {FOCUS_LABEL[f]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
         </div>
       )}
     </div>

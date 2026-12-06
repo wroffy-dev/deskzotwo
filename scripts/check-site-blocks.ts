@@ -13,7 +13,10 @@
  *   · the Digital menu on a scratch workspace database built from the migrations (<db>_phase0d): an item on it once, in
  *     its category's order, a retired item never shown, taken off with the item;
  *   · customer messages: the eight uses, on WhatsApp and SMS, each a Meta utility template and a DLT one, with as many
- *     values as blanks, shown only with a module behind them — so a workspace with none sees exactly the uses it saw.
+ *     values as blanks, shown only with a module behind them — so a workspace with none sees exactly the uses it saw;
+ *   · the studio's (version-2 sites') business sections, Reservations and Digital menu (6 Dec 2026): kept as written,
+ *     offered only with their module, a sample on a design's picture, the live page or menu on the site, left out of the
+ *     site when there's nothing to show (with the editor saying why), and nothing read for a page without them.
  *
  * Nothing is sent: no message, no request to any outside service. Needs DATABASE_URL on a local server; its databases
  * aren't touched (the scratch one is made beside them and dropped at the end, pass or fail).
@@ -23,6 +26,7 @@
 import "dotenv/config";
 import Module from "node:module";
 import { execSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SiteBlock } from "../src/components/site/blocks/types";
@@ -52,6 +56,9 @@ const internals = Module as unknown as { _load(r: string, p: unknown, m: boolean
 const originalLoad = internals._load;
 internals._load = function (this: unknown, request: string, parent: unknown, isMain: boolean) {
   if (request === "@/lib/modules-access" || request.endsWith("/lib/modules-access")) return { moduleAvailableForTenant: async () => true };
+  // The studio's parts import style sheets and Next's navigation; neither is needed to draw them here.
+  if (request.endsWith(".css")) return {};
+  if (request === "next/navigation") return { useRouter: () => ({ push() {}, refresh() {}, replace() {}, back() {}, prefetch() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() };
   return originalLoad.call(this, request, parent, isMain);
 } as typeof originalLoad;
 
@@ -355,10 +362,108 @@ async function checkDatabase(): Promise<void> {
   }
 }
 
+// ─── Version 2: the studio's business sections ───────────────────────────────────────────────────────────────
+
+async function checkStudio(): Promise<void> {
+  section("The studio's business sections (version-2 sites)");
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const schema = require("../src/lib/sites/studio/schema") as typeof import("../src/lib/sites/studio/schema");
+  const biz = require("../src/lib/sites/studio/business-sections") as typeof import("../src/lib/sites/studio/business-sections");
+  const editions = require("../src/lib/sites/studio/editions") as typeof import("../src/lib/sites/studio/editions");
+  const { STUDIO_TEMPLATES } = require("../src/lib/sites/templates/studio") as typeof import("../src/lib/sites/templates/studio");
+  const { sectionIcon } = require("../src/components/sites/studio/editor/navigator") as typeof import("../src/components/sites/studio/editor/navigator");
+  const { DemoProvider } = require("../src/components/sites/studio/demo/store") as typeof import("../src/components/sites/studio/demo/store");
+  const { SectionView } = require("../src/components/sites/studio/sections") as typeof import("../src/components/sites/studio/sections");
+  const { studioPageLive } = require("../src/lib/sites/live-blocks") as typeof import("../src/lib/sites/live-blocks");
+  const { renderHtml } = require("./lib/render-html") as typeof import("./lib/render-html");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  type Doc = import("../src/lib/sites/studio/schema").SiteDoc;
+  type Sec = import("../src/lib/sites/studio/schema").Section;
+
+  const bakery = STUDIO_TEMPLATES.find((t) => t.doc.vertical === "bakery")!;
+  const withSections = (sections: Sec[]): Doc => {
+    const doc = structuredClone(bakery.doc) as Doc;
+    doc.pages[0]!.sections = [doc.pages[0]!.sections[0]!, ...sections];
+    return doc;
+  };
+  const kept = (s: Sec) => schema.checkSiteDoc(withSections([s]), "draft").value.pages[0]!.sections[1]!.props;
+
+  for (const t of ["reservation", "digitalMenu"] as const) {
+    const def = schema.sectionDef(t);
+    ok(`${def.label}: a section the studio knows, under "Your modules", with its own icon, in Basic plans too`, schema.isSectionType(t) && def.group === "Your modules" && sectionIcon(t) !== sectionIcon("none") && !editions.sectionIsPro(t));
+    const s = schema.freshSection(t);
+    ok(`${def.label}: a fresh one is kept as it is by a draft save`, isDeepStrictEqual(kept(s), s.props), kept(s));
+  }
+  ok("Pro is still only the sections that sell, book or show the catalogue", editions.PRO_SECTIONS.size === 10);
+  ok("every design reads exactly as before", STUDIO_TEMPLATES.every((t) => isDeepStrictEqual(schema.checkSiteDoc(t.doc, "draft").value, t.doc)));
+
+  const resv = (props: Record<string, unknown>): Sec => ({ ...schema.freshSection("reservation"), id: "rs", props: { ...schema.freshSection("reservation").props, ...props } });
+  const dm = (props: Record<string, unknown>): Sec => ({ ...schema.freshSection("digitalMenu"), id: "dm", props: { ...schema.freshSection("digitalMenu").props, ...props } });
+  const menuKept = kept(dm({ hidePrices: true, hideSoldOut: false, categories: ["Starters", "Desserts"] }));
+  ok("a menu section keeps its ticks either way, and its categories in order", menuKept.hidePrices === true && menuKept.hideSoldOut === false && isDeepStrictEqual(menuKept.categories, ["Starters", "Desserts"]), menuKept);
+  ok("a reservation section's display is one of its two", kept(resv({ display: "popup" })).display === "button" && kept(resv({ display: "embed" })).display === "embed");
+  /* eslint-disable-next-line @typescript-eslint/no-require-imports */
+  const { Field } = require("../src/components/sites/studio/editor/fields") as typeof import("../src/components/sites/studio/editor/fields");
+  const categoriesDef = schema.sectionDef("digitalMenu").fields.find((f) => f.key === "categories")!;
+  const env = { doc: bakery.doc, data: bakery.data, openItem: null };
+  const categoriesField = await renderHtml(createElement(Field, { def: categoriesDef, value: ["Starters"], path: "categories", env, onChange: () => {} }));
+  ok(
+    "in the editor, the menu's categories are added and named as categories, each in a one-line box, with the field's help shown",
+    categoriesField.includes("Add a category") && categoriesField.includes('aria-label="Remove category 1"') && categoriesField.includes("Leave it empty for the whole menu") && !categoriesField.includes("paragraph") && /<input[^>]*aria-label="Only these categories, in this order: category 1"/.test(categoriesField) && !categoriesField.includes("<textarea"),
+    categoriesField.slice(0, 600),
+  );
+  const paragraphs = await renderHtml(createElement(Field, { def: schema.sectionDef("text").fields.find((f) => f.kind === "lines")!, value: ["Hello"], path: "body", env, onChange: () => {} }));
+  ok("… and another section's paragraphs are still paragraphs, in boxes of several lines", paragraphs.includes("Add a paragraph") && paragraphs.includes('aria-label="Remove paragraph 1"') && paragraphs.includes("<textarea"));
+
+  ok("each needs its module; every other section needs none", biz.sectionModule("reservation") === "reservations" && biz.sectionModule("digitalMenu") === "digital_menu" && biz.sectionModule("hero") === null);
+  ok(
+    "… and is offered only where that module is installed",
+    biz.sectionInstalled("reservation", ["reservations"]) && !biz.sectionInstalled("reservation", ["digital_menu"]) && biz.sectionInstalled("digitalMenu", new Set(["digital_menu"])) && biz.sectionInstalled("hero", []),
+  );
+  ok("… a module the first editor's blocks name too, so the same check finds it installed", Object.values(biz.BUSINESS_SECTION_MODULE).every((k) => Object.values(bm.SITE_BLOCK_MODULE).includes(k)));
+  ok("a page without them, or with them hidden, reads nothing for them", (await studioPageLive([{ type: "hero" }, { type: "reservation", hidden: true }])) === null);
+
+  const data = { ...structuredClone(bakery.data), sample: false };
+  const draw = async (s: Sec, business: SiteLive | null, editing = false) => {
+    const doc = schema.checkSiteDoc(withSections([s]), "draft").value;
+    const c = { doc, data, page: doc.pages[0]!, product: null, mode: "live" as const, base: "", editing, productBase: "/products", business };
+    return renderHtml(createElement(DemoProvider, { storeKey: "zz", mode: "live", vertical: "bakery", base: "" }, createElement(SectionView, { c, s: doc.pages[0]!.sections[1]!, first: false })));
+  };
+  const LIVE: SiteLive = { origin: ORIGIN, installed: ["reservations", "digital_menu"], menu: MENU, forms: {}, reservationPages: { dinner: "Dinner" } };
+  const NONE: SiteLive = { ...LIVE, installed: [], menu: null, reservationPages: {} };
+
+  const sampleR = await draw(resv({ page: "" }), null);
+  ok("on a design's picture, a reservation section shows its button, leading nowhere", sampleR.includes("Book a table") && !sampleR.includes("href="), sampleR.slice(0, 400));
+  const sampleM = await draw(dm({}), null);
+  ok("… and a menu section the sample dishes", sampleM.includes("Your dishes show here") && sampleM.includes("Sold out"));
+
+  ok("on the site, the button goes to /reserve/<page> on the workspace's own address", (await draw(resv({ page: "dinner" }), LIVE)).includes(`href="${ORIGIN}/reserve/dinner"`));
+  const framed = await draw(resv({ page: "dinner", display: "embed" }), LIVE);
+  ok("… or it is the page itself, framed lazily, named by its title", framed.includes(`src="${ORIGIN}/reserve/dinner?embed=1"`) && framed.includes('loading="lazy"') && framed.includes('title="Dinner"') && !framed.includes('class="absolute inset-0"'), framed.slice(0, 600));
+  ok("… covered in the editor, so a click selects the section", (await draw(resv({ page: "dinner", display: "embed" }), LIVE, true)).includes('aria-hidden="true" class="absolute inset-0"'));
+  ok("a page that isn't open, or isn't an address, leaves the section out of the site", !(await draw(resv({ page: "lunch" }), LIVE)).includes("Book a table") && !(await draw(resv({ page: "../x" }), { ...LIVE, reservationPages: { "../x": "X" } })).includes("Book a table"));
+  const closedEdit = await draw(resv({ page: "lunch" }), LIVE, true);
+  ok("… and the editor says why, naming the open ones", closedEdit.includes("/reserve/lunch") && closedEdit.includes("dinner"), closedEdit.slice(0, 600));
+  ok("without Reservations the site leaves it out", !(await draw(resv({ page: "dinner" }), NONE)).includes("Book a table"));
+  ok("… and the editor says to install it", (await draw(resv({ page: "dinner" }), NONE, true)).includes("Reservations isn"));
+
+  const m = await draw(dm({}), LIVE);
+  ok("the menu shows what's on it now: categories in order, prices, marks, sold out", m.indexOf("Starters") > -1 && m.indexOf("Starters") < m.indexOf("Desserts") && m.includes("₹280.00") && m.includes("Contains egg") && m.includes(">Veg<") && m.includes("Sold out"), m.slice(0, 600));
+  ok("… text stays text", m.includes("&lt;b&gt;Kulfi&lt;/b&gt;") && !m.includes("<b>Kulfi"));
+  const picked = await draw(dm({ categories: ["desserts"], hidePrices: true }), LIVE);
+  ok("… only the categories named, prices left off when asked", picked.includes("Kulfi") && !picked.includes("Starters") && !picked.includes("₹"));
+  const inStock = await draw(dm({ hideSoldOut: true }), LIVE);
+  ok("… sold-out dishes left out when asked", !inStock.includes("Chicken 65") && inStock.includes("Paneer tikka"));
+  ok("an empty menu shows nothing on the site", !(await draw(dm({}), { ...LIVE, menu: [] })).includes("Our menu"));
+  ok("… and the editor says where dishes come from", (await draw(dm({}), { ...LIVE, menu: [] }, true)).includes("Dishes you add in Digital menu"));
+  ok("without Digital menu the site leaves it out", !(await draw(dm({}), NONE)).includes("Our menu"));
+}
+
 async function main(): Promise<void> {
   checkFormat();
   await checkModules();
   checkDrawing();
+  await checkStudio();
   checkMessages();
   if (process.argv.includes("--no-db")) console.log("\n(the scratch database part skipped: --no-db)");
   else await checkDatabase();

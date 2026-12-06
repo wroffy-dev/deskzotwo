@@ -63,6 +63,11 @@ export const createLeadSchema = z.object({
   /** Blank means "let the assignment rules decide" — see `chooseOwner`. */
   ownerUserId: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
   source: z.enum(LEAD_SOURCE_VALUES).default("OTHER"),
+  /**
+   * The source from the workspace's own list (Settings › Lead sources — src/lib/leads/source-options.ts), whose channel then
+   * decides `source`. Left out by the API and integrations, which send the channel alone.
+   */
+  sourceOptionId: z.string().trim().max(60, tooLong(60)).optional().or(z.literal("")),
   sourceDetail: z.string().trim().max(300, "Keep the source detail under 300 characters").optional().or(z.literal("")),
   requirements: z.array(leadRequirementInputSchema).max(200, tooMany(200, "requirements")).default([]),
   /** The workspace's own fields (src/lib/custom-fields) — checked by the action against its definitions. */

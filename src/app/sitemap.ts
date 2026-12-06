@@ -4,7 +4,10 @@ import { applicationsShown, directoryShown } from "@/components/site/partners/pr
 import { redirectedPaths } from "@/lib/cms/redirects";
 import { searchPolicy } from "@/lib/cms/search-policy";
 import { taxonomySitemapEntries } from "@/lib/cms/taxonomy";
+import { controlConfigured } from "@/lib/platform/control-db";
 import { listSitePages, listSitePosts } from "@/lib/platform/site-content";
+import { INDUSTRY_PAGES } from "@/lib/sites/industries";
+import { templateHub } from "@/lib/sites/template-hub";
 import { classifyHost, protocolFor, requestHost } from "@/lib/tenancy/host";
 
 /**
@@ -18,7 +21,9 @@ import { classifyHost, protocolFor, requestHost } from "@/lib/tenancy/host";
  * blog and each post on it. The partner programme's two fixed pages follow its settings (spec §10):
  * "Become a partner" while applications are open, "Find a partner" while the directory is on. The
  * blog's category and tag archives are listed while they have a post on the site
- * (src/lib/cms/taxonomy.ts). A redirect's source never is: not an old address, nor a live page's or
+ * (src/lib/cms/taxonomy.ts). Deskzo Sites' pages, which are the site's code rather than the CMS's, are listed where
+ * this server sells Sites: /sites, its templates and plans, each industry page with a design on sale, and each design's
+ * own page (never its preview, which is sample content). A redirect's source never is: not an old address, nor a live page's or
  * post's that an enabled redirect now sends elsewhere (src/lib/cms/redirects.ts `redirectedPaths`).
  * While the CMS keeps the whole site out of search (Settings › Search & AI), it lists nothing.
  */
@@ -27,7 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   if (typeof host !== "string" || classifyHost(host).kind !== "root") return [];
   if ((await searchPolicy()).hidden) return [];
   const origin = `${protocolFor(host)}://${host}`;
-  const [pages, posts, applying, directory, archives] = await Promise.all([listSitePages(), listSitePosts(), applicationsShown(), directoryShown(), taxonomySitemapEntries()]);
+  const [pages, posts, applying, directory, archives, sitesEntries] = await Promise.all([listSitePages(), listSitePosts(), applicationsShown(), directoryShown(), taxonomySitemapEntries(), sitesSitemapPaths()]);
   const pageEntries = pages
     .filter((page) => page.indexable)
     .map((page) => ({
@@ -40,8 +45,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const blog = posts.length ? [{ url: `${origin}/blog`, lastModified: posts[0].updatedAt, changeFrequency: "weekly" as const, priority: 0.6 }] : [];
   const postEntries = posts.filter((post) => post.indexable).map((post) => ({ url: `${origin}${post.path}`, lastModified: post.updatedAt, changeFrequency: "monthly" as const, priority: 0.5 }));
   const archiveEntries = posts.length ? archives.map((archive) => ({ url: `${origin}${archive.path}`, lastModified: archive.updatedAt, changeFrequency: "weekly" as const, priority: 0.4 })) : [];
-  const entries: MetadataRoute.Sitemap = [...pageEntries, ...programmeEntries, ...blog, ...postEntries, ...archiveEntries];
+  const sitesUrls = sitesEntries.map((e) => ({ url: `${origin}${e.path}`, changeFrequency: e.changeFrequency, priority: e.priority }));
+  const entries: MetadataRoute.Sitemap = [...pageEntries, ...programmeEntries, ...blog, ...postEntries, ...archiveEntries, ...sitesUrls];
   // A page or post whose address an editor has redirected by hand is still live, but its address now goes elsewhere.
   const redirected = await redirectedPaths(entries.map((e) => new URL(e.url).pathname));
   return redirected.size ? entries.filter((e) => !redirected.has(new URL(e.url).pathname)) : entries;
+}
+
+/** Deskzo Sites' own pages (src/app/platform-site/sites), while this server sells Sites. Never throws: no catalogue, no designs' pages. */
+async function sitesSitemapPaths(): Promise<{ path: string; changeFrequency: "weekly" | "monthly"; priority: number }[]> {
+  if (!controlConfigured()) return [];
+  const hub = await templateHub();
+  const onSale = new Set(hub.filter((i) => i.designs.length).map((i) => i.key));
+  return [
+    { path: "/sites", changeFrequency: "weekly" as const, priority: 0.8 },
+    { path: "/sites/templates", changeFrequency: "weekly" as const, priority: 0.7 },
+    { path: "/sites/plans", changeFrequency: "monthly" as const, priority: 0.5 },
+    ...INDUSTRY_PAGES.filter((p) => onSale.has(p.category)).map((p) => ({ path: `/sites/for/${p.slug}`, changeFrequency: "monthly" as const, priority: 0.7 })),
+    ...hub.flatMap((i) => i.designs).map((d) => ({ path: `/sites/${d.key}`, changeFrequency: "monthly" as const, priority: 0.6 })),
+  ];
 }

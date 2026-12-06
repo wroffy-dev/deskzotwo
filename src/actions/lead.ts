@@ -71,6 +71,7 @@ import { customFieldKey } from "@/lib/authz/field-policy";
 import { seqSearchTerm } from "@/lib/order-id";
 import { assignRefusal } from "@/lib/companies/assign-teams";
 import { splitParamList } from "@/lib/filters/param-list";
+import { leadSourceFilter, sourceForSave, withSourceNames } from "@/lib/leads/source-options";
 
 /** A person's name for the activity log — or "nobody". */
 async function ownerName(userId: string | null | undefined): Promise<string> {
@@ -221,6 +222,12 @@ export async function createLead(input: unknown): Promise<ActionResult<{ id: str
   if (already?.conflict) return reusedRequest();
   if (already) return { ok: true, data: already.lead };
 
+  // The source from the workspace's list, whose channel the lead counts as (Settings › Lead sources, owner 6 Dec 2026) —
+  // or, from the API and integrations, the channel alone. Settled first: the rules and field rules below go by the channel.
+  const sourced = await sourceForSave({ sourceOptionId: data.sourceOptionId, source: data.source });
+  if ("error" in sourced) return { ok: false, error: sourced.error };
+  data.source = sourced.source;
+
   const company = await db.company.findUnique({ where: { id: data.companyId } });
   // Scoped: a lead can only be opened on an account this person could open.
   if (!company || !(await canSeeCompany(user.id, company))) {
@@ -288,6 +295,8 @@ export async function createLead(input: unknown): Promise<ActionResult<{ id: str
         ownerUserId: chosen.userId,
         assignmentNote: chosen.note,
         source: data.source,
+        // Written by name, and only when given: a workspace not migrated has no column (NOT_YET_EVERYWHERE).
+        ...(sourced.sourceOptionId ? { sourceOptionId: sourced.sourceOptionId } : {}),
         sourceDetail: data.sourceDetail || null,
         createdByUserId: user.id,
         ...custom.data,
@@ -501,6 +510,8 @@ export type LeadListParams = {
   closeFrom?: string;
   closeTo?: string;
   source?: LeadSource;
+  /** One source from the workspace's list (Settings › Lead sources — `leadSourceFilter`), where `source` is a whole channel. */
+  sourceOptionId?: string;
   /** Hot, warm or cold — ranges of the stored score, the same cut-offs as `gradeFor`. */
   grade?: "HOT" | "WARM" | "COLD";
   /** The Sort control's choice (src/lib/tables/sort-options.ts LEAD_SORTS) and its direction. */
@@ -632,6 +643,8 @@ async function leadListWhere(userId: string, params?: LeadListParams): Promise<P
   const narrowing = [
     ...fieldFilters,
     ...(quoteWhere ? [quoteWhere] : []),
+    // One source from the workspace's list — as `source` is, only for whoever sees sources in the clear.
+    ...(params?.sourceOptionId && readable("source") ? await leadSourceFilter(params.sourceOptionId) : []),
     ...(shown === null ? [{ id: { in: [] } }] : pipeline && shown ? [inPipelineWhere(pipeline, shown.id)] : []),
     ...(pipeline && stage ? [inStageWhere(pipeline, stage)] : []),
   ];
@@ -865,8 +878,9 @@ export async function listLeadsPaged(params: LeadListParams & { page: number; pa
     return inIdOrder(await db.lead.findMany({ where: { id: { in: pageIds } }, include }), pageIds);
   };
   const [rows, total] = await Promise.all([page(), db.lead.count({ where })]);
-  // As a list masks them, with any lead "Show"n today in the clear and a "Show" on the rest (src/lib/leads/masking.ts).
-  return { rows: await maskLeadsForList(user.id, rows), total, contactDetails };
+  // As a list masks them, with any lead "Show"n today in the clear and a "Show" on the rest (src/lib/leads/masking.ts) —
+  // each with its source's name in the workspace's list (Settings › Lead sources), masked as its source is.
+  return { rows: await maskLeadsForList(user.id, await withSourceNames(rows)), total, contactDetails };
 }
 
 export async function getLead(id: string) {
@@ -949,8 +963,10 @@ export async function getLead(id: string) {
   // What people wrote about the lead — activity notes, why it was lost — quotes its fields too: the address as the
   // address line shows it.
   const redact = leadRedactor(account.masker, leadSecrets(lead));
+  // Its source as the workspace's list calls it (Settings › Lead sources), masked with its source.
+  const sourceName = (await withSourceNames([{ id: lead.id, source: lead.source }]))[0]?.sourceName ?? null;
   return toPlain({
-    ...maskLead(masker, { ...lead, company: { ...company, website: account.website(company.website) }, contact, activities: redact.deep(lead.activities), lostReason: redact(lead.lostReason) }),
+    ...maskLead(masker, { ...lead, sourceName, company: { ...company, website: account.website(company.website) }, contact, activities: redact.deep(lead.activities), lostReason: redact(lead.lostReason) }),
     address,
     masking: { concealed: masker.concealed, revealable: masker.revealable, revealed: masker.revealed },
   });

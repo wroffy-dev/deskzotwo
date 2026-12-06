@@ -70,6 +70,13 @@ export function useModalA11y(open: boolean, onClose: () => void) {
     (first ?? containerRef.current)?.focus?.();
 
     function onKeyDown(event: KeyboardEvent) {
+      /**
+       * Only the overlay on top answers (6 Dec 2026). One opened from another — a new vendor from the asset form's
+       * "Bought from" — comes later in the page, each portalled to `<body>` as it opens; without this one Escape closed
+       * both, losing the form underneath, and Shift+Tab in the top one was pulled back to the one below.
+       */
+      const modals = document.querySelectorAll('[aria-modal="true"]');
+      if (modals.length > 1 && modals[modals.length - 1] !== containerRef.current) return;
       if (event.key === "Escape") {
         /**
          * Only if nothing inside has already dealt with it.

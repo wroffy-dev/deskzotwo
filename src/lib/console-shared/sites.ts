@@ -19,8 +19,13 @@ export const VERSION_NOTE_MAX = 300;
 /** The website of one version, as JSON text: far more than a five-page design needs. */
 export const SITE_JSON_MAX = 1_000_000;
 
-/** Design keys the public site's own pages use (deskzo.com/sites/configure/…, /sites/quote/…, /sites/plans, /sites/templates): never a design's. */
-export const RESERVED_DESIGN_KEYS = ["configure", "quote", "plans", "templates"] as const;
+/**
+ * Design keys the public site's own pages use (deskzo.com/sites/configure/…, /sites/quote/…, /sites/plans,
+ * /sites/templates, the industry pages at /sites/for/…), and the words kept for the Sites pages planned next
+ * (/sites/features/…, /sites/compare/…, /sites/examples/…): never a design's, as a design at one could never be opened.
+ * check:sites-console holds this list and the folders under src/app/platform-site/sites together.
+ */
+export const RESERVED_DESIGN_KEYS = ["configure", "quote", "plans", "templates", "for", "features", "compare", "examples"] as const;
 
 /** What is wrong with a key as typed, or null. */
 export function siteKeyProblem(key: string, max: number): string | null {

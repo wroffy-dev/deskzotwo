@@ -57,6 +57,9 @@ export type SiteLive = {
   menu: MenuSection[] | null;
   /** The forms a block may show — open, on a public link — by address, with their names. */
   forms: Record<string, string>;
+  /** The reservation pages a section may link to or show — active — by address, with their titles. Read for version-2
+   *  sites only (studioLive); absent elsewhere. */
+  reservationPages?: Record<string, string>;
 };
 
 /** The words for a dish's mark, as Indian menus print them. */

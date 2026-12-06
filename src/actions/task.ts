@@ -13,7 +13,8 @@ import { recordAudit } from "@/lib/audit";
 import { createTaskSchema, updateTaskSchema } from "@/lib/validation/task";
 import { workspaceClock } from "@/lib/time/workspace";
 import { calendarDayRange } from "@/lib/time/zone";
-import { ADVANCED, givenToWork, moveTask, postTaskComment, taskRights, workableTask } from "@/lib/tasks/server";
+import { ADVANCED, assignedToWhere, givenToWork, moveTask, postTaskComment, setCoAssignees, taskRights, workableTask } from "@/lib/tasks/server";
+import { tidyAssignees } from "@/lib/tasks/assignees";
 import { NOTE_FOR, ONLY_WORKS, STATUS_LABELS, TASK_STATUSES, checkStatusNote, type TaskPriorityKey, type TaskRepeatKey, type TaskSort, type TaskStatusKey } from "@/lib/tasks/rules";
 import type { ActionResult } from "@/actions/company";
 
@@ -59,6 +60,16 @@ async function aboutLink(userId: string, about: { companyId?: string; leadId?: s
 async function assertValidAssignee(userId: string) {
   const assignee = await db.user.findUnique({ where: { id: userId } });
   return !!assignee && assignee.active;
+}
+
+/** Whether everybody a task is to be shared with is a user still here. */
+async function allActive(userIds: readonly string[]) {
+  return userIds.length === 0 || (await db.user.count({ where: { id: { in: [...userIds] }, active: true } })) === userIds.length;
+}
+
+/** Tells somebody a task was given to them — or shared with them, when they aren't its main assignee. */
+async function toldAssigned(userId: string, title: string, shared: boolean) {
+  await notifyUser({ userId, type: "TASK_ASSIGNED", title: shared ? "A task was shared with you" : "A task was assigned to you", message: title, link: "/tasks" });
 }
 
 /**
@@ -137,10 +148,12 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
   const data = parsed.data;
-
-  if (data.assignedToUserId && !(await assertValidAssignee(data.assignedToUserId))) {
+  // Given to one person, or shared with others besides (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts).
+  const assignees = tidyAssignees(data.assignedToUserId, data.alsoAssignedUserIds);
+  if (assignees.main && !(await assertValidAssignee(assignees.main))) {
     return { ok: false, error: "That person is not a valid, active user." };
   }
+  if (!(await allActive(assignees.others))) return { ok: false, error: "Somebody it's shared with is not a valid, active user." };
   const dueDate = dueDateFrom(data.dueDate);
   if (data.dueDate && !dueDate) return { ok: false, error: "That due date isn't a date." };
   const advanced = await advancedOf(data);
@@ -148,7 +161,7 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
   const fields = advanced.fields;
   if (fields.startDate && dueDate && fields.startDate > dueDate) return { ok: false, error: "A task can't start after it's due." };
   // Unassigned is fine: whoever later gets it earns it, unless that is whoever set it (moveTask).
-  if ((fields.xp ?? 0) > 0 && data.assignedToUserId === user.id) return { ok: false, error: OWN_XP };
+  if ((fields.xp ?? 0) > 0 && (assignees.main === user.id || assignees.others.includes(user.id))) return { ok: false, error: OWN_XP };
   // A new task is to do or already under way; it's closed by moving it, which is what earns and repeats.
   const status = data.status === "IN_PROGRESS" ? "IN_PROGRESS" : "TODO";
   const about = await aboutLink(user.id, { companyId: data.companyId || undefined, leadId: data.leadId || undefined, ticketId: data.ticketId || undefined });
@@ -164,12 +177,13 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
         title: data.title,
         description: data.description || null,
         dueDate,
-        assignedToUserId: data.assignedToUserId || null,
+        assignedToUserId: assignees.main,
         createdByUserId: user.id,
         ...about.link,
         status,
         ...fields,
         ...((fields.xp ?? 0) > 0 ? { xpSetById: user.id } : {}),
+        ...(assignees.others.length ? { coAssignees: { create: assignees.others.map((userId) => ({ userId })) } } : {}),
       },
       select: { id: true, companyId: true, leadId: true, ticketId: true },
     });
@@ -182,15 +196,8 @@ export async function createTask(input: unknown): Promise<ActionResult<{ id: str
   if (steps.length) await db.taskChecklistItem.createMany({ data: steps.map((title, sortOrder) => ({ taskId: task.id, title, sortOrder })) });
   if (remindAt) await db.taskReminder.create({ data: { taskId: task.id, userId: user.id, nextAt: remindAt, repeat: data.remindRepeat ?? "ONCE" } });
 
-  if (data.assignedToUserId && data.assignedToUserId !== user.id) {
-    await notifyUser({
-      userId: data.assignedToUserId,
-      type: "TASK_ASSIGNED",
-      title: "A task was assigned to you",
-      message: data.title,
-      link: "/tasks",
-    });
-  }
+  if (assignees.main && assignees.main !== user.id) await toldAssigned(assignees.main, data.title, false);
+  for (const other of assignees.others) if (other !== user.id) await toldAssigned(other, data.title, true);
 
   await recordAudit({ userId: user.id, action: "CREATE", entityType: "Task", entityId: task.id, entityLabel: data.title });
 
@@ -212,13 +219,19 @@ export async function updateTask(input: unknown): Promise<ActionResult<{ id: str
   }
   // Given to them by somebody else: they move it along (setTaskStatus), they don't rewrite it.
   if (await givenToWork(user.id, existing)) return { ok: false, error: ONLY_WORKS };
-  // Handing it to somebody else is assigning, and asks for that.
-  if ((data.assignedToUserId || null) !== existing.assignedToUserId && !(await reachableTask(user.id, data.id, "assign"))) {
+  // Who else it's shared with: as the form sent it, or as it was when the form doesn't offer it.
+  const hadOthers = (await db.taskCoAssignee.findMany({ where: { taskId: existing.id }, orderBy: { createdAt: "asc" }, select: { userId: true } })).map((c) => c.userId);
+  const assignees = tidyAssignees(data.assignedToUserId, data.alsoAssignedUserIds ?? hadOthers);
+  const othersChange = assignees.others.length !== hadOthers.length || assignees.others.some((id) => !hadOthers.includes(id));
+  // Handing it to somebody else, or sharing it with others, is assigning, and asks for that.
+  if ((assignees.main !== existing.assignedToUserId || othersChange) && !(await reachableTask(user.id, data.id, "assign"))) {
     return { ok: false, error: "You can't hand this task to somebody else." };
   }
-  if (data.assignedToUserId && !(await assertValidAssignee(data.assignedToUserId))) {
+  if (assignees.main && !(await assertValidAssignee(assignees.main))) {
     return { ok: false, error: "That person is not a valid, active user." };
   }
+  const newOthers = assignees.others.filter((id) => !hadOthers.includes(id));
+  if (!(await allActive(newOthers))) return { ok: false, error: "Somebody it's shared with is not a valid, active user." };
   const dueDate = dueDateFrom(data.dueDate);
   if (data.dueDate && !dueDate) return { ok: false, error: "That due date isn't a date." };
   const advanced = await advancedOf(data);
@@ -229,10 +242,10 @@ export async function updateTask(input: unknown): Promise<ActionResult<{ id: str
   const startDate = fields.startDate !== undefined ? fields.startDate : existing.startDate;
   if (startDate && dueDate && startDate > dueDate) return { ok: false, error: "A task can't start after it's due." };
 
-  const newAssignee = data.assignedToUserId || null;
+  const newAssignee = assignees.main;
   // Changing what it's worth is setting its XP — never by whoever it's for.
   const xpChanges = fields.xp !== undefined && fields.xp !== existing.xp;
-  if (xpChanges && newAssignee === user.id && (fields.xp ?? 0) > 0) return { ok: false, error: OWN_XP };
+  if (xpChanges && (newAssignee === user.id || assignees.others.includes(user.id)) && (fields.xp ?? 0) > 0) return { ok: false, error: OWN_XP };
   // What it's about, where the form sent it: checked like a new task's; left out, left as it was.
   const about = data.about ? await aboutLink(user.id, { companyId: data.about.companyId || undefined, leadId: data.about.leadId || undefined, ticketId: data.about.ticketId || undefined }) : null;
   if (about && !about.ok) return about;
@@ -250,22 +263,17 @@ export async function updateTask(input: unknown): Promise<ActionResult<{ id: str
     },
     select: { id: true, companyId: true, leadId: true, ticketId: true },
   });
+  const sharedWith = othersChange ? await setCoAssignees(task.id, assignees.others) : [];
   // A status sent with the edit is a move: it earns, takes back and repeats as the status menu does — with the
   // note Need help and Cancelled ask for, checked before anything was written.
   if (data.status && data.status !== existing.status) {
-    await moveTask(data.id, data.status as TaskStatusKey);
+    await moveTask(data.id, data.status as TaskStatusKey, user.id);
     if (statusNote?.text) await postTaskComment({ id: existing.id, title: data.title, assignedToUserId: newAssignee, createdByUserId: existing.createdByUserId }, user.id, statusNote.text);
   }
 
-  if (newAssignee && newAssignee !== existing.assignedToUserId && newAssignee !== user.id) {
-    await notifyUser({
-      userId: newAssignee,
-      type: "TASK_ASSIGNED",
-      title: "A task was assigned to you",
-      message: data.title,
-      link: "/tasks",
-    });
-  }
+  if (newAssignee && newAssignee !== existing.assignedToUserId && newAssignee !== user.id) await toldAssigned(newAssignee, data.title, false);
+  // Somebody newly sharing it — not one who only moved from being its main assignee to one of the others.
+  for (const other of sharedWith) if (other !== user.id && other !== existing.assignedToUserId) await toldAssigned(other, data.title, true);
 
   await recordAudit({ userId: user.id, action: "UPDATE", entityType: "Task", entityId: task.id, entityLabel: data.title });
 
@@ -283,7 +291,7 @@ export async function toggleTaskDone(id: string): Promise<ActionResult<null>> {
   if (!task) {
     return { ok: false, error: "Task not found." };
   }
-  await moveTask(id, task.done ? "TODO" : "DONE");
+  await moveTask(id, task.done ? "TODO" : "DONE", user.id);
   revalidateTaskPaths(task);
   revalidatePath("/calls");
   return { ok: true, data: null };
@@ -302,7 +310,7 @@ export async function setTaskStatus(id: string, status: string, note?: string | 
   // Whoever it's assigned to moves it along, whatever their role may change (workableTask).
   const task = await workableTask(user.id, String(id ?? ""));
   if (!task) return { ok: false, error: "Task not found." };
-  const moved = await moveTask(task.id, status as TaskStatusKey);
+  const moved = await moveTask(task.id, status as TaskStatusKey, user.id);
   if (!moved) return { ok: false, error: "Task not found." };
   if (noted.text) await postTaskComment(task, user.id, noted.text);
   await recordAudit({ userId: user.id, action: "UPDATE", entityType: "Task", entityId: task.id, entityLabel: `${task.title} → ${STATUS_LABELS[status as TaskStatusKey].toLowerCase()}` });
@@ -392,10 +400,11 @@ async function taskListWhere(userId: string, params?: TaskListParams): Promise<P
   return {
     // The task rule, under AND so the assignee filter narrows it and never stands in for it.
     AND: [await taskAccess(userId, "view"), ...(byStatus ? [byStatus] : [])],
+    // Somebody's tasks are those given to them and those shared with them (owner, 6 Dec 2026).
     ...(params?.assignedToUserId
       ? params.assignedToUserId === "unassigned"
         ? { assignedToUserId: null }
-        : { assignedToUserId: params.assignedToUserId }
+        : assignedToWhere(params.assignedToUserId)
       : {}),
     ...(params?.createdByUserId ? { createdByUserId: params.createdByUserId } : {}),
     ...(params?.done !== undefined ? { done: params.done } : {}),
@@ -439,6 +448,7 @@ function taskListOrder(params?: TaskListParams): Prisma.TaskOrderByWithRelationI
 const taskListInclude = (userId: string) =>
   ({
     assignedTo: { select: { id: true, name: true, photoUpdatedAt: true } },
+    coAssignees: { orderBy: { createdAt: "asc" }, select: { user: { select: { id: true, name: true, photoUpdatedAt: true } } } },
     createdBy: { select: { id: true, name: true } },
     company: { select: { id: true, name: true, companySeq: true } },
     lead: { select: { id: true, title: true, leadSeq: true } },
@@ -479,7 +489,7 @@ export async function myOpenTasks(): Promise<RailTask[]> {
   const today = (await workspaceClock()).calendarDate(new Date());
 
   const rows = await db.task.findMany({
-    where: { assignedToUserId: user.id, done: false },
+    where: { ...assignedToWhere(user.id), done: false },
     // Undated ones last: a task with a date is a commitment and one without is an intention.
     orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
     take: 15,

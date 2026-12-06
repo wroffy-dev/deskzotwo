@@ -73,6 +73,14 @@ export const INSTALL_ROWS = [
     to: "'Other', 'OTHER', true, 110, CURRENT_TIMESTAMP);",
   },
   {
+    // Deskzo's own lead sources every workspace starts with (Settings › Lead sources, src/lib/leads/source-options.ts) — with
+    // their fixed ids, which the lead forms fall back on.
+    table: "lead_source_options",
+    migration: "20261235905000_lead_sources",
+    from: 'INSERT INTO "lead_source_options"',
+    to: "'Support team', 'SUPPORT', true, 200, CURRENT_TIMESTAMP);",
+  },
+  {
     // The eight company types every workspace starts with (Settings › Lists) — the company form's dropdown.
     table: "company_type_options",
     migration: "20261127200000_company_types",

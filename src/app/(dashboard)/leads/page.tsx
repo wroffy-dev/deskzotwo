@@ -31,7 +31,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Pagination } from "@/components/ui/pagination";
 import { PAGE_SIZES, resolvePage, resolvePageSize, totalPages } from "@/lib/pagination";
 import { leadStages, stagesOfLeads } from "@/lib/pipeline/server";
-import { LEAD_SOURCE_LABELS, LEAD_SOURCE_VALUES } from "@/lib/leads/source";
+import { leadSources } from "@/lib/leads/source-options";
 import { viewerReassignControls } from "@/lib/authz/reassign";
 import { requireUser } from "@/lib/session";
 import { hasEffectivePermission } from "@/actions/permission";
@@ -116,13 +116,15 @@ export default async function LeadsPage({
 
   // The list is paged; the board shows each column's first cards with its whole count, and "Show more"
   // (src/actions/lead.ts `listLeadBoard`) — every lead at once can't be drawn in a large workspace.
-  const [viewMode, listed, board, assignableUsers, productChoices, places] = await Promise.all([
+  const [viewMode, listed, board, assignableUsers, productChoices, places, sourceChoices] = await Promise.all([
     getViewMode("leads"),
     view === "list" ? listLeadsPaged({ ...filters, page, pageSize }) : null,
     view === "board" ? listLeadBoard(filters) : null,
     listAssignableUsers(),
     leadProductFilterOptions(),
     leadPlaceFilterOptions(),
+    // The workspace's own sources (Settings › Lead sources), the switched-off ones too: leads keep them.
+    leadSources({ includeHidden: true }),
   ]);
   const total = listed?.total ?? board?.total ?? 0;
 
@@ -252,7 +254,7 @@ export default async function LeadsPage({
                   ]}
                 />
                 {quotesShown && <ChipParamFilter paramName="quote" label="Quotation" options={QUOTE_FILTERS.map((f) => ({ value: f.value, label: f.label }))} />}
-                <SelectParamFilter searchable variant="stacked" paramName="source" label="Source" allLabel="Any source" options={LEAD_SOURCE_VALUES.map((s) => ({ value: s, label: LEAD_SOURCE_LABELS[s] }))} />
+                <SelectParamFilter searchable variant="stacked" paramName="source" label="Source" allLabel="Any source" options={sourceChoices.map((s) => ({ value: s.id, label: s.hidden ? `${s.name} (switched off)` : s.name }))} />
                 <DateRangePicker variant="stacked" fromParam="closeFrom" toParam="closeTo" label="Expected close" />
               </FilterGroup>
             </MoreFilters>

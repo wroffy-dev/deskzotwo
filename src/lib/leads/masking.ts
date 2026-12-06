@@ -79,6 +79,8 @@ type LeadShape = {
   title?: string | null;
   description?: string | null;
   source?: string | null;
+  /** The source's name in the workspace's list (src/lib/leads/source-options.ts `withSourceNames`) — masked as `source` is. */
+  sourceName?: string | null;
   sourceDetail?: string | null;
   lostReason?: string | null;
   assignmentNote?: string | null;
@@ -106,6 +108,7 @@ export function maskLead<T extends object>(m: FieldMasker, lead: T, secrets?: Ar
   if ("title" in out && out.title != null) out.title = m.present("title", out.title) ?? "";
   if ("description" in out) out.description = out.description == null && m.visibility("description") === "clear" ? out.description : m.present("description", out.description);
   if ("source" in out && out.source != null) out.source = m.present("source", out.source);
+  if ("sourceName" in out && out.sourceName != null) out.sourceName = m.present("source", out.sourceName);
   // The particulars go with the source: shown with it, or not at all.
   if ("sourceDetail" in out && m.visibility("source") !== "clear") out.sourceDetail = null;
   if (out.company && "name" in out.company) out.company = { ...out.company, name: m.present("companyName", out.company.name) ?? "" };

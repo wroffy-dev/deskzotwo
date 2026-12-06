@@ -12,30 +12,39 @@ const SECTIONS_SHOWN = 3;
  * A design's front page as a thumbnail: the real website, drawn at a desktop's width and shrunk to the card
  * (`ScaledSite`), its first sections only. The version drawn is the one on offer now, read once a request
  * (`offeredDesign`), so a design on the page twice is read once. If it can't be read, its colour and heading stand in.
+ *
+ * With `phone`, the same at a phone's width (390), for a version-2 design only: it lays itself out by the width of its
+ * own box, where a version-1 design follows the browser's, so it has no phone picture to draw (null, and no stand-in).
+ * `sections` draws fewer where the box is smaller: the designs' drawings are large, and a page of thumbnails adds up.
+ * `page` draws another of its pages (its path, as "treatments"; the front page by default), as the industry pages do
+ * to show what a design holds. A page the design doesn't have draws the stand-in.
  */
-export async function DesignShot({ design, label }: { design: HubDesign; label: string }) {
+export async function DesignShot({ design, label, phone = false, sections = SECTIONS_SHOWN, page = "" }: { design: HubDesign; label: string; phone?: boolean; sections?: number; page?: string }) {
+  const width = phone ? 390 : 1280;
+  const height = phone ? 740 : 800;
   const t = await offeredDesign(design.key).catch(() => null);
   if (t?.studio) {
-    const at = studioPage(t.studio.doc, t.studio.data, "");
+    const at = studioPage(t.studio.doc, t.studio.data, page);
     if (at) {
-      const top = { ...at, page: { ...at.page, sections: at.page.sections.filter((s) => !s.hidden).slice(0, SECTIONS_SHOWN) } };
+      const top = { ...at, page: { ...at.page, sections: at.page.sections.filter((s) => !s.hidden).slice(0, sections) } };
       return (
-        <ScaledSite width={1280} height={800} label={label}>
-          <StudioSite doc={t.studio.doc} data={t.studio.data} at={top} mode="demo" storeKey={`deskzo-thumb:${t.key}:desktop`} />
+        <ScaledSite width={width} height={height} label={label}>
+          <StudioSite doc={t.studio.doc} data={t.studio.data} at={top} mode="demo" storeKey={`deskzo-thumb:${t.key}:${page || "home"}:${phone ? "phone" : "desktop"}`} />
         </ScaledSite>
       );
     }
-  } else if (t) {
-    const home = pageAt(t.spec, "");
+  } else if (t && !phone) {
+    const home = pageAt(t.spec, page);
     if (home) {
-      const top = { ...home, doc: { ...home.doc, blocks: home.doc.blocks.slice(0, SECTIONS_SHOWN) } };
+      const top = { ...home, doc: { ...home.doc, blocks: home.doc.blocks.slice(0, sections) } };
       return (
-        <ScaledSite width={1280} height={800} label={label}>
+        <ScaledSite width={width} height={height} label={label}>
           <SiteView spec={t.spec} page={top} />
         </ScaledSite>
       );
     }
   }
+  if (phone) return null;
   return (
     <div role="img" aria-label={label} className="flex aspect-[16/10] flex-col gap-3 p-6" style={{ background: `color-mix(in srgb, ${design.accent} 12%, white)` }}>
       <span className="max-w-[80%] text-xl font-bold leading-tight" style={{ color: design.accent }}>

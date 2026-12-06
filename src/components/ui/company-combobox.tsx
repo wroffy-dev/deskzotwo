@@ -68,6 +68,7 @@ export function CompanyCombobox({
   only,
   panelHeader,
   inputRef,
+  noun = "company",
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
 }: {
@@ -75,6 +76,8 @@ export function CompanyCombobox({
   value: string;
   onSelect: (company: CompanyComboOption | null) => void;
   onCreateNew?: (query: string) => void;
+  /** What the rows are called in "No matching …" and "+ Create new …": a vendor picker says vendor. */
+  noun?: "company" | "vendor";
   placeholder?: string;
   disabled?: boolean;
   id?: string;
@@ -260,7 +263,7 @@ export function CompanyCombobox({
           {server.searching && <div className="px-3 py-2 text-sm text-subtle">Searching…</div>}
           {server.failed && <div className="px-3 py-2 text-sm text-danger">{"Couldn't search — try again"}</div>}
           {results.length === 0 && !server.searching && !server.failed && (
-            <div className="px-3 py-2 text-sm text-subtle">No matching companies.</div>
+            <div className="px-3 py-2 text-sm text-subtle">{noun === "vendor" ? "No matching vendors." : "No matching companies."}</div>
           )}
           {hiddenCount > 0 && (
             <div className="border-t border-line px-3 py-1.5 text-xs text-subtle">
@@ -285,7 +288,7 @@ export function CompanyCombobox({
                 combobox.activeIndex === results.length && "bg-surface-sunken",
               )}
             >
-              + Create new company &ldquo;{trimmed}&rdquo;
+              + Create new {noun} &ldquo;{trimmed}&rdquo;
             </button>
           )}
         </div>

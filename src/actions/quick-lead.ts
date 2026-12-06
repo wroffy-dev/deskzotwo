@@ -8,6 +8,7 @@ import { canSeeCompany } from "@/lib/authz/company-scope";
 import { STILL_THERE } from "@/lib/contacts/left";
 import { companyNamedLike } from "@/lib/companies/by-name";
 import { LEAD_SOURCE_VALUES } from "@/lib/leads/source";
+import { sourceForSave } from "@/lib/leads/source-options";
 import { leadRequirementInputSchema } from "@/lib/validation/lead";
 import { addContact, createCompany } from "@/actions/company";
 import { createLead } from "@/actions/lead";
@@ -32,6 +33,8 @@ const quickLeadSchema = z.object({
   email: z.string().trim().max(200).email("That email doesn't look right.").optional().or(z.literal("")),
   title: z.string().trim().min(2, "Say what they need — a few words.").max(200),
   source: z.enum(LEAD_SOURCE_VALUES).default("OTHER"),
+  /** The source from the workspace's own list (Settings › Lead sources); its channel decides `source`. */
+  sourceOptionId: z.string().trim().max(60).optional().or(z.literal("")),
   requirements: z.array(leadRequirementInputSchema.pick({ itemId: true, quantity: true })).max(30).default([]),
   requestId: z.string().max(100).optional(),
 });
@@ -49,6 +52,9 @@ export async function quickCreateLead(input: unknown): Promise<ActionResult<{ id
   const phone = data.phone ?? "";
   const email = (data.email ?? "").toLowerCase();
   if (!name && (phone || email)) return { ok: false, error: "Add the person's name, or clear their mobile and email." };
+  // Its source first: one switched off meanwhile is said before a new company or person is added for nothing.
+  const sourced = await sourceForSave({ sourceOptionId: data.sourceOptionId, source: data.source });
+  if ("error" in sourced) return { ok: false, error: sourced.error };
 
   // The company: the one picked, a customer of the typed name, or a new one with the person on it.
   let companyId = data.companyId || "";
@@ -106,7 +112,8 @@ export async function quickCreateLead(input: unknown): Promise<ActionResult<{ id
     companyId,
     contactId: contactId ?? "",
     title: data.title,
-    source: data.source,
+    source: sourced.source,
+    sourceOptionId: sourced.sourceOptionId ?? "",
     requirements: data.requirements,
     requestId: data.requestId,
   });

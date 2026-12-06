@@ -399,7 +399,8 @@ export async function getDashboardSummary(only?: unknown): Promise<DashboardSumm
   let tasks: DashboardSummary["tasks"] = null;
   if (tasksOffered) {
     const myOpenTasks = await db.task.findMany({
-      where: { assignedToUserId: user.id, done: false },
+      // Theirs, or shared with them (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts).
+      where: { OR: [{ assignedToUserId: user.id }, { coAssignees: { some: { userId: user.id } } }], done: false },
       select: { dueDate: true },
     });
     const myOverdue = myOpenTasks.filter((t) => t.dueDate && t.dueDate < now).length;

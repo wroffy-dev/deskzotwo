@@ -13,6 +13,7 @@ import { resellerOrderRefusal } from "@/lib/orders/reseller-gate";
 import { renewalGroup } from "@/lib/subscriptions/proration";
 import { renewalOrderDraft } from "@/lib/subscriptions/renewal-order";
 import { formatOrderId } from "@/lib/order-id";
+import { renewalFulfilled } from "@/lib/renewals";
 import type { ActionResult } from "@/actions/company";
 
 /**
@@ -141,7 +142,10 @@ export async function createRenewalOrder(input: {
   if (product.renewedBy) {
     return {
       ok: false,
-      error: `Already renewed by ${formatOrderId(product.renewedBy.orderSeq)}. Cancel that first if it was wrong.`,
+      // Renewed only once that order is fulfilled; until then it is still the renewal on its way (owner, 6 Dec 2026).
+      error: renewalFulfilled(product.renewedBy.orderStatus)
+        ? `Already renewed by ${formatOrderId(product.renewedBy.orderSeq)}. Cancel that first if it was wrong.`
+        : `${formatOrderId(product.renewedBy.orderSeq)} is already its renewal order, not yet fulfilled. Cancel that first if it was wrong.`,
     };
   }
   if (!product.locationId) {

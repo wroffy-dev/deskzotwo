@@ -56,8 +56,20 @@ export type SiteEditProposal = {
 export const FLOW_SECTIONS: ReadonlySet<string> = new Set(["productDetail", "checkout", "bookingFlow", "pickupOrder", "enquiryForm"]);
 /** Kinds of field Deskzo AI may write. Pictures are chosen by people; references point at the business's data. */
 const WRITABLE_KINDS: ReadonlySet<string> = new Set(["text", "lines", "action", "select", "toggle", "icon", "list"]);
-/** Switches people change themselves: whether prices show. */
-const PEOPLE_ONLY: ReadonlySet<string> = new Set(["showPrices"]);
+/**
+ * Fields people fill in themselves, with why: whether prices show, and facts a model could make up — a video, where the
+ * business is, its social pages, its numbers, its customers' words, its prices (owner, 6 Dec 2026: the basic elements).
+ */
+const PEOPLE_ONLY: ReadonlyMap<string, string> = new Map([
+  ["showPrices", "whether prices show is changed by people only"],
+  ["video", "which video plays is chosen by people"],
+  ["place", "where the business is comes from people"],
+  ["profiles", "the business's social pages are entered by people"],
+  ["numbers", "numbers about the business are facts people enter"],
+  ["reviews", "testimonials are customers' own words, entered by people"],
+  ["bars", "how full a bar is is a fact people enter"],
+  ["plans", "prices and what they include are entered by people"],
+]);
 /** A section's own style Deskzo AI may set. The per-screen settings (spacing, alignment, heading size) stay as they are. */
 export const AI_STYLE_KEYS = ["tone", "bg", "fg", "width", "layout", "headingFont"] as const;
 
@@ -67,8 +79,10 @@ export function aiWritable(def: FieldDef): boolean {
 }
 
 function why(def: FieldDef): string {
-  if (PEOPLE_ONLY.has(def.key)) return "whether prices show is changed by people only";
+  const own = PEOPLE_ONLY.get(def.key);
+  if (own) return own;
   if (def.kind === "image" || (def.kind === "list" && def.fields.some((f) => f.kind === "image"))) return "pictures are chosen by people";
+  if (def.kind === "list" && def.fields.some((f) => f.kind === "action" || f.kind === "toggle" || f.kind === "select")) return "its buttons and choices are set by people";
   return "it points at the business's products, treatments or people, which Deskzo AI doesn't change";
 }
 

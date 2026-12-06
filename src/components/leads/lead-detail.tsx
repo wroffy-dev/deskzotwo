@@ -58,6 +58,7 @@ import { db } from "@/lib/db";
 import { STILL_THERE } from "@/lib/contacts/left";
 import { ActivityForm } from "@/components/leads/activity-form";
 import { ActivityFeed } from "@/components/activity/activity-feed";
+import { AssignmentHistoryButton } from "@/components/assignments/assignment-history-button";
 import { activityGroupsFor, recordActivity } from "@/lib/activity/timeline";
 import { RequirementsList } from "@/components/leads/requirements-list";
 import { TaskList } from "@/components/tasks/task-list";
@@ -358,6 +359,8 @@ export async function LeadDetail({ id }: { id: string }) {
                 </div>
               </div>
             )}
+            {/* Who owned it and who managed its account, and when that changed (owner, 6 Dec 2026 — src/lib/assignments/history.ts). */}
+            <AssignmentHistoryButton kind="lead" id={lead.id} zone={clock.zone} />
             {/* The AI team on this lead, one click each (owner, 20 Nov 2026 — src/lib/ai/record-team.ts). */}
             <RecordTeam record={{ kind: "lead", id: lead.id }} slots={leadTeam(planCard, nurtureCard)} className="flex flex-wrap items-center gap-2" />
           </div>
@@ -604,7 +607,8 @@ export async function LeadDetail({ id }: { id: string }) {
               <div className="flex items-baseline justify-between gap-x-3">
                 <span className="shrink-0 text-muted">Source</span>
                 <span className="min-w-0 text-right text-text">
-                  {leadSourceLabel(lead.source)}
+                  {/* As the workspace's list calls it (Settings › Lead sources), else its channel's name. */}
+                  {lead.sourceName ?? leadSourceLabel(lead.source)}
                   {/* A page address can be long and unbroken: it wraps inside the card instead of running out of it. */}
                   {lead.sourceDetail && <span className="block break-all text-[11px] text-subtle">{lead.sourceDetail}</span>}
                 </span>

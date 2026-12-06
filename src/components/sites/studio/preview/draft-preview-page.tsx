@@ -18,7 +18,7 @@ export async function DraftPreviewPage({ siteKey, page }: { siteKey: string; pag
   if (!at) notFound();
   return (
     <DraftPreviewShell name={data.site.doc.name} live={data.site.live?.number ?? null} editorHref={`/site/editor${siteQuery(data.site.key)}`}>
-      <StudioSite doc={data.site.doc} data={data.site.data} at={at} mode="demo" base={sitePreviewBase(data.site.key)} storeKey={`deskzo-draft:${data.site.id}`} />
+      <StudioSite doc={data.site.doc} data={data.site.data} at={at} mode="demo" base={sitePreviewBase(data.site.key)} storeKey={`deskzo-draft:${data.site.id}`} business={data.business} />
     </DraftPreviewShell>
   );
 }

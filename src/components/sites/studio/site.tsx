@@ -7,6 +7,7 @@ import { DemoProvider, type SiteMode } from "@/components/sites/studio/demo/stor
 import { SectionView } from "@/components/sites/studio/sections";
 import { PhoneBar, SiteFooter, SiteHeader } from "@/components/sites/studio/chrome";
 import type { Ctx } from "@/components/sites/studio/ui";
+import type { SiteLive } from "@/lib/sites/block-modules";
 
 /**
  * A version-2 website, whole: header, the page's sections, footer, and the bag or the phone bar. The same component
@@ -43,6 +44,7 @@ export function StudioSite({
   base = "",
   storeKey,
   editing = false,
+  business = null,
   className = "",
 }: {
   doc: SiteDoc;
@@ -54,11 +56,13 @@ export function StudioSite({
   /** Where the visitor's bag is kept in the tab (one per site or design). */
   storeKey: string;
   editing?: boolean;
+  /** What the workspace's modules hold now (src/lib/sites/live-blocks.ts `studioLive`): none on a design's picture. */
+  business?: SiteLive | null;
   className?: string;
 }) {
   const productPage = doc.pages.find((p) => p.kind === "product");
   const product = at.product ?? (at.page.kind === "product" ? (data.products[0] ?? null) : null);
-  const c: Ctx = { doc, data, page: at.page, product, mode, base, editing, productBase: productPage ? `/${productPage.slug}` : "/products" };
+  const c: Ctx = { doc, data, page: at.page, product, mode, base, editing, productBase: productPage ? `/${productPage.slug}` : "/products", business };
   const shown = at.page.sections.filter((s) => editing || !s.hidden);
   const firstId = shown[0]?.id;
   return (

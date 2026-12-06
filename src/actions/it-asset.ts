@@ -10,6 +10,8 @@ import { toPlain } from "@/lib/serialize";
 import { recordAudit } from "@/lib/audit";
 import { notifyUser } from "@/lib/notify";
 import { hasEffectivePermission } from "@/actions/permission";
+import { isModuleEnabled } from "@/actions/module";
+import { listIndustries } from "@/actions/industry";
 import { awayFromSite, canMove, checkOwnership, coverState, mayBeCapitalised, ownershipLabels, statusAfter, statusLabels } from "@/lib/assets/lifecycle";
 import { workspaceClock } from "@/lib/time/workspace";
 import { companyMasker, type CompanyMasker } from "@/lib/companies/masking";
@@ -669,12 +671,12 @@ export async function companyEstate(companyId: string) {
 
 /** Options for the forms — kept here so a page doesn't reach past the permission check. */
 export async function assetFormOptions() {
-  const { manage } = await access();
-  if (!manage) return { companies: [], people: [], items: [], fixedAssets: [], types: [] };
+  const { user, manage } = await access();
+  if (!manage) return { companies: [], people: [], items: [], fixedAssets: [], types: [], vendorCreate: null };
   // The workspace's own types, those not hidden, in its order (src/lib/assets/types.ts).
   const types = (await assetTypes()).map((t) => ({ id: t.id, name: t.name, kind: t.kind }));
 
-  const [companies, people, items, fixedAssets] = await Promise.all([
+  const [companies, people, items, fixedAssets, vendorCreate] = await Promise.all([
     db.company.findMany({ orderBy: { name: "asc" }, take: 500, select: { id: true, name: true } }),
     db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     db.item.findMany({ where: { active: true }, orderBy: { name: "asc" }, take: 500, select: { id: true, name: true } }),
@@ -684,8 +686,21 @@ export async function assetFormOptions() {
       orderBy: { tag: "asc" },
       select: { id: true, tag: true, name: true },
     }),
+    vendorCreateOptions(user.id),
   ]);
-  return { companies, people, items, fixedAssets, types };
+  return { companies, people, items, fixedAssets, types, vendorCreate };
+}
+
+/**
+ * A new vendor from the "Bought from" picker (owner, 6 Dec 2026: "company name showing but how to add new?"): offered to
+ * whoever may add one at Vendors › New — the Vendors page, and Companies, whose `createCompany` makes it — with what the
+ * quick-create dialog asks. Null for anybody else, who sees the picker as before.
+ */
+async function vendorCreateOptions(userId: string): Promise<{ industries: { id: string; name: string }[]; canAddContact: boolean } | null> {
+  const [vendors, companies] = await Promise.all([isModuleEnabled("vendors"), isModuleEnabled("companies")]);
+  if (!vendors || !companies) return null;
+  const [industries, canAddContact] = await Promise.all([listIndustries(), hasEffectivePermission(userId, "contacts.view")]);
+  return { industries: industries.map((i) => ({ id: i.id, name: i.name })), canAddContact };
 }
 
 /** Sites for one company, for the location pickers. */

@@ -253,14 +253,18 @@ export async function catalogueCards(control: ControlClient): Promise<{ key: str
   }));
 }
 
+/**
+ * Booking, ordering and checkout say "coming soon": on a published website those pages still tell visitors they aren't
+ * open yet and to call (demo/booking.tsx, pickup.tsx, checkout.tsx). Drop the words when they take real bookings and orders.
+ */
 const ABILITIES: Record<string, string> = {
   productDetail: "Product pages",
-  checkout: "Bag and checkout",
+  checkout: "Bag and checkout (coming soon)",
   routine: "Routines",
-  bookingFlow: "Online booking",
+  bookingFlow: "Online booking (coming soon)",
   team: "Team profiles",
   services: "Treatments with prices",
-  pickupOrder: "Order for pickup",
+  pickupOrder: "Order for pickup (coming soon)",
   menu: "Visual menu",
   faq: "Questions and answers",
   enquiryForm: "Enquiry form",

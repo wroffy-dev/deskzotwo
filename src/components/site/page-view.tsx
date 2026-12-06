@@ -13,6 +13,9 @@ import { fill, resolveAction } from "@/components/site/links";
 import { fillNav } from "@/components/site/nav";
 import { applicationsShown, directoryShown } from "@/components/site/partners/programme";
 import { Breadcrumbs, ButtonLink, Container } from "@/components/site/ui";
+import { SitesFooter } from "@/components/sites/chrome/footer";
+import { SITES_BACK, SITES_CTA, SITES_NAV, SITES_PRODUCT } from "@/components/sites/chrome/nav";
+import { SitesChromeSwitch } from "@/components/sites/chrome/switch";
 import { searchPolicy } from "@/lib/cms/search-policy";
 import { referralCookieDays } from "@/lib/partners/settings";
 import { getSitePage, getSiteSettings, sitePath, siteStatus, workspaceSuffix } from "@/lib/platform/site-content";
@@ -52,26 +55,30 @@ function thisYear(): number {
   return indiaClock.parts(new Date()).year;
 }
 
-/** The site's frame: header, main, footer, the cookie notice — which asks only while the referral cookie is on — and the chat bubble, when the CMS names one. */
+/**
+ * The site's frame: header, main, footer, the cookie notice — which asks only while the referral cookie is on — and the
+ * chat bubble, when the CMS names one. Under /sites, Deskzo Sites' own header and footer (src/components/sites/chrome):
+ * both are drawn here, and `SitesChromeSwitch` shows the one for the page the visitor is on.
+ */
 export async function SiteShell({ children }: { children: ReactNode }) {
   const [ctx, referralDays] = await Promise.all([renderContext(), referralCookieDays()]);
   const { settings } = ctx;
   const cta = resolveAction({ kind: "signup" }, ctx);
+  const signin = { label: fill(settings.signinLink.label, ctx), href: settings.signinLink.href };
+  const year = thisYear();
   return (
     <div className="flex min-h-screen flex-col bg-bg text-text">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-base focus:bg-surface focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-text focus:shadow-md">
         Skip to content
       </a>
-      <SiteHeader
-        siteName={settings.siteName}
-        nav={fillNav(settings.nav, ctx)}
-        signin={{ label: fill(settings.signinLink.label, ctx), href: settings.signinLink.href }}
-        cta={cta}
+      <SitesChromeSwitch
+        sites={<SiteHeader siteName={settings.siteName} nav={SITES_NAV} signin={signin} cta={SITES_CTA} product={SITES_PRODUCT} back={SITES_BACK} />}
+        other={<SiteHeader siteName={settings.siteName} nav={fillNav(settings.nav, ctx)} signin={signin} cta={cta} />}
       />
       <main id="main" className="flex-1">
         {children}
       </main>
-      <SiteFooter ctx={ctx} year={thisYear()} />
+      <SitesChromeSwitch sites={<SitesFooter ctx={ctx} year={year} />} other={<SiteFooter ctx={ctx} year={year} />} />
       <CookieNotice referralDays={referralDays} />
       <SiteChatScript chat={settings.chat} workspaceSuffix={ctx.workspaceSuffix} />
       <SiteBookingScript booking={settings.booking} workspaceSuffix={ctx.workspaceSuffix} />

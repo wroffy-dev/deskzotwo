@@ -1,13 +1,15 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Bell, CalendarClock, Link2, ListChecks, Repeat, Trophy, type LucideIcon } from "lucide-react";
+import { Bell, CalendarClock, Link2, ListChecks, Repeat, Trophy, Users, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createTask, updateTask } from "@/actions/task";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { SearchSelect } from "@/components/ui/search-select";
+import { PeopleMultiSelect } from "@/components/ui/people-multi-select";
+import { CO_ASSIGNEES_MAX } from "@/lib/tasks/assignees";
 import { TaskAboutPicker, aboutIds, type About } from "@/components/tasks/task-about-picker";
 import {
   NOTE_FOR,
@@ -46,6 +48,8 @@ export type TaskFormTask = {
   departmentId: string | null;
   challengeId: string | null;
   assignedToUserId: string | null;
+  /** The others it's shared with besides its assignee, where the list read them (owner, 6 Dec 2026). */
+  coAssignees?: readonly { user: { id: string; name: string } }[];
   xp: number;
   badge: string | null;
   repeat: string | null;
@@ -70,6 +74,7 @@ const dayInput = (value: Date | string | null | undefined) => (value ? dayKeyOf(
  * Making or changing a task (owner, 16 Oct 2026): its status, team and the person in it, the challenge
  * it counts towards, its dates, estimate, XP and badge, whether it repeats, and what it's about. XP is
  * for somebody else to set: on a task assigned to the viewer, the XP and badge aren't offered at all.
+ * Others may share it besides its assignee (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts).
  */
 export function TaskDialog({
   open,
@@ -99,6 +104,9 @@ export function TaskDialog({
   const [departmentId, setDepartmentId] = useState(task?.departmentId ?? "");
   const [challengeId, setChallengeId] = useState(task?.challengeId ?? "");
   const [assignee, setAssignee] = useState(task?.assignedToUserId ?? "");
+  // Who else it's shared with. Not read where the task came without them: then the edit leaves them as they are.
+  const othersKnown = !task || task.coAssignees !== undefined;
+  const [others, setOthers] = useState<string[]>(() => (task?.coAssignees ?? []).map((c) => c.user.id));
   const [startDate, setStartDate] = useState(dayInput(task?.startDate));
   const [dueDate, setDueDate] = useState(dayInput(task?.dueDate));
   const [estimate, setEstimate] = useState(task?.estimateMinutes ? String(task.estimateMinutes) : "");
@@ -120,18 +128,27 @@ export function TaskDialog({
     () => (departmentId ? options.people.filter((p) => p.departmentId === departmentId || p.id === assignee) : options.people),
     [options.people, departmentId, assignee],
   );
+  // The others: anybody but the main assignee — in the team, with one picked — and whoever's already chosen.
+  const otherPeople = useMemo(
+    () =>
+      options.people
+        .filter((p) => p.id !== assignee && (!departmentId || p.departmentId === departmentId || others.includes(p.id)))
+        .map((p) => ({ id: p.id, name: p.id === viewerId ? `${p.name} (you)` : p.name })),
+    [options.people, assignee, departmentId, others, viewerId],
+  );
   const challenges = useMemo(
     () => (departmentId ? options.challenges.filter((c) => !c.departmentId || c.departmentId === departmentId || c.id === challengeId) : options.challenges),
     [options.challenges, departmentId, challengeId],
   );
   // Nobody sets the XP on their own task, so on one assigned to the viewer the XP and badge aren't offered
   // — what the task already carries goes back unchanged (src/actions/task.ts, OWN_XP).
-  const ownTask = assignee === viewerId;
+  const ownTask = assignee === viewerId || others.includes(viewerId);
 
   // The form's essentials stay in view; the rest is a click away (owner, 17 Oct 2026: the whole form
   // didn't fit without scrolling). A section already holding something starts open, so an edit shows it.
-  type SectionKey = "schedule" | "xp" | "repeat" | "reminder" | "about" | "checklist";
+  type SectionKey = "people" | "schedule" | "xp" | "repeat" | "reminder" | "about" | "checklist";
   const sections = [
+    ...(othersKnown ? [{ key: "people", label: others.length ? `Also assigned · ${others.length}` : "Also assign others", icon: Users }] : []),
     { key: "schedule", label: "Start & estimate", icon: CalendarClock },
     ...(ownTask ? [] : [{ key: "xp", label: "XP & badge", icon: Trophy }]),
     { key: "repeat", label: "Repeat", icon: Repeat },
@@ -142,6 +159,7 @@ export function TaskDialog({
   const [shown, setShown] = useState<Set<SectionKey>>(
     () =>
       new Set<SectionKey>([
+        ...(task?.coAssignees?.length ? (["people"] as const) : []),
         ...(task?.startDate || task?.estimateMinutes ? (["schedule"] as const) : []),
         ...((task?.xp ?? 0) > 0 || task?.badge ? (["xp"] as const) : []),
         ...(task?.repeat ? (["repeat"] as const) : []),
@@ -169,6 +187,7 @@ export function TaskDialog({
       description,
       dueDate,
       assignedToUserId: assignee,
+      ...(othersKnown ? { alsoAssignedUserIds: others } : {}),
       status,
       priority,
       startDate,
@@ -215,7 +234,18 @@ export function TaskDialog({
         {/* Who, when and how urgent; where it sits. */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Field label="Assigned to">
-            <SearchSelect aria-label="Assigned to" value={assignee} onChange={(e) => setAssignee(e.target.value)} disabled={pending} searchPlaceholder="Search people…">
+            <SearchSelect
+              aria-label="Assigned to"
+              value={assignee}
+              onChange={(e) => {
+                const next = e.target.value;
+                setAssignee(next);
+                // The main assignee isn't one of the others too.
+                setOthers((prev) => prev.filter((id) => id !== next));
+              }}
+              disabled={pending}
+              searchPlaceholder="Search people…"
+            >
               <option value="">Nobody yet</option>
               {people.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -293,6 +323,29 @@ export function TaskDialog({
 
         {sections.some((s) => isOpen(s.key)) && (
           <div className="space-y-3 rounded-base border border-line bg-surface-sunken/50 p-3">
+            {isOpen("people") && (
+              // Not a <label>: the picker holds a search and its list.
+              <div className="space-y-1">
+                <span className="block text-xs font-medium text-muted">Also assigned to</span>
+                <PeopleMultiSelect
+                  people={otherPeople}
+                  selected={others}
+                  onChange={(ids) => {
+                    // With nobody assigned yet, the first one picked is the assignee and the rest share it.
+                    const [first, ...rest] = ids;
+                    if (!assignee && first) {
+                      setAssignee(first);
+                      setOthers(rest.slice(0, CO_ASSIGNEES_MAX));
+                    } else setOthers(ids.slice(0, CO_ASSIGNEES_MAX));
+                  }}
+                  label="Also assigned to"
+                  placeholder="Search people to share it with…"
+                />
+                <span className="block text-[11px] text-subtle">
+                  One shared task: it&apos;s in each of their tasks, any of them can move it along, and done by one it&apos;s done for all. Up to {CO_ASSIGNEES_MAX} people.
+                </span>
+              </div>
+            )}
             {isOpen("schedule") && (
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Start date" hint="Before it, the task shows as Upcoming.">

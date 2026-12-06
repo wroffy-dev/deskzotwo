@@ -44,7 +44,36 @@ const HOVER_OPEN_MS = 120;
 const HOVER_SWITCH_MS = 40;
 const HOVER_CLOSE_MS = 200;
 
-export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; nav: NavItem[]; signin: SiteLink; cta: SiteLink }) {
+/**
+ * The product whose page a menu link goes to, drawn as that product (its icon; a menu of them as the Product menu). Not
+ * in a product's own header (`own`, its front page's path): there every link is to that product's pages, "/sites#…"
+ * included, and each keeps its own icon.
+ */
+function linkedProduct(href: string, own: string | undefined): Product | null {
+  const product = productByPath(href);
+  return product && product.path !== own ? product : null;
+}
+
+/**
+ * `product`: a product with menus of its own (Deskzo Sites, under deskzo.com/sites — src/components/sites/chrome): its
+ * name beside the wordmark, "Deskzo | Sites", the wordmark still going home and the name to the product's front page.
+ * `back`: one more quiet link beside "Sign in", back to the rest of the site.
+ */
+export function SiteHeader({
+  siteName,
+  nav,
+  signin,
+  cta,
+  product,
+  back,
+}: {
+  siteName: string;
+  nav: NavItem[];
+  signin: SiteLink;
+  cta: SiteLink;
+  product?: { name: string; href: string };
+  back?: SiteLink;
+}) {
   const baseId = useId();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -115,7 +144,17 @@ export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; n
       {/* While a menu is open, the page under it is dimmed; a press on it closes the menu (the outside-press handler) rather than following what is beneath. */}
       {openIndex !== null && <div aria-hidden="true" className="absolute inset-x-0 top-full hidden h-dvh bg-slate-950/20 backdrop-blur-[2px] motion-safe:animate-fade-in lg:block" />}
       <Container className="flex h-16 items-center gap-4">
-        <SiteLogo name={siteName} />
+        {product ? (
+          <div className="flex shrink-0 items-center gap-2.5">
+            <SiteLogo name={siteName} />
+            <span aria-hidden="true" className="h-5 w-px bg-line-strong" />
+            <SiteAnchor href={product.href} className="rounded-md text-lg font-semibold tracking-tight text-text transition-colors hover:text-brand">
+              {product.name}
+            </SiteAnchor>
+          </div>
+        ) : (
+          <SiteLogo name={siteName} />
+        )}
         <nav ref={navRef} aria-label="Main" className="ml-2 hidden lg:block">
           <ul className="flex items-center gap-0.5">
             {nav.map((item, i) =>
@@ -158,7 +197,7 @@ export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; n
                     className="absolute inset-x-0 top-full z-50"
                     onClick={closeOnLink}
                   >
-                    <MenuPanel menu={item} idPrefix={`${baseId}-panel-${i}`} cta={cta} />
+                    <MenuPanel menu={item} idPrefix={`${baseId}-panel-${i}`} cta={cta} own={product?.href} />
                   </div>
                 </li>
               ) : (
@@ -172,6 +211,7 @@ export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; n
           </ul>
         </nav>
         <div className="ml-auto hidden items-center gap-2 lg:flex">
+          {back && <ButtonLink href={back.href} label={back.label} tone="ghost" className="hidden xl:inline-flex" />}
           <ButtonLink href={signin.href} label={signin.label} tone="ghost" />
           <ButtonLink href={cta.href} label={cta.label} />
         </div>
@@ -221,12 +261,12 @@ export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; n
                           )}
                           <ul aria-labelledby={column.title ? `${baseId}-section-${i}-${c}` : undefined}>
                             {column.items.map((link, j) => {
-                              const product = productByPath(link.href);
+                              const linked = linkedProduct(link.href, product?.href);
                               return (
                                 <li key={j}>
                                   <SiteAnchor href={link.href} className="flex min-h-11 items-center gap-3 rounded-md px-4 text-[15px] text-muted hover:bg-surface-sunken hover:text-text">
-                                    {product && <ProductIcon product={product.key} className="h-8 w-8" />}
-                                    {product && link.description ? (
+                                    {linked && <ProductIcon product={linked.key} className="h-8 w-8" />}
+                                    {linked && link.description ? (
                                       // A product's line under its name, on one line: the row stays a 44 px tap.
                                       <span className="min-w-0">
                                         <span className="block truncate">{link.label}</span>
@@ -258,6 +298,13 @@ export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; n
                   </li>
                 ),
               )}
+              {back && (
+                <li>
+                  <SiteAnchor href={back.href} className="flex min-h-11 items-center rounded-md px-2 text-base font-medium text-muted hover:bg-surface-sunken hover:text-text">
+                    {back.label}
+                  </SiteAnchor>
+                </li>
+              )}
             </ul>
           </nav>
           <div className="mt-3 grid gap-2 border-t border-line pb-2 pt-4">
@@ -276,11 +323,11 @@ export function SiteHeader({ siteName, nav, signin, cta }: { siteName: string; n
  * on its own rather than the page behind it. A menu of products is drawn as the Product menu
  * (`productShape`); any other as its columns side by side.
  */
-function MenuPanel({ menu, idPrefix, cta }: { menu: NavMenu; idPrefix: string; cta: SiteLink }) {
-  const shape = productShape(menu);
+function MenuPanel({ menu, idPrefix, cta, own }: { menu: NavMenu; idPrefix: string; cta: SiteLink; own?: string }) {
+  const shape = productShape(menu, own);
   return (
     <div className="max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-b border-line bg-surface shadow-[0_32px_64px_-24px_rgb(15_23_42/0.3)] motion-safe:animate-fade-rise">
-      <Container className="py-7">{shape ? <ProductPanel shape={shape} idPrefix={idPrefix} /> : <ColumnsPanel menu={menu} idPrefix={idPrefix} />}</Container>
+      <Container className="py-7">{shape ? <ProductPanel shape={shape} idPrefix={idPrefix} /> : <ColumnsPanel menu={menu} idPrefix={idPrefix} own={own} />}</Container>
       {menu.footer && (
         <div className="border-t border-line bg-surface-sunken/60">
           <Container className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3.5">
@@ -311,11 +358,11 @@ type ProductShape = { feature: ProductColumn | null; stacks: ProductColumn[][]; 
  * each column to the shorter in turn; any other column (add-ons, capabilities) sits to the side. Null
  * for a menu without a product column.
  */
-function productShape(menu: NavMenu): ProductShape | null {
+function productShape(menu: NavMenu, own: string | undefined): ProductShape | null {
   const products: ProductColumn[] = [];
   const side: Column[] = [];
   menu.columns.forEach((column, index) => {
-    const links = column.items.map((link) => ({ link, product: productByPath(link.href) }));
+    const links = column.items.map((link) => ({ link, product: linkedProduct(link.href, own) }));
     if (links.length && links.every((l): l is ProductEntry => !!l.product)) products.push({ title: column.title, index, links });
     else side.push({ title: column.title, index, items: column.items });
   });
@@ -488,7 +535,7 @@ const COLUMNS_GRID: Record<number, string> = { 1: "grid-cols-1 max-w-md", 2: "gr
 /** Names alone (the Compare menu): tiles, three across, rather than a long thin list. */
 const asTiles = (column: NavMenu["columns"][number]) => column.items.length > 3 && column.items.every((i) => !i.description);
 
-function ColumnsPanel({ menu, idPrefix }: { menu: NavMenu; idPrefix: string }) {
+function ColumnsPanel({ menu, idPrefix, own }: { menu: NavMenu; idPrefix: string; own?: string }) {
   const cols = Math.min(Math.max(menu.columns.length, 1), 5);
   const single = menu.columns[0];
   return (
@@ -500,7 +547,7 @@ function ColumnsPanel({ menu, idPrefix }: { menu: NavMenu; idPrefix: string }) {
             {column.title && <ColumnTitle id={`${idPrefix}-${c}`}>{column.title}</ColumnTitle>}
             <ul aria-labelledby={column.title ? `${idPrefix}-${c}` : undefined} className={cn(tiles ? "grid grid-cols-2 gap-2 xl:grid-cols-3" : "space-y-0.5", column.title && (tiles ? "mt-3" : "mt-2"))}>
               {column.items.map((link, j) => {
-                const product = productByPath(link.href);
+                const product = linkedProduct(link.href, own);
                 return (
                   <li key={j}>
                     {tiles ? (

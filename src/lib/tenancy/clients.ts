@@ -441,7 +441,9 @@ const NOT_YET_EVERYWHERE = {
   // src/lib/pipeline/server.ts; a stage's pipeline and rule, read by name there and in src/actions/pipeline.ts.
   // and 20261127200000_lead_idempotency_key: read by name in createLead (src/actions/lead.ts), which makes the
   // lead without it where a workspace isn't migrated yet.
-  lead: { customFields: true, stageId: true, stageChangedAt: true, pipelineId: true, fromLeadId: true, idempotencyKey: true, idempotencyHash: true }, // + 20261213100000_lead_intake_guards
+  // and 20261235905000_lead_sources: the source a lead was given from the workspace's own list, read and written by name in
+  // src/lib/leads/source-options.ts, which takes a workspace without it as Deskzo's own sources.
+  lead: { customFields: true, stageId: true, stageChangedAt: true, pipelineId: true, fromLeadId: true, idempotencyKey: true, idempotencyHash: true, sourceOptionId: true }, // + 20261213100000_lead_intake_guards
   leadStage: { pipelineId: true, requiredFields: true },
   // and 20261122110000_finance_accounts: the item's batch, expiry and serial tracking, barcode and reorder
   // quantity, read by name in src/lib/inventory and the item screens.

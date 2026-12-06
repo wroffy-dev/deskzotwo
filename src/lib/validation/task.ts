@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { tooLong, tooMany } from "@/lib/validation/text";
 import { BADGE_MAX, ESTIMATE_MAX_MINUTES, TASK_PRIORITIES, TASK_REMINDER_REPEATS, TASK_REPEATS, TASK_STATUSES, XP_MAX } from "@/lib/tasks/rules";
+import { CO_ASSIGNEES_MAX, TOO_MANY_ASSIGNEES } from "@/lib/tasks/assignees";
+
+/** The others a task is shared with besides its assignee (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts). */
+const alsoAssigned = z.array(z.string().max(100, tooLong(100)).min(1)).max(CO_ASSIGNEES_MAX, TOO_MANY_ASSIGNEES).optional();
 
 /**
  * Advanced tasks' fields (owner, 16 Oct 2026 — src/lib/tasks/rules.ts). Each optional: a form that
@@ -24,6 +28,7 @@ export const createTaskSchema = z.object({
   description: z.string().trim().max(20000, tooLong(20000)).optional().or(z.literal("")),
   dueDate: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
   assignedToUserId: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
+  alsoAssignedUserIds: alsoAssigned,
   companyId: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
   leadId: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
   ticketId: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
@@ -43,6 +48,8 @@ export const updateTaskSchema = z.object({
   description: z.string().trim().max(20000, tooLong(20000)).optional().or(z.literal("")),
   dueDate: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
   assignedToUserId: z.string().max(100, tooLong(100)).optional().or(z.literal("")),
+  /** Sent only by a form that offers it: left out, whoever else it's shared with stays as it was; sent empty, nobody. */
+  alsoAssignedUserIds: alsoAssigned,
   /**
    * What it's about — a company, a lead or a ticket. Sent only by a form that offers it: left out, the
    * link stays as it was; sent empty, it's taken off.

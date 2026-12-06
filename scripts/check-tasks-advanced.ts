@@ -10,6 +10,8 @@
  *   · The list's filters and sorts, and stars.
  *   · Checklist, comments, files (and the route that serves them), time logged, challenges.
  *   · The leaderboard, and what the screens draw.
+ *   · A task shared with more than one person (owner, 6 Dec 2026): in each of their tasks, each told, any of them
+ *     works it, done by one it's done for all, its XP to whoever finished it, a repeat shared as it was.
  *
  * Everything is named ZZPROBE_TA and removed in a finally.
  *
@@ -62,6 +64,8 @@ const TAG = "ZZPROBE_TA";
 const MAIL = "@zzprobe-ta.invalid";
 /** A role that sees every task and may change none — as a workspace had set up its Support role. */
 const SEE_ONLY = "ZZPROBE_TA_SEE_ONLY";
+/** A role that sees only its own tasks and may change none — to show a shared task is one of its own. */
+const OWN_ONLY = "ZZPROBE_TA_OWN_ONLY";
 let failures = 0;
 const ok = (label: string, pass: boolean, detail: unknown = "") => {
   console.log(`${pass ? "  ok  " : " FAIL "} ${label}${detail !== "" ? ` — ${String(detail)}` : ""}`);
@@ -87,7 +91,7 @@ async function cleanup() {
   await db.department.deleteMany({ where: { name: { startsWith: TAG } } });
   await db.lead.deleteMany({ where: { title: { startsWith: TAG } } });
   await db.company.deleteMany({ where: { name: { startsWith: TAG } } });
-  await db.role.deleteMany({ where: { key: SEE_ONLY } });
+  await db.role.deleteMany({ where: { key: { in: [SEE_ONLY, OWN_ONLY] } } });
 }
 
 async function main() {
@@ -114,7 +118,7 @@ async function main() {
 
   await cleanup();
   try {
-    const make = async (key: string, role: "ADMIN" | "SALES" | typeof SEE_ONLY, departmentId: string | null = null) => {
+    const make = async (key: string, role: "ADMIN" | "SALES" | typeof SEE_ONLY | typeof OWN_ONLY, departmentId: string | null = null) => {
       const u = await db.user.create({ data: { name: `${TAG} ${key}`, email: `${key}${MAIL}`, role, passwordHash: "x".repeat(60), departmentId } });
       roles.set(u.id, role);
       return u;
@@ -384,6 +388,72 @@ async function main() {
     ok("the super admin isn't held to a task somebody gave them", !owner || !(await givenToWork(owner.id, { assignedToUserId: owner.id, createdByUserId: worker.id })));
     ok("  while anybody else is", await givenToWork(worker.id, { assignedToUserId: worker.id, createdByUserId: manager.id }));
 
+    section("Shared with more than one person");
+
+    await db.role.create({ data: { key: OWN_ONLY, name: `${TAG} own only` } });
+    await db.roleAccessLevel.createMany({
+      data: [
+        { role: OWN_ONLY, record: "tasks", action: "view", level: "OWN" },
+        { role: OWN_ONLY, record: "tasks", action: "edit", level: "NONE" },
+        { role: OWN_ONLY, record: "tasks", action: "delete", level: "NONE" },
+        { role: OWN_ONLY, record: "tasks", action: "assign", level: "NONE" },
+      ],
+    });
+    const lead = await make("share-lead", "SALES", team.id);
+    const second = await make("share-second", "SALES");
+    const ownOnly = await make("share-own", OWN_ONLY);
+    const told = (userId: string, type: "TASK_ASSIGNED" | "TASK_COMMENT") => db.notification.count({ where: { userId, type } });
+    actorId = manager.id;
+    const shared = await tasks.createTask({ title: `${TAG} Launch prep`, assignedToUserId: lead.id, alsoAssignedUserIds: [second.id, ownOnly.id, lead.id, second.id], xp: 20, dueDate: nextWeek });
+    ok("a task is given to one person and shared with others", shared.ok, said(shared));
+    const sharedId = shared.ok ? shared.data.id : "";
+    const others = (await db.taskCoAssignee.findMany({ where: { taskId: sharedId }, select: { userId: true } })).map((c) => c.userId).sort();
+    ok("  each of the others once, the assignee not among them", JSON.stringify(others) === JSON.stringify([second.id, ownOnly.id].sort()), JSON.stringify(others));
+    ok("  and each of them told", (await told(lead.id, "TASK_ASSIGNED")) === 1 && (await told(second.id, "TASK_ASSIGNED")) === 1 && (await told(ownOnly.id, "TASK_ASSIGNED")) === 1);
+    const lonely = await tasks.createTask({ title: `${TAG} Nobody named first`, alsoAssignedUserIds: [second.id, lead.id] });
+    const lonelyRow = lonely.ok ? await db.task.findUnique({ where: { id: lonely.data.id }, select: { assignedToUserId: true, coAssignees: { select: { userId: true } } } }) : null;
+    ok("  with nobody named first, the first of them is its assignee", lonelyRow?.assignedToUserId === second.id && lonelyRow.coAssignees.length === 1 && lonelyRow.coAssignees[0]!.userId === lead.id);
+    ok("  more than ten others is refused", !(await tasks.createTask({ title: `${TAG} Too many`, assignedToUserId: lead.id, alsoAssignedUserIds: Array.from({ length: 11 }, (_, i) => `x${i}`) })).ok);
+    ok("  as is somebody who isn't a user", !(await tasks.createTask({ title: `${TAG} Ghost`, assignedToUserId: lead.id, alsoAssignedUserIds: ["not-a-user"] })).ok);
+    ok("  and nobody sets XP on a task shared with them", !(await tasks.createTask({ title: `${TAG} My own XP`, assignedToUserId: lead.id, alsoAssignedUserIds: [manager.id], xp: 10 })).ok);
+
+    actorId = second.id;
+    const secondMine = await tasks.listTasks({ assignedToUserId: second.id, search: TAG });
+    const secondRow = secondMine.find((t) => t.id === sharedId);
+    ok("it's in each of their own tasks, and on their rail", !!secondRow && (await tasks.myOpenTasks()).some((t) => t.id === sharedId));
+    ok("  everybody it's given to on the row", secondRow?.assignedTo?.id === lead.id && secondRow.coAssignees.length === 2);
+    ok("  theirs to work, not to change — it was given to them", secondRow?.canWork === true && secondRow.workOnly === true && !secondRow.canChange, JSON.stringify(secondRow && { w: secondRow.canWork, wo: secondRow.workOnly, c: secondRow.canChange }));
+    ok("  so they can't rewrite it or hand it on", !(await tasks.updateTask({ id: sharedId, title: `${TAG} Mine now`, assignedToUserId: second.id })).ok);
+    const managerHeard = await told(manager.id, "TASK_COMMENT");
+    const commented = await extras.addTaskComment(sharedId, "Slides are drafted");
+    const heard = { lead: await told(lead.id, "TASK_COMMENT"), own: await told(ownOnly.id, "TASK_COMMENT"), manager: (await told(manager.id, "TASK_COMMENT")) - managerHeard, writer: await told(second.id, "TASK_COMMENT") };
+    ok("any of them comments, and the rest are told", commented.ok && heard.lead === 1 && heard.own === 1 && heard.manager === 1 && heard.writer === 0, `${said(commented)} ${JSON.stringify(heard)}`);
+
+    actorId = ownOnly.id;
+    const ownRows = await tasks.listTasks({ search: TAG });
+    ok("one whose role sees only their own tasks sees the shared one — and not the rest", ownRows.some((t) => t.id === sharedId) && !ownRows.some((t) => lonely.ok && t.id === lonely.data.id), ownRows.map((t) => t.title).join(", "));
+    ok("  works it though their role can't change tasks", (await tasks.setTaskStatus(sharedId, "IN_PROGRESS")).ok && (await extras.getTaskPanel(sharedId))?.canWork === true);
+
+    actorId = second.id;
+    ok("done by one of them", (await tasks.setTaskStatus(sharedId, "DONE")).ok);
+    const doneRow = await db.task.findUnique({ where: { id: sharedId }, select: { done: true, xpEarned: true, xpEarnedById: true } });
+    actorId = lead.id;
+    ok("  it's done for all of them", doneRow?.done === true && (await tasks.listTasks({ assignedToUserId: lead.id, search: TAG, status: "open" })).every((t) => t.id !== sharedId));
+    ok("  its XP to whoever finished it", doneRow?.xpEarned === 20 && doneRow.xpEarnedById === second.id, JSON.stringify(doneRow));
+    ok("opened again, the XP is taken back", (await tasks.setTaskStatus(sharedId, "TODO")).ok && (await db.task.findUnique({ where: { id: sharedId }, select: { xpEarnedById: true } }))?.xpEarnedById === null);
+
+    actorId = manager.id;
+    ok("whoever set it changes who shares it", (await tasks.updateTask({ id: sharedId, title: `${TAG} Launch prep`, assignedToUserId: lead.id, alsoAssignedUserIds: [ownOnly.id] })).ok);
+    ok("  the one taken off has it no more among their own", !(await tasks.listTasks({ assignedToUserId: second.id, search: TAG })).some((t) => t.id === sharedId));
+    ok("  and an edit that doesn't offer them leaves them as they were", (await tasks.updateTask({ id: sharedId, title: `${TAG} Launch prep, final`, assignedToUserId: lead.id })).ok && (await db.taskCoAssignee.count({ where: { taskId: sharedId } })) === 1);
+    const daily = await tasks.createTask({ title: `${TAG} Stand-up notes`, assignedToUserId: lead.id, alsoAssignedUserIds: [second.id], repeat: "DAILY", dueDate: today });
+    const nextDaily = daily.ok && (await tasks.setTaskStatus(daily.data.id, "DONE")).ok ? await db.task.findFirst({ where: { repeatedFromId: daily.data.id }, select: { assignedToUserId: true, coAssignees: { select: { userId: true } } } }) : null;
+    ok("a shared repeat's next one is shared as it was", nextDaily?.assignedToUserId === lead.id && nextDaily.coAssignees.length === 1 && nextDaily.coAssignees[0]!.userId === second.id);
+    const { TaskAssignees } = require("../src/components/tasks/task-assignees") as typeof import("../src/components/tasks/task-assignees");
+    const person = (id: string, name: string) => ({ user: { id, name, photoUpdatedAt: null } });
+    const chip = renderToStaticMarkup(createElement(TaskAssignees, { task: { assignedTo: person("a", "Asha Rao").user, coAssignees: [person("b", "Bilal Khan"), person("c", "Chen Li")] } }));
+    ok("the lists show the assignee and how many more, every name in its title", chip.includes("Asha Rao") && chip.includes("+2") && chip.includes("Shared: Asha Rao, Bilal Khan, Chen Li"));
+
     section("Reminders");
 
     const { syncSystemNotifications } = require("../src/lib/notify") as typeof import("../src/lib/notify");
@@ -434,7 +504,7 @@ async function main() {
     const { TaskDialog } = require("../src/components/tasks/task-dialog") as typeof import("../src/components/tasks/task-dialog");
     const dialog = renderToStaticMarkup(createElement(TaskDialog, { open: true, onClose: () => {}, options, viewerId: worker.id, task: null }));
     ok("the form shows its essentials", ["Task name", "Description", "Assigned to", "Due date", "Priority", "Status", "Team", "Challenge"].every((l) => dialog.includes(l)));
-    ok("  and the rest a click away", ["Start &amp; estimate", "XP &amp; badge", "Repeat", "Reminder", "About", "Checklist"].every((l) => dialog.includes(l)) && !dialog.includes("Estimate (minutes)") && !dialog.includes("Earned XP"));
+    ok("  and the rest a click away", ["Also assign others", "Start &amp; estimate", "XP &amp; badge", "Repeat", "Reminder", "About", "Checklist"].every((l) => dialog.includes(l)) && !dialog.includes("Estimate (minutes)") && !dialog.includes("Earned XP"));
     const ownRow = (await tasks.listTasks({ search: TAG })).find((t) => t.assignedToUserId === worker.id);
     const ownDialog = ownRow ? renderToStaticMarkup(createElement(TaskDialog, { open: true, onClose: () => {}, options, viewerId: worker.id, task: { ...ownRow, status: "TODO" } })) : "";
     ok("  on a task assigned to the viewer, no XP or badge — somebody else sets them", !!ownRow && !ownDialog.includes("XP &amp; badge") && !ownDialog.includes("Earned XP") && ownDialog.includes("its XP is for somebody else to set"));

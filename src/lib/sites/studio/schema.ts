@@ -1,6 +1,7 @@
 import type { CmsIssue } from "@/lib/cms/types";
 import type { ValidationMode } from "@/lib/cms/validate";
 import { PAGE_SLUG, PAGE_SLUG_MAX_DEPTH, PAGE_SLUG_MAX_LENGTH } from "@/lib/cms/validate";
+import { BUSINESS_SECTIONS } from "@/lib/sites/studio/business-sections";
 
 /**
  * A Deskzo Sites website, version 2: the page and section schema the studio editor, the renderer and Deskzo AI all
@@ -66,19 +67,27 @@ export type Tokens = {
 // ─── Images ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * A picture: one of Deskzo's own drawings (`art`, src/components/sites/studio/art), or a picture of the business's own
- * at an https address. `focus` says which part to keep when it is cropped to fit.
+ * A picture: one of Deskzo's own drawings (`art`, src/components/sites/studio/art), one the business uploaded to its
+ * pictures (`media`, an id in src/lib/sites/pictures.ts, owner 6 Dec 2026), or one at an https address. `focus` says
+ * which part to keep when it is cropped to fit.
  */
-export type ImageRef = { art?: string; src?: string; alt: string; focus?: "center" | "top" | "bottom" | "left" | "right" };
+export type ImageRef = { art?: string; media?: string; src?: string; alt: string; focus?: "center" | "top" | "bottom" | "left" | "right" };
 export const IMAGE_FOCUS = ["center", "top", "bottom", "left", "right"] as const;
+
+/** An uploaded picture's id (a cuid), and where the site serves it: /media/<id> on its own host and in the editor. */
+export const PICTURE_ID = /^c[a-z0-9]{20,32}$/;
+export const mediaPath = (id: string) => `/media/${id}`;
 
 export type Action = { label: string; href: string };
 
 // ─── Fields ────────────────────────────────────────────────────────────────────────────────────────────────
 
 export type FieldDef =
-  | { key: string; label: string; kind: "text"; max: number; required?: boolean; multiline?: boolean; help?: string }
-  | { key: string; label: string; kind: "lines"; max: number; maxItems: number; help?: string }
+  /** `check`: on publishing, a link must be one a site may hold (`cleanHref`), a video a YouTube or Vimeo address (`videoEmbed`). */
+  | { key: string; label: string; kind: "text"; max: number; required?: boolean; multiline?: boolean; help?: string; check?: "href" | "video" }
+  /** `itemLabel`: what one row is called ("category"), for the add button and the rows' names; a paragraph when absent.
+   *  `oneLine`: each row is a one-line box (a name), not a paragraph's. */
+  | { key: string; label: string; kind: "lines"; max: number; maxItems: number; help?: string; itemLabel?: string; oneLine?: true }
   | { key: string; label: string; kind: "image"; required?: boolean }
   | { key: string; label: string; kind: "action"; required?: boolean }
   | { key: string; label: string; kind: "select"; options: readonly { value: string; label: string }[] }
@@ -88,6 +97,62 @@ export type FieldDef =
   | { key: string; label: string; kind: "product" | "collection" | "person" }
   | { key: string; label: string; kind: "products" | "services" | "people"; maxItems: number; help?: string }
   | { key: string; label: string; kind: "list"; itemLabel: string; maxItems: number; minItems?: number; fields: readonly FieldDef[] };
+
+/** Where a "Social links" section can point. */
+export const SOCIAL_NETWORKS = ["instagram", "facebook", "youtube", "x", "linkedin", "whatsapp", "pinterest", "threads", "google", "website", "email", "phone"] as const;
+export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
+export const SOCIAL_LABELS: Record<SocialNetwork, string> = {
+  instagram: "Instagram",
+  facebook: "Facebook",
+  youtube: "YouTube",
+  x: "X",
+  linkedin: "LinkedIn",
+  whatsapp: "WhatsApp",
+  pinterest: "Pinterest",
+  threads: "Threads",
+  google: "Google",
+  website: "Website",
+  email: "Email",
+  phone: "Phone",
+};
+
+/**
+ * A YouTube or Vimeo address as the player to embed (owner, 6 Dec 2026 — Elementor's Video): YouTube's
+ * privacy-enhanced player (youtube-nocookie.com, no cookies until it plays) and Vimeo's with Do Not Track. Watch,
+ * share, Shorts, live and embed addresses are understood, with a start time (`t=90`, `t=1m30s`). Null for anything
+ * else: no other site's page is ever framed.
+ */
+export function videoEmbed(raw: unknown): { provider: "youtube" | "vimeo"; id: string; embed: string; watch: string } | null {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (!text || text.length > 300) return null;
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  const host = url.hostname.toLowerCase().replace(/^(www|m)\./, "");
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (host === "youtube.com" || host === "youtu.be" || host === "youtube-nocookie.com" || host === "music.youtube.com") {
+    const id = host === "youtu.be" ? parts[0] : parts[0] === "watch" || parts.length === 0 ? url.searchParams.get("v") : ["embed", "shorts", "live", "v"].includes(parts[0] ?? "") ? parts[1] : null;
+    if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    const t = url.searchParams.get("t") ?? url.searchParams.get("start") ?? "";
+    const hms = /^(?:(\d{1,2})h)?(?:(\d{1,3})m)?(?:(\d{1,5})s?)?$/.exec(t);
+    const start = t && hms ? Number(hms[1] ?? 0) * 3600 + Number(hms[2] ?? 0) * 60 + Number(hms[3] ?? 0) : 0;
+    const at = start > 0 && start < 86400 ? start : 0;
+    return { provider: "youtube", id, embed: `https://www.youtube-nocookie.com/embed/${id}?rel=0${at ? `&start=${at}` : ""}`, watch: `https://www.youtube.com/watch?v=${id}${at ? `&t=${at}` : ""}` };
+  }
+  if (host === "vimeo.com" || host === "player.vimeo.com") {
+    const at = parts.findIndex((p) => /^\d{5,12}$/.test(p));
+    if (at < 0) return null;
+    const id = parts[at]!;
+    const hash = url.searchParams.get("h") ?? (parts[at + 1] && /^[a-f0-9]{6,20}$/i.test(parts[at + 1]!) ? parts[at + 1]! : "");
+    const h = /^[a-f0-9]{6,20}$/i.test(hash) ? hash : "";
+    return { provider: "vimeo", id, embed: `https://player.vimeo.com/video/${id}?dnt=1${h ? `&h=${h}` : ""}`, watch: `https://vimeo.com/${id}${h ? `/${h}` : ""}` };
+  }
+  return null;
+}
 
 export const ICONS = ["sparkles", "leaf", "droplet", "sun", "moon", "shield", "clock", "calendar", "map-pin", "phone", "heart", "smile", "baby", "truck", "rotate-ccw", "gift", "cake", "wheat", "check", "accessibility", "wallet", "flask", "hand", "coffee"] as const;
 export type IconKey = (typeof ICONS)[number];
@@ -108,6 +173,10 @@ export type Align = (typeof ALIGNS)[number];
 export const HEADING_SIZES = ["s", "m", "l", "xl"] as const;
 export type HeadingSize = (typeof HEADING_SIZES)[number];
 
+/** How much a background picture is darkened, so words over it stay readable. */
+export const OVERLAYS = ["none", "light", "medium", "strong"] as const;
+export type Overlay = (typeof OVERLAYS)[number];
+
 /** What may differ on a smaller screen: set for tablet or mobile, it wins there. */
 export type ResponsiveStyle = { padTop?: Space; padBottom?: Space; align?: Align; headingSize?: HeadingSize };
 
@@ -120,6 +189,9 @@ export type SectionStyle = ResponsiveStyle & {
   /** One of the section's own layouts (`SECTIONS[type].layouts`). */
   layout?: string;
   headingFont?: FontKey;
+  /** A picture behind the whole section (owner, 6 Dec 2026), darkened by `overlay` (default "medium"). */
+  bgImage?: ImageRef;
+  overlay?: Overlay;
   tablet?: ResponsiveStyle;
   mobile?: ResponsiveStyle;
 };
@@ -150,9 +222,17 @@ export type DocPage = {
 };
 
 export type HeaderStyle = "editorial" | "clinic" | "bakery";
+export const LOGO_SIZES = ["s", "m", "l"] as const;
+export type LogoSize = (typeof LOGO_SIZES)[number];
+/**
+ * The header and footer. The logo (owner, 6 Dec 2026, as Elementor's Site Identity) stands where the name was, at
+ * `logoSize` (Medium when absent), with the name beside it unless `showName` is false; the footer shows it too while
+ * `footer.showLogo` is. `checkSiteDoc` keeps each only when it differs from that, so a design written before them
+ * reads back exactly as it was.
+ */
 export type SiteChrome = {
-  header: { style: HeaderStyle; announcement: string; showAnnouncement: boolean; action: Action | null; sticky: boolean };
-  footer: { blurb: string; note: string; showHours: boolean };
+  header: { style: HeaderStyle; announcement: string; showAnnouncement: boolean; action: Action | null; sticky: boolean; logo?: ImageRef | null; logoSize?: LogoSize; showName?: boolean };
+  footer: { blurb: string; note: string; showHours: boolean; showLogo?: boolean };
 };
 
 /** What the site does for its visitors: a shop (bag and delivery), a clinic (appointments), a bakery (orders to collect). */
@@ -165,6 +245,8 @@ export type SiteDoc = {
   vertical: Vertical;
   tokens: Tokens;
   chrome: SiteChrome;
+  /** The site's icon in browser tabs and on phones' home screens: an uploaded picture, square at best. */
+  icon?: ImageRef | null;
   pages: DocPage[];
 };
 
@@ -180,7 +262,7 @@ export type SectionDef = {
   type: string;
   label: string;
   description: string;
-  group: "Intro" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action";
+  group: "Intro" | "Basic" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action" | "Your modules";
   fields: readonly FieldDef[];
   layouts: readonly { value: string; label: string }[];
   fresh: () => Record<string, unknown>;
@@ -507,6 +589,328 @@ export const SECTIONS = {
     layouts: LAYOUT(["band", "A coloured band"], ["card", "A card"], ["split", "Beside a picture"]),
     fresh: () => ({ heading: "Ready when you are", body: "", primary: A("Get in touch", "/"), secondary: null, image: null }),
   },
+
+  // Elementor's basic elements (owner, 6 Dec 2026 — "check all features Elementor has and let's have all of them";
+  // docs/notes/sites-elementor-gaps.md). Drawn by src/components/sites/studio/elements.tsx.
+  picture: {
+    type: "picture",
+    label: "Picture",
+    description: "One picture on its own, with a caption and, if you like, a link.",
+    group: "Basic",
+    fields: [
+      { key: "image", label: "Picture", kind: "image", required: true },
+      { key: "caption", label: "Caption", kind: "text", max: 200 },
+      { key: "href", label: "Goes to when clicked (optional)", kind: "text", max: 300, check: "href", help: "A page of your site, like /about, or a full address." },
+    ],
+    layouts: LAYOUT(["contained", "Across the page"], ["banner", "A wide strip"], ["small", "Small, in the middle"]),
+    fresh: () => ({ image: null, caption: "", href: "" }),
+  },
+  video: {
+    type: "video",
+    label: "Video",
+    description: "A YouTube or Vimeo video, played on the page. YouTube's privacy-enhanced player sets no cookies until it plays.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      { key: "video", label: "Video address", kind: "text", max: 300, required: true, check: "video", help: "Copy it from YouTube or Vimeo: Share, then Copy link." },
+      { key: "caption", label: "Caption", kind: "text", max: 200 },
+    ],
+    layouts: LAYOUT(["wide", "Under the words"], ["side", "Beside the words"]),
+    fresh: () => ({ eyebrow: "", heading: "", intro: "", video: "", caption: "" }),
+  },
+  map: {
+    type: "map",
+    label: "Map",
+    description: "A Google map of where you are, with a link for directions.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      { key: "place", label: "Address or place", kind: "text", max: 300, help: "Leave it empty to show the address in your business details." },
+      { key: "height", label: "Height", kind: "select", options: LAYOUT(["m", "Medium"], ["s", "Short"], ["l", "Tall"]) },
+    ],
+    layouts: LAYOUT(["wide", "Across the page"], ["side", "Beside the words"]),
+    fresh: () => ({ eyebrow: "", heading: "Find us", intro: "", place: "", height: "m" }),
+  },
+  socialLinks: {
+    type: "socialLinks",
+    label: "Social links",
+    description: "Links to your pages on Instagram, Facebook, YouTube, WhatsApp and the like.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading("Heading (optional)"),
+      {
+        key: "profiles",
+        label: "Links",
+        kind: "list",
+        itemLabel: "Link",
+        maxItems: 12,
+        minItems: 1,
+        fields: [
+          { key: "network", label: "Where", kind: "select", options: SOCIAL_NETWORKS.map((n) => ({ value: n, label: SOCIAL_LABELS[n] })) },
+          { key: "href", label: "Address", kind: "text", max: 300, required: true, check: "href", help: "The full address, like https://instagram.com/yourshop. Email: mailto:you@shop.in. Phone: tel:+919800000000." },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["icons", "Round icons"], ["names", "Icons with names"]),
+    fresh: () => ({ eyebrow: "", heading: "", profiles: [{ network: "instagram", href: "" }] }),
+  },
+  buttons: {
+    type: "buttons",
+    label: "Buttons",
+    description: "One button or a few in a row, each going to a page or an address.",
+    group: "Basic",
+    fields: [
+      {
+        key: "buttons",
+        label: "Buttons",
+        kind: "list",
+        itemLabel: "Button",
+        maxItems: 4,
+        minItems: 1,
+        fields: [
+          { key: "action", label: "Button", kind: "action", required: true },
+          { key: "look", label: "Look", kind: "select", options: LAYOUT(["filled", "Filled"], ["outline", "Outlined"]) },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["row", "In a row"], ["stack", "One under another"]),
+    fresh: () => ({ buttons: [{ action: A("Get in touch", "/"), look: "filled" }] }),
+  },
+  divider: {
+    type: "divider",
+    label: "Space or line",
+    description: "Room between sections, with a line or without. Make it taller or shorter under Style, Space.",
+    group: "Basic",
+    fields: [],
+    layouts: LAYOUT(["space", "Space only"], ["line", "A line"], ["short", "A short line in the middle"], ["dots", "Three dots"]),
+    fresh: () => ({}),
+  },
+  stats: {
+    type: "stats",
+    label: "Numbers",
+    description: "A few numbers that say something true about you: years open, customers served. They count up as they come into view.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading("Heading (optional)"),
+      {
+        key: "numbers",
+        label: "Numbers",
+        kind: "list",
+        itemLabel: "Number",
+        maxItems: 6,
+        minItems: 1,
+        fields: [
+          { key: "value", label: "Number", kind: "text", max: 20, required: true, help: "As it should read: 12, 1,200+, 98%, 4.8." },
+          { key: "label", label: "What it counts", kind: "text", max: 80, required: true },
+        ],
+      },
+      { key: "countUp", label: "Count up as they come into view", kind: "toggle" },
+    ],
+    layouts: LAYOUT(["row", "In a row"], ["cards", "On cards"]),
+    fresh: () => ({ eyebrow: "", heading: "", numbers: [{ value: "10", label: "Years open" }], countUp: true }),
+  },
+  testimonials: {
+    type: "testimonials",
+    label: "Testimonials",
+    description: "What customers said about you, in their own words. Only real words from real customers, shown with their permission.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading(),
+      {
+        key: "reviews",
+        label: "Testimonials",
+        kind: "list",
+        itemLabel: "Testimonial",
+        maxItems: 9,
+        minItems: 1,
+        fields: [
+          { key: "quote", label: "What they said", kind: "text", max: 600, multiline: true, required: true },
+          { key: "name", label: "Their name", kind: "text", max: 80, required: true },
+          { key: "detail", label: "A line about them", kind: "text", max: 80, help: "Where they're from, or what they came for." },
+          { key: "photo", label: "Their photo", kind: "image" },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["cards", "Cards side by side"], ["stack", "One under another"], ["rail", "A row that scrolls"]),
+    fresh: () => ({ eyebrow: "", heading: "What customers say", reviews: [{ quote: "", name: "", detail: "", photo: null }] }),
+  },
+  iconList: {
+    type: "iconList",
+    label: "Icon list",
+    description: "Short lines, each with an icon: what's included, why choose you, opening details.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading("Heading (optional)"),
+      {
+        key: "items",
+        label: "Lines",
+        kind: "list",
+        itemLabel: "Line",
+        maxItems: 16,
+        minItems: 1,
+        fields: [
+          { key: "icon", label: "Icon", kind: "icon" },
+          { key: "text", label: "Line", kind: "text", max: 160, required: true },
+          { key: "href", label: "Goes to (optional)", kind: "text", max: 300, check: "href" },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["one", "One column"], ["two", "Two columns"], ["inline", "In a row"]),
+    fresh: () => ({ eyebrow: "", heading: "", items: [{ icon: "check", text: "A line", href: "" }] }),
+  },
+  logos: {
+    type: "logos",
+    label: "Logos",
+    description: "Logos of brands you stock, clients you work for or places that featured you.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading("Heading (optional)"),
+      {
+        key: "logos",
+        label: "Logos",
+        kind: "list",
+        itemLabel: "Logo",
+        maxItems: 12,
+        minItems: 1,
+        fields: [
+          { key: "image", label: "Logo", kind: "image", required: true },
+          { key: "href", label: "Goes to (optional)", kind: "text", max: 300, check: "href" },
+        ],
+      },
+      { key: "grey", label: "In grey until pointed at", kind: "toggle" },
+    ],
+    layouts: LAYOUT(["row", "In a row"], ["grid", "In a grid"]),
+    fresh: () => ({ eyebrow: "", heading: "", logos: [{ image: null, href: "" }], grey: false }),
+  },
+  tabs: {
+    type: "tabs",
+    label: "Tabs",
+    description: "Several pieces of text in one place, one shown at a time: visitors pick a tab to read it.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading(),
+      {
+        key: "tabs",
+        label: "Tabs",
+        kind: "list",
+        itemLabel: "Tab",
+        maxItems: 8,
+        minItems: 1,
+        fields: [
+          { key: "title", label: "Tab name", kind: "text", max: 40, required: true },
+          { key: "body", label: "Text", kind: "text", max: 2000, multiline: true, required: true },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["top", "Tabs above"], ["side", "Tabs beside"]),
+    fresh: () => ({ eyebrow: "", heading: "", tabs: [{ title: "First tab", body: "" }] }),
+  },
+  progress: {
+    type: "progress",
+    label: "Progress bars",
+    description: "Bars that fill to a share: how far a project is, or how much of something.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading("Heading (optional)"),
+      {
+        key: "bars",
+        label: "Bars",
+        kind: "list",
+        itemLabel: "Bar",
+        maxItems: 10,
+        minItems: 1,
+        fields: [
+          { key: "label", label: "Label", kind: "text", max: 60, required: true },
+          { key: "percent", label: "How full", kind: "select", options: Array.from({ length: 20 }, (_, i) => String((i + 1) * 5)).map((v) => ({ value: v, label: `${v}%` })) },
+        ],
+      },
+    ],
+    layouts: LAYOUT(["bars", "Bars"], ["thin", "Thin bars"]),
+    fresh: () => ({ eyebrow: "", heading: "", bars: [{ label: "A bar", percent: "50" }] }),
+  },
+  notice: {
+    type: "notice",
+    label: "Notice",
+    description: "A box that stands out: a holiday closure, a change of hours, an offer.",
+    group: "Basic",
+    fields: [
+      { key: "kind", label: "Kind", kind: "select", options: LAYOUT(["info", "For information"], ["success", "Good news"], ["warning", "Please note"], ["important", "Important"]) },
+      { key: "heading", label: "Heading", kind: "text", max: 120, required: true },
+      { key: "body", label: "Text", kind: "text", max: 400, multiline: true },
+      { key: "action", label: "Button", kind: "action" },
+    ],
+    layouts: LAYOUT(["box", "A box"], ["bar", "A band across"]),
+    fresh: () => ({ kind: "info", heading: "A notice", body: "", action: null }),
+  },
+  slider: {
+    type: "slider",
+    label: "Slideshow",
+    description: "Pictures one after another, each with words and a button if you like. Visitors move through them; they can also move on by themselves.",
+    group: "Basic",
+    fields: [
+      {
+        key: "slides",
+        label: "Slides",
+        kind: "list",
+        itemLabel: "Slide",
+        maxItems: 8,
+        minItems: 1,
+        fields: [
+          { key: "image", label: "Picture", kind: "image", required: true },
+          { key: "title", label: "Heading", kind: "text", max: 120 },
+          { key: "text", label: "Text", kind: "text", max: 240, multiline: true },
+          { key: "action", label: "Button", kind: "action" },
+        ],
+      },
+      { key: "autoplay", label: "Move on by itself every few seconds", kind: "toggle" },
+    ],
+    layouts: LAYOUT(["wide", "Across the page"], ["contained", "Inside the page"]),
+    fresh: () => ({ slides: [{ image: null, title: "", text: "", action: null }], autoplay: false }),
+  },
+  priceTable: {
+    type: "priceTable",
+    label: "Price table",
+    description: "Plans or packages side by side, each with its price, what's included and a button.",
+    group: "Basic",
+    fields: [
+      eyebrow,
+      heading(),
+      intro,
+      {
+        key: "plans",
+        label: "Plans",
+        kind: "list",
+        itemLabel: "Plan",
+        maxItems: 4,
+        minItems: 1,
+        fields: [
+          { key: "name", label: "Name", kind: "text", max: 40, required: true },
+          { key: "price", label: "Price", kind: "text", max: 30, required: true, help: "As it should read: ₹1,499, From ₹999, Free." },
+          { key: "period", label: "For", kind: "text", max: 30, help: "A month, a session, once. Leave empty for none." },
+          { key: "summary", label: "A line about it", kind: "text", max: 160 },
+          { key: "features", label: "What's included", kind: "text", max: 800, multiline: true, help: "One on each line." },
+          { key: "action", label: "Button", kind: "action" },
+          { key: "featured", label: "Mark it as the one to pick", kind: "toggle" },
+        ],
+      },
+      { key: "note", label: "Small print", kind: "text", max: 200 },
+    ],
+    layouts: LAYOUT(["cards", "Cards side by side"], ["list", "A list"]),
+    fresh: () => ({ eyebrow: "", heading: "Prices", intro: "", plans: [{ name: "Basic", price: "", period: "", summary: "", features: "", action: null, featured: false }], note: "" }),
+  },
+  /** Reservations and Digital menu, shown only where the module is installed (./business-sections.ts). */
+  ...BUSINESS_SECTIONS,
 } as const satisfies Record<string, SectionDef>;
 
 export type SectionType = keyof typeof SECTIONS;
@@ -549,6 +953,7 @@ export function cleanImage(raw: unknown): ImageRef | null {
   const alt = str(raw.alt, 200);
   const focus = oneOf(raw.focus, IMAGE_FOCUS);
   if (typeof raw.art === "string" && ART_KEY.test(raw.art)) return { art: raw.art, alt, ...(focus ? { focus } : {}) };
+  if (typeof raw.media === "string" && PICTURE_ID.test(raw.media)) return { media: raw.media, alt, ...(focus ? { focus } : {}) };
   const src = typeof raw.src === "string" ? raw.src.trim() : "";
   if (src && src.length <= 1000 && /^https:\/\/[^\s"'<>\\]+$/.test(src)) {
     try {
@@ -567,6 +972,8 @@ function cleanField(f: FieldDef, raw: unknown, mode: ValidationMode, path: strin
     case "text": {
       const v = f.multiline ? (typeof raw === "string" ? raw.replace(CONTROL, "").replace(/\r\n?/g, "\n").trim().slice(0, f.max) : "") : str(raw, f.max).replace(/\n/g, " ");
       if (f.required && !v && mode === "publish") issue(`${f.label} is empty.`);
+      if (v && mode === "publish" && f.check === "href" && !cleanHref(v)) issue("This link can't be used. Give a page of the site, like /about, or a full address starting https://.");
+      if (v && mode === "publish" && f.check === "video" && !videoEmbed(v)) issue("That isn't a YouTube or Vimeo video address. On the video, choose Share, then Copy link.");
       return v;
     }
     case "lines": {
@@ -575,7 +982,7 @@ function cleanField(f: FieldDef, raw: unknown, mode: ValidationMode, path: strin
     }
     case "image": {
       const img = cleanImage(raw);
-      if (raw != null && !img && mode === "publish") issue("This picture can't be used. Pick one of the drawings or an https picture.");
+      if (raw != null && !img && mode === "publish") issue("This picture can't be used. Pick one of your pictures, a drawing or an https picture.");
       if (f.required && !img && mode === "publish") issue(`${f.label} is missing.`);
       if (img && !img.alt && mode === "publish") issue("Say in a few words what the picture shows, for people who can't see it.");
       return img;
@@ -656,6 +1063,10 @@ export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   if (width) out.width = width;
   if (layout) out.layout = layout;
   if (headingFont) out.headingFont = headingFont;
+  const bgImage = cleanImage(o.bgImage);
+  const overlay = oneOf(o.overlay, OVERLAYS);
+  if (bgImage) out.bgImage = { ...bgImage, alt: "" };
+  if (bgImage && overlay) out.overlay = overlay;
   const tablet = cleanResponsive(o.tablet);
   const mobile = cleanResponsive(o.mobile);
   if (Object.keys(tablet).length) out.tablet = tablet;
@@ -689,6 +1100,8 @@ function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
   const ft = isObj(o.footer) ? o.footer : {};
   const action = isObj(h.action) && str(h.action.label, 40) && cleanHref(h.action.href) ? { label: str(h.action.label, 40), href: cleanHref(h.action.href)! } : null;
   const fallback: HeaderStyle = vertical === "store" ? "editorial" : vertical === "clinic" ? "clinic" : "bakery";
+  const logo = logoImage(h.logo);
+  const logoSize = oneOf(h.logoSize, LOGO_SIZES);
   return {
     header: {
       style: oneOf(h.style, ["editorial", "clinic", "bakery"] as const) ?? fallback,
@@ -696,9 +1109,19 @@ function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
       showAnnouncement: h.showAnnouncement === true,
       action,
       sticky: h.sticky !== false,
+      ...(logo ? { logo } : {}),
+      ...(logo && logoSize && logoSize !== "m" ? { logoSize } : {}),
+      ...(logo && h.showName === false ? { showName: false } : {}),
     },
-    footer: { blurb: str(ft.blurb, 300), note: str(ft.note, 200), showHours: ft.showHours !== false },
+    footer: { blurb: str(ft.blurb, 300), note: str(ft.note, 200), showHours: ft.showHours !== false, ...(logo && ft.showLogo === true ? { showLogo: true } : {}) },
   };
+}
+
+/** A logo or site icon: never cropped (no focus), and its words are the site's name wherever it is drawn. */
+function logoImage(raw: unknown): ImageRef | null {
+  const img = cleanImage(raw);
+  // A drawing is a picture of a thing, not a business's mark: a logo is an uploaded picture or one at an https address.
+  return img && !img.art ? { ...(img.media ? { media: img.media } : { src: img.src }), alt: "" } : null;
 }
 
 /** A page's address problem, or null. As version 1's, plus "products" style prefixes for product pages. */
@@ -728,6 +1151,9 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
   const vertical = oneOf(o.vertical, VERTICALS) ?? "store";
   const tokens = cleanTokens(o.tokens, issues);
   const chrome = cleanChrome(o.chrome, vertical);
+  // The site icon is one of the business's own pictures: a drawing or another site's file would be a stranger's icon.
+  const iconRaw = logoImage(o.icon);
+  const icon = iconRaw?.media ? iconRaw : null;
 
   const rawPages = Array.isArray(o.pages) ? o.pages : [];
   if (rawPages.length > MAX_PAGES) issues.push({ path: "pages", message: `A site has at most ${MAX_PAGES} pages.` });
@@ -780,7 +1206,7 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
   if (!slugs.has("home")) issues.push({ path: "pages", message: "A website needs a front page (home)." });
   if (pages.filter((p) => p.kind === "product").length > 1) issues.push({ path: "pages", message: "A site has one product page design." });
 
-  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, pages };
+  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, ...(icon ? { icon } : {}), pages };
   return issues.length ? { ok: false, value, issues } : { ok: true, value, issues };
 }
 

@@ -107,6 +107,7 @@ import { CompanyLinks } from "@/components/companies/company-links";
 import { CompanyStageBadge } from "@/components/companies/company-stage-badge";
 import { CompanyRolesControl } from "@/components/companies/company-roles-control";
 import { ActivityPanelButton } from "@/components/activity/activity-panel-button";
+import { AssignmentHistoryButton } from "@/components/assignments/assignment-history-button";
 import { StatementCollectPanel } from "@/components/collect/statement-collect-panel";
 import { formatCompanyId } from "@/lib/order-id";
 import { activityGroupsFor } from "@/lib/activity/timeline";
@@ -147,7 +148,8 @@ import { CompanyFeedback } from "@/components/companies/company-feedback";
 import { CompanyMarketing } from "@/components/companies/company-marketing";
 import { TicketsTable } from "@/components/tickets/tickets-table";
 import { TaskList } from "@/components/tasks/task-list";
-import { getRenewalStatus } from "@/lib/renewals";
+import { getRenewalStatus, renewalFulfilled } from "@/lib/renewals";
+import { RenewalOrderLine } from "@/components/renewals/renewal-order-note";
 import { formatOrderId } from "@/lib/order-id";
 import { companyPath, leadPath } from "@/lib/record-links";
 import { paymentTermsLabels } from "@/lib/gst";
@@ -592,16 +594,17 @@ export async function CompanyDetail({
   /**
    * Where each subscription stands on the Renewals tab (owner, 14 Nov 2026): renewed when a later order took it on — the
    * renewal's own link, or, for history brought across from an old system without one, a later order for the same item
-   * starting within a month of its end — else by its end date, as the badge says.
+   * starting within a month of its end — else by its end date, as the badge says. Either way only once that order is
+   * fulfilled (owner, 6 Dec 2026): one waiting for approval or to be fulfilled hasn't renewed anything yet.
    */
   const RENEWAL_GAP_MS = 31 * 86_400_000;
   const renewalStanding = (p: (typeof subscriptionProducts)[number]): RenewalStanding => {
     const end = p.endDate ? new Date(p.endDate).getTime() : null;
     const takenOn =
-      !!p.renewedBy ||
+      (!!p.renewedBy && renewalFulfilled(p.renewedBy.orderStatus)) ||
       (end !== null &&
         subscriptionProducts.some(
-          (q) => q.id !== p.id && q.itemId === p.itemId && q.startDate && new Date(q.startDate).getTime() >= end - RENEWAL_GAP_MS && (!p.startDate || new Date(q.startDate).getTime() > new Date(p.startDate).getTime()),
+          (q) => q.id !== p.id && renewalFulfilled(q.orderStatus) && q.itemId === p.itemId && q.startDate && new Date(q.startDate).getTime() >= end - RENEWAL_GAP_MS && (!p.startDate || new Date(q.startDate).getTime() > new Date(p.startDate).getTime()),
         ));
     if (takenOn) return "renewed";
     const key = getRenewalStatus(p.endDate).key;
@@ -1222,7 +1225,11 @@ export async function CompanyDetail({
             )}
 
             <Card>
-              <CardHeader className="text-sm font-medium text-text">Record info</CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 text-sm font-medium text-text">
+                Record info
+                {/* Who looked after it, and when that changed (owner, 6 Dec 2026 — src/lib/assignments/history.ts). */}
+                <AssignmentHistoryButton kind="company" id={company.id} zone={clock.zone} />
+              </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="text-muted">Source</span>
@@ -1488,11 +1495,7 @@ export async function CompanyDetail({
                           <td className="px-4 py-2.5 text-muted">{formatCalendarDay(p.endDate)}</td>
                           <td className="px-4 py-2.5">
                             {standing === "renewed" ? <Badge tone="blue">Renewed</Badge> : <Badge tone={status.tone}>{status.label}</Badge>}
-                            {p.renewedBy && (
-                              <span className="mt-0.5 block text-[11px] text-success">
-                                Renewed — {formatOrderId(p.renewedBy.orderSeq)}
-                              </span>
-                            )}
+                            {p.renewedBy && <RenewalOrderLine order={p.renewedBy} />}
                           </td>
                           <td className="px-4 py-2.5">
                             <div className="flex items-center justify-end gap-1">

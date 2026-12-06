@@ -26,6 +26,8 @@ import {
   RENEWAL_STAGES,
   SETTABLE_RENEWAL_STAGES,
   deriveRenewalStage,
+  renewalFulfilled,
+  renewalOrderNote,
   resolveRenewalStage,
   type RenewalSignals,
 } from "../src/lib/renewals";
@@ -65,7 +67,7 @@ internals._load = function (this: unknown, request: string, parent: unknown, isM
   return originalLoad.call(this, request, parent, isMain);
 } as typeof originalLoad;
 
-const none: RenewalSignals = { renewed: false, quoted: false, contacted: false, taskRaised: false };
+const none: RenewalSignals = { renewed: false, ordered: false, quoted: false, contacted: false, taskRaised: false };
 const inr = (n: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(n);
 
@@ -81,8 +83,13 @@ async function main() {
     deriveRenewalStage({ ...none, taskRaised: true, contacted: true, quoted: true }) === "QUOTED",
   );
   ok(
-    "the renewal itself beats everything",
-    deriveRenewalStage({ renewed: true, quoted: true, contacted: true, taskRaised: true }) === "RENEWED",
+    "a renewal order punched beats a quote, as Order raised",
+    deriveRenewalStage({ ...none, quoted: true, contacted: true, ordered: true }) === "ORDERED",
+    "waiting for approval or to be fulfilled is not renewed yet (owner, 6 Dec 2026)",
+  );
+  ok(
+    "the renewal fulfilled beats everything",
+    deriveRenewalStage({ renewed: true, ordered: true, quoted: true, contacted: true, taskRaised: true }) === "RENEWED",
   );
   ok(
     "progress is a high-water mark, not a timeline",
@@ -103,7 +110,14 @@ async function main() {
     "it is doing no work, and calling it manual would credit a person with what the record says anyway",
   );
 
-  const overtaken = resolveRenewalStage({ override: "LOST", signals: { ...none, renewed: true } });
+  const ordered = resolveRenewalStage({ override: "LOST", signals: { ...none, ordered: true } });
+  ok(
+    "a pinned LOST does not survive a renewal order being punched either",
+    ordered.key === "ORDERED" && ordered.source === "auto" && ordered.supersededManual === "LOST",
+    `${ordered.key} — the order is a fact even before it is fulfilled`,
+  );
+
+  const overtaken = resolveRenewalStage({ override: "LOST", signals: { ...none, ordered: true, renewed: true } });
   ok(
     "a pinned LOST does not survive the renewal being punched",
     overtaken.key === "RENEWED" && overtaken.source === "auto",
@@ -124,9 +138,17 @@ async function main() {
     SETTABLE_RENEWAL_STAGES.map((s) => s.key).join(", "),
   );
   ok(
-    "every stage the enum can hold has a label",
-    RENEWAL_STAGES.length === 8 && RENEWAL_STAGES.every((s) => s.label.length > 0),
+    "every stage has a label: the enum's eight and Order raised, which is only ever worked out",
+    RENEWAL_STAGES.length === 9 && RENEWAL_STAGES.every((s) => s.label.length > 0) && RENEWAL_STAGES.some((s) => s.key === "ORDERED" && !s.manualOnly),
     `${RENEWAL_STAGES.length} stages`,
+  );
+  ok(
+    "a renewal order says where it is, and Renewed only once fulfilled",
+    renewalOrderNote({ orderSeq: 7, orderStatus: "PENDING_APPROVAL" }).text.startsWith("Awaiting approval") &&
+      renewalOrderNote({ orderSeq: 7, orderStatus: "APPROVED" }).text.startsWith("Approved, not fulfilled") &&
+      renewalOrderNote({ orderSeq: 7, orderStatus: "PROCESSING" }).text.startsWith("Approved, not fulfilled") &&
+      renewalOrderNote({ orderSeq: 7, orderStatus: "FULFILLED" }).text.startsWith("Renewed") &&
+      !renewalFulfilled("APPROVED") && renewalFulfilled("FULFILLED"),
   );
 
   section("Deriving the party from the site");
@@ -345,15 +367,24 @@ async function main() {
 
     const afterRenewal = await stageOf(order.id);
     ok(
-      "punching the renewal overrides a pinned LOST",
-      afterRenewal?.key === "RENEWED" && afterRenewal?.source === "auto",
-      `${afterRenewal?.key} — the column must not say Lost beside a live renewal order`,
+      "punching the renewal overrides a pinned LOST, as Order raised while it waits for approval",
+      afterRenewal?.key === "ORDERED" && afterRenewal?.source === "auto",
+      `${afterRenewal?.key} — the column must not say Lost beside a live renewal order, nor Renewed before it is fulfilled`,
     );
     ok(
       "  and the overtaken pin is still reported",
       afterRenewal?.supersededManual === "LOST",
       "so the discrepancy is explained rather than silently contradicting whoever set it",
     );
+    const waiting = (await listRenewalsPaged({ page: 1, pageSize: 200 })).rows.find((r) => r.id === order.id);
+
+    await db.companyProduct.update({ where: { id: renewal.id }, data: { orderStatus: "APPROVED" } });
+    const approved = await stageOf(order.id);
+    ok("  still Order raised once approved, not yet fulfilled", approved?.key === "ORDERED", approved?.key);
+
+    await db.companyProduct.update({ where: { id: renewal.id }, data: { orderStatus: "FULFILLED" } });
+    const fulfilled = await stageOf(order.id);
+    ok("  and Renewed once the renewal order is fulfilled", fulfilled?.key === "RENEWED" && fulfilled?.supersededManual === "LOST", fulfilled?.key);
 
     const quoteAfterRenewal = await createProposalFromRenewal({ companyProductId: order.id });
     ok(
@@ -390,6 +421,16 @@ async function main() {
     const html = markup();
     ok("the table has a Stage column", />Stage</.test(html), "added to the registry and to the table");
     ok("  showing the stage for the row", html.includes("Renewed"), "this row has been renewed by now");
+    if (waiting) {
+      const pending = renderToStaticMarkup(
+        createElement(RenewalsTable, { renewals: [waiting] as never, users: [], can: { stage: true, renew: true, email: true, proposal: true, call: false } }),
+      );
+      ok(
+        "a renewal order waiting for approval says so, not Renewed",
+        pending.includes("Awaiting approval —") && pending.includes("Order raised") && !pending.includes("Renewed —"),
+        "the owner, 6 Dec 2026: punched is not renewed",
+      );
+    } else ok("a renewal order waiting for approval says so, not Renewed", false, "the row wasn't listed while it waited");
 
     const notRenewed = markup({ renewedBy: null });
     ok(

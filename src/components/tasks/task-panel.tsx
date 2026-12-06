@@ -175,9 +175,17 @@ export function TaskPanel({ taskId, onClose, options }: { taskId: string; onClos
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <Meta label="Assigned to">
             {panel.assignedTo ? (
-              <span className="flex items-center gap-2">
-                <Avatar user={panel.assignedTo} size="xs" />
-                {panel.assignedTo.name}
+              // Shared with others besides (owner, 6 Dec 2026): everybody, the main assignee first.
+              <span className="flex flex-col gap-1">
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {[panel.assignedTo, ...panel.coAssignees.map((c) => c.user)].map((p) => (
+                    <span key={p.id} className="flex items-center gap-2">
+                      <Avatar user={p} size="xs" />
+                      {p.name}
+                    </span>
+                  ))}
+                </span>
+                {panel.coAssignees.length > 0 && <span className="text-[11px] text-subtle">Shared — any of them can move it along; done by one, it&apos;s done for all.</span>}
               </span>
             ) : (
               <span className="text-subtle">Nobody yet</span>

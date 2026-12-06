@@ -1,10 +1,10 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, X } from "lucide-react";
-import type { LeadSource } from "@prisma/client";
 import { quickCreateLead } from "@/actions/quick-lead";
+import { leadSourceOptions } from "@/actions/lead-sources";
 import { findCompanyMatches, searchCustomerOptions } from "@/actions/company";
 import { searchItemOptions } from "@/actions/item";
 import { Dialog } from "@/components/ui/dialog";
@@ -13,7 +13,7 @@ import { Input, Label, Select } from "@/components/ui/input";
 import { CompanyCombobox, type CompanyComboOption } from "@/components/ui/company-combobox";
 import { ItemCombobox, type ItemComboOption } from "@/components/items/item-combobox";
 import { toast } from "@/components/ui/toast";
-import { LEAD_SOURCE_LABELS, LEAD_SOURCE_VALUES } from "@/lib/leads/source";
+import { BUILT_IN_SOURCE_PICKS, LEAD_SOURCE_VALUES, builtInSourceId, startingSourceId, type LeadSourcePick } from "@/lib/leads/source";
 import { leadPath } from "@/lib/record-links";
 
 /**
@@ -24,12 +24,15 @@ import { leadPath } from "@/lib/record-links";
 
 const LAST_SOURCE = "deskzo.quickLead.source";
 
-const readSource = (): LeadSource => {
+// The source last used here: one from the workspace's list (Settings › Lead sources) by its id, or — kept before the list —
+// a channel, read as that channel's own source.
+const readSource = (): string => {
   try {
     const kept = localStorage.getItem(LAST_SOURCE);
-    return kept && (LEAD_SOURCE_VALUES as string[]).includes(kept) ? (kept as LeadSource) : "CALLING";
+    if (!kept) return builtInSourceId("CALLING");
+    return (LEAD_SOURCE_VALUES as string[]).includes(kept) ? builtInSourceId(kept as (typeof LEAD_SOURCE_VALUES)[number]) : kept;
   } catch {
-    return "CALLING";
+    return builtInSourceId("CALLING");
   }
 };
 
@@ -44,7 +47,9 @@ export function QuickLeadDialog({ open, onClose, withProducts }: { open: boolean
   const [companyNote, setCompanyNote] = useState<string | null>(null);
   const [person, setPerson] = useState({ name: "", phone: "", email: "" });
   const [title, setTitle] = useState("");
-  const [source, setSource] = useState<LeadSource>(readSource);
+  // The workspace's sources switched on, loaded when the dialog opens; Deskzo's own until then.
+  const [sources, setSources] = useState<LeadSourcePick[]>(BUILT_IN_SOURCE_PICKS);
+  const [sourceId, setSourceId] = useState<string>(readSource);
   const [products, setProducts] = useState<ProductRow[]>([{ key: 0, item: null, quantity: "1" }]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -52,6 +57,23 @@ export function QuickLeadDialog({ open, onClose, withProducts }: { open: boolean
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const busy = useRef(false);
   const nextKey = useRef(1);
+
+  useEffect(() => {
+    let live = true;
+    leadSourceOptions().then(
+      (list) => {
+        if (!live || list.length === 0) return;
+        setSources(list);
+        // One switched off or deleted since it was last used gives way to the list's own Outbound call, or its first.
+        setSourceId((id) => (list.some((s) => s.id === id) ? id : startingSourceId(list, "CALLING")));
+      },
+      // Deskzo's own, as before: the server still checks whichever is sent.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const reset = () => {
     setCompany(null);
@@ -72,7 +94,7 @@ export function QuickLeadDialog({ open, onClose, withProducts }: { open: boolean
     busy.current = true;
     setSaving(true);
     try {
-      localStorage.setItem(LAST_SOURCE, source);
+      localStorage.setItem(LAST_SOURCE, sourceId);
     } catch {}
     const result = await quickCreateLead({
       companyId: company?.id ?? "",
@@ -81,7 +103,9 @@ export function QuickLeadDialog({ open, onClose, withProducts }: { open: boolean
       phone: person.phone,
       email: person.email,
       title,
-      source,
+      // The channel it counts as goes too; the server takes it from the source.
+      source: sources.find((s) => s.id === sourceId)?.kind ?? "OTHER",
+      sourceOptionId: sourceId,
       requirements: products.filter((p) => p.item).map((p) => ({ itemId: p.item!.id, quantity: Number(p.quantity) || 1 })),
       requestId,
     }).catch(() => ({ ok: false as const, error: "Couldn't save just now — try again." }));
@@ -217,10 +241,10 @@ export function QuickLeadDialog({ open, onClose, withProducts }: { open: boolean
 
         <div className="space-y-1.5">
           <Label htmlFor={`${ids}-source`}>Source</Label>
-          <Select id={`${ids}-source`} value={source} onChange={(e) => setSource(e.target.value as LeadSource)}>
-            {LEAD_SOURCE_VALUES.map((s) => (
-              <option key={s} value={s}>
-                {LEAD_SOURCE_LABELS[s]}
+          <Select id={`${ids}-source`} value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+            {sources.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
               </option>
             ))}
           </Select>

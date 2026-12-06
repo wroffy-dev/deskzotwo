@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AI_SEARCH_AGENTS, AI_TRAINING_AGENTS, closedRobotsRules, SEO_AGENTS, type RobotsRule } from "@/lib/seo/crawlers";
 import { rupees, type Product, type SiteData } from "@/lib/sites/studio/data";
-import { pageHref, type DocPage, type Section, type SiteDoc } from "@/lib/sites/studio/schema";
+import { mediaPath, pageHref, type DocPage, type ImageRef, type Section, type SiteDoc } from "@/lib/sites/studio/schema";
 
 /**
  * What search engines and AI answer engines read on a published version-2 site (owner, 5 Dec 2026: "SEO + GEO + AEO
@@ -35,6 +35,30 @@ function leadText(page: DocPage): string {
   return [str(first.props.body), str(first.props.intro), str(first.props.text)].find(Boolean) ?? "";
 }
 
+/**
+ * A picture's full address, for link previews and structured data: an uploaded picture on the site's own host, or the
+ * business's https picture. Drawings have none: they're the design's, not the business's.
+ */
+export function pictureUrl(origin: string, image: ImageRef | null | undefined): string | null {
+  if (!image) return null;
+  if (image.media) return `${origin}${mediaPath(image.media)}`;
+  return image.src ?? null;
+}
+
+const asImage = (v: unknown): ImageRef | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as ImageRef) : null);
+
+/** The picture a link to the page shows: the product's, else the page's first own picture, else the logo. */
+function shareImage(doc: SiteDoc, page: DocPage, product: Product | null, origin: string): string | null {
+  const candidates: (ImageRef | null | undefined)[] = [product?.image];
+  for (const s of page.sections) if (!s.hidden) candidates.push(asImage(s.props.image), s.style.bgImage);
+  candidates.push(doc.chrome.header.logo);
+  for (const c of candidates) {
+    const url = pictureUrl(origin, c);
+    if (url) return url;
+  }
+  return null;
+}
+
 /** The sections that list the business's products: a product's breadcrumb goes through the page that has one. */
 const LISTS_PRODUCTS: ReadonlySet<string> = new Set(["productGrid", "collectionTiles", "menu"]);
 
@@ -64,15 +88,18 @@ export function studioMetadata(doc: SiteDoc, data: SiteData, page: DocPage, prod
   const url = pageUrl(at.origin, page, product);
   // Kept out of search engines by Website › Settings, as a site still on its sample details is.
   const indexed = !data.sample && !opts.searchHidden && !transactionalPage(page);
+  const image = shareImage(doc, page, product, at.origin);
+  // The site's own icon (owner, 6 Dec 2026); none at all rather than Deskzo's, which isn't the business's.
+  const icon = doc.icon?.media ? mediaPath(doc.icon.media) : null;
   return {
     title: { absolute: title },
     description,
     alternates: { canonical: url },
     robots: !indexed ? { index: false, follow: !data.sample } : { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
-    openGraph: { type: "website", url, title: pageTitle, description, siteName: doc.name, locale: "en_IN" },
-    twitter: { card: "summary", title: pageTitle, description },
+    openGraph: { type: "website", url, title: pageTitle, description, siteName: doc.name, locale: "en_IN", ...(image ? { images: [{ url: image }] } : {}) },
+    twitter: { card: image ? "summary_large_image" : "summary", title: pageTitle, description, ...(image ? { images: [image] } : {}) },
     formatDetection: { telephone: true, address: true, email: true },
-    icons: [],
+    icons: icon ? { icon: [{ url: icon }], apple: [{ url: icon }] } : [],
   };
 }
 
@@ -102,6 +129,7 @@ export function studioJsonLd(doc: SiteDoc, data: SiteData, page: DocPage, produc
     name: doc.name,
     url: home,
     ...(doc.chrome.footer.blurb ? { description: doc.chrome.footer.blurb } : {}),
+    ...(pictureUrl(at.origin, doc.chrome.header.logo) ? { logo: pictureUrl(at.origin, doc.chrome.header.logo) } : {}),
     ...(b.phone ? { telephone: b.phone } : {}),
     ...(b.email ? { email: b.email } : {}),
     ...(street || b.city ? { address: { "@type": "PostalAddress", ...(street ? { streetAddress: street } : {}), ...(b.area ? { addressLocality: b.city ? `${b.area}, ${b.city}` : b.area } : b.city ? { addressLocality: b.city } : {}), addressCountry: "IN" } } : {}),
@@ -124,7 +152,7 @@ export function studioJsonLd(doc: SiteDoc, data: SiteData, page: DocPage, produc
       "@type": "Product",
       name: product.name,
       description: [sentence(product.tagline), ...product.description].filter(Boolean).join(" "),
-      ...(product.image?.src ? { image: product.image.src } : {}),
+      ...(pictureUrl(at.origin, product.image) ? { image: pictureUrl(at.origin, product.image) } : {}),
       brand: { "@type": "Brand", name: doc.name },
       offers: {
         "@type": "Offer",

@@ -1,7 +1,6 @@
-import type { ReactNode } from "react";
 import { ArrowRight, ChevronDown, Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { productById, productsFor, rupees, type Person, type Service } from "@/lib/sites/studio/data";
-import { type Device, type Section, type SectionStyle, type SectionType, sectionDef } from "@/lib/sites/studio/schema";
+import { type Device, type Overlay, type Section, type SectionStyle, type SectionType, sectionDef } from "@/lib/sites/studio/schema";
 import { alignClasses, blockClasses, fadeClasses, headingClasses, hideClasses, isCentered, justifyClasses, onlyOnClasses, padClasses, toneVars, widthClass } from "@/components/sites/studio/style";
 import { action, Body, Btn, Buttons, Eyebrow, Frame, fld, Heading, HoursList, Icon, img, Inner, link, list, pageWith, ProductCard, productHref, str, type Ctx } from "@/components/sites/studio/ui";
 import { Picture } from "@/components/sites/studio/art";
@@ -11,6 +10,9 @@ import { Checkout } from "@/components/sites/studio/demo/checkout";
 import { Booking } from "@/components/sites/studio/demo/booking";
 import { Pickup } from "@/components/sites/studio/demo/pickup";
 import { EnquiryForm } from "@/components/sites/studio/demo/enquiry";
+import { Foot, Head, PAD, type Render } from "@/components/sites/studio/section-parts";
+import { ELEMENT_RENDER } from "@/components/sites/studio/elements";
+import { BUSINESS_RENDER } from "@/components/sites/studio/business";
 
 /**
  * Every section of a version-2 site, drawn from its props and style (src/lib/sites/studio/schema.ts SECTIONS) and the
@@ -18,43 +20,6 @@ import { EnquiryForm } from "@/components/sites/studio/demo/enquiry";
  * section's style over the site's tokens. In the editor (`c.editing`) each section carries `data-sid` and each field
  * `data-field`, which is how a click on the canvas selects it, and a section hidden somewhere stays in view, faded.
  */
-
-type Render = (c: Ctx, s: Section, first: boolean) => ReactNode;
-
-const PAD = { top: "l", bottom: "l" } as const;
-
-/** The heading block most sections open with: label, heading, introduction, and a button beside them if asked. */
-function Head({ c, s, size = "l", center, actionKey, as = "h2", className = "" }: { c: Ctx; s: Section; size?: "s" | "m" | "l" | "xl"; center?: boolean; actionKey?: string; as?: "h1" | "h2"; className?: string }) {
-  const p = s.props;
-  const eyebrow = str(p.eyebrow);
-  const heading = str(p.heading);
-  const intro = str(p.intro);
-  const btn = actionKey ? action(p[actionKey]) : null;
-  if (!eyebrow && !heading && !intro && !btn) return null;
-  const fallback = center ? "center" : "start";
-  return (
-    <div className={`flex flex-col gap-6 @3xl:flex-row @3xl:items-end @3xl:justify-between ${className}`}>
-      <div className={`max-w-3xl space-y-4 ${alignClasses(s.style, fallback)} ${blockClasses(s.style, fallback)}`}>
-        <Eyebrow c={c} text={eyebrow} />
-        <Heading c={c} as={as} text={heading} size={headingClasses(c.doc, s.style, size)} />
-        <Body c={c} text={intro} path="intro" className="text-lg" />
-      </div>
-      {btn && !isCentered(s.style, fallback) && <Btn c={c} a={btn} path={actionKey!} second className="shrink-0" />}
-    </div>
-  );
-}
-
-/** A button under a section's content, when the heading block didn't take it. */
-function Foot({ c, s, actionKey = "action", center }: { c: Ctx; s: Section; actionKey?: string; center?: boolean }) {
-  const btn = action(s.props[actionKey]);
-  if (!btn || !isCentered(s.style, center ? "center" : "start")) return null;
-  return (
-    <div className="mt-10 flex justify-center">
-      <Btn c={c} a={btn} path={actionKey} second />
-    </div>
-  );
-}
-
 
 /** A trimmed context for the parts that run in the visitor's browser: they don't need every page. */
 const lite = (c: Ctx): Ctx => ({ ...c, doc: { ...c.doc, pages: [] }, page: { ...c.page, sections: [] } });
@@ -1034,6 +999,8 @@ const RENDER: Record<SectionType, Render> = {
   faq,
   enquiryForm,
   cta,
+  ...ELEMENT_RENDER,
+  ...BUSINESS_RENDER,
 };
 
 /** The tone a section is drawn in when its style doesn't say: a call to action's band is the brand colour. */
@@ -1044,20 +1011,41 @@ function fallbackTone(s: Section): SectionStyle["tone"] {
 const DEVICE_NAMES: Record<Device, string> = { desktop: "desktop", tablet: "tablet", mobile: "phone" };
 
 /** One section, in its colours, hidden where its style says (faded instead, in the editor). */
+/** How dark a background picture's overlay is. */
+const OVERLAY_OPACITY: Record<Overlay, number> = { none: 0, light: 0.25, medium: 0.45, strong: 0.65 };
+
+/**
+ * A section's background picture (owner, 6 Dec 2026, as Elementor's classic background): behind everything in the
+ * section, cropped to cover it, darkened by the overlay so the words over it stay readable. Decorative: what it shows
+ * isn't said to screen readers.
+ */
+function Backdrop({ style, first }: { style: SectionStyle; first: boolean }) {
+  if (!style.bgImage) return null;
+  const opacity = OVERLAY_OPACITY[style.overlay ?? "medium"];
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <Picture image={style.bgImage} className="h-full w-full" eager={first} decorative />
+      {opacity > 0 && <div className="absolute inset-0" style={{ background: `rgba(0, 0, 0, ${opacity})` }} />}
+    </div>
+  );
+}
+
 export function SectionView({ c, s, first }: { c: Ctx; s: Section; first: boolean }) {
   if (s.hidden && !c.editing) return null;
   const render = RENDER[s.type];
   if (!render) return null;
+  const backdrop = !!s.style.bgImage;
   return (
     <section
       id={s.id}
       data-sid={c.editing ? s.id : undefined}
       data-type={c.editing ? s.type : undefined}
       aria-label={c.editing ? sectionDef(s.type).label : undefined}
-      className={`studio-tone relative ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
+      className={`studio-tone relative ${backdrop ? "isolate" : ""} ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
       style={toneVars(c.doc, s.style, fallbackTone(s))}
     >
-      {render(c, s, first)}
+      {backdrop && <Backdrop style={s.style} first={first} />}
+      {backdrop ? <div className="relative">{render(c, s, first)}</div> : render(c, s, first)}
       {c.editing && (s.hidden || (s.hideOn ?? []).length > 0) && (
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex gap-1.5">
           {s.hidden && <span className="rounded bg-black/75 px-2 py-1 text-xs font-medium text-white">Hidden everywhere</span>}

@@ -503,6 +503,7 @@ export type ModelDisposition = "archive" | "specification" | "excluded";
 export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition; reason: string }> = {
   Site: { disposition: "specification", reason: "The workspace's Deskzo Sites website (src/lib/sites): a design and its content as one document, with no counterpart in another CRM. Goes with the workspace's backups." },
   SiteRevision: { disposition: "archive", reason: "The website's published versions, frozen: history of what the public saw, exported to the archive bundle rather than migrated." },
+  SitePicture: { disposition: "specification", reason: "The workspace's website pictures (src/lib/sites/pictures.ts): logos, icons and pictures its website documents point at by id. Go with the websites." },
   SiteEnquiry: { disposition: "excluded", reason: "What a website's enquiry form sent, kept beside the lead it made so each website lists its own. The leads themselves travel, marked Website." },
   DigitalMenuItem: { disposition: "specification", reason: "Which items are on the Digital menu (src/lib/digital-menu), marked veg, non-veg or egg and sold out or not: the menu's setup, over the catalogue's own items." },
   TallySettings: { disposition: "specification", reason: "How the Tally export is set up (src/lib/tally): where the books are kept and which Tally company." },
@@ -642,6 +643,7 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
     reason:
       "The log of when this instance dumped itself, and to which folder on which machine. It describes the operation of this installation rather than the business — a target system has its own backups, and a filename plus a schema version means nothing over there. The dumps themselves are not in the database and never leave through an export.",
   },
+  AssignmentChange: { disposition: "archive", reason: "History: who looked after each company, customer and lead, and when that changed. Written by the database itself; archived with the audit log it is read beside, never migrated." },
   AuditLog: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
   BankAccount: { disposition: "specification", reason: "Configuration rather than records. Exported in the workflow specification, which describes the behaviour faithfully enough to rebuild rather than pretending it can be loaded." },
   BankReconciliation: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
@@ -796,6 +798,7 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
   Designation: { disposition: "specification", reason: "The workspace's list of contact designations, each with its type. Configuration rather than records — rebuilt in a new system rather than loaded; each contact's designation travels as a label on the contact." },
   ComplianceFiling: { disposition: "archive", reason: "Which GST and TDS filings were marked done, and when — a record of the old system's own, not something another system loads." },
   CompanyTypeOption: { disposition: "specification", reason: "The workspace's list of company types (Settings › Lists). Configuration rather than records — rebuilt in a new system rather than loaded; each company's type travels on the company." },
+  LeadSourceOption: { disposition: "specification", reason: "The workspace's list of lead sources (Settings › Lead sources, src/lib/leads/source-options.ts), each counting as one of Deskzo's channels. Configuration rather than records — rebuilt in a new system rather than loaded; each lead's channel travels on the lead." },
   Industry: { disposition: "specification", reason: "Configuration rather than records. Exported in the workflow specification, which describes the behaviour faithfully enough to rebuild rather than pretending it can be loaded." },
   JournalEntry: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
   JournalLine: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },

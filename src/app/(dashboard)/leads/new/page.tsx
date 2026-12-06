@@ -16,6 +16,7 @@ import { leadPrefillFromElsewhere } from "@/lib/customers/elsewhere";
 import { canSeeCompany } from "@/lib/authz/company-scope";
 import { CATEGORY_SELECT } from "@/lib/customers/categories";
 import { isCustomerSide } from "@/lib/companies/roles";
+import { leadSourcePicks } from "@/lib/leads/source-options";
 
 /**
  * How many customers the page sends with the form (owner, 30 Oct 2026: the New lead form opened slowly — it sent
@@ -70,7 +71,7 @@ export default async function NewLeadPage({
   // Seeing leads isn't opening one (owner, 1 Nov 2026): refused like any page this person can't use.
   if (!(await hasEffectivePermission(user.id, "leads.create"))) notFound();
   const { companyId, pipeline, phone, elsewhere } = await searchParams;
-  const [companyRows, prefill, fromElsewhere, items, industries, canAssign, people, customFields, pipelines] = await Promise.all([
+  const [companyRows, prefill, fromElsewhere, items, industries, canAssign, people, customFields, pipelines, sources] = await Promise.all([
     // A lead is with a customer: a client or a reseller, or a vendor that's also a customer — never a vendor alone (owner, 19 Oct 2026).
     listCompanyOptions({ side: "customer", withContacts: false, take: COMPANIES_SENT + 1 }),
     prefillFor(user.id, companyId),
@@ -86,6 +87,8 @@ export default async function NewLeadPage({
     formSetup("LEAD", user.id),
     // The team pipelines a lead may start in (src/lib/pipeline) — the board's, when it came from one.
     activePipelines(),
+    // Where it came from, as the workspace's own list has it (Settings › Lead sources).
+    leadSourcePicks(),
   ]);
   const companySearch = companyRows.length > COMPANIES_SENT;
   const sentCompanies = companyRows.slice(0, COMPANIES_SENT);
@@ -119,6 +122,7 @@ export default async function NewLeadPage({
           initialPipelineId={startIn?.id}
           fromCall={caller ? { phone: caller, detail: `Rang the business line from ${caller}` } : undefined}
           prefill={fromElsewhere ?? undefined}
+          sources={sources}
         />
       </div>
     </div>

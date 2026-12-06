@@ -5,7 +5,7 @@ import { toPlain } from "@/lib/serialize";
 import { requireModuleAccess, requireModuleUser } from "@/lib/modules-access";
 import { orderAccess } from "@/lib/authz/access";
 import { renewalGroup } from "@/lib/subscriptions/proration";
-import { resolveRenewalStage, type RenewalStageKey } from "@/lib/renewals";
+import { renewalFulfilled, resolveRenewalStage, type RenewalStageKey } from "@/lib/renewals";
 import { UNPAGED_LIST_CEILING, pageSlice } from "@/lib/pagination";
 import { workspaceClock } from "@/lib/time/workspace";
 import { revalidatePath } from "next/cache";
@@ -212,7 +212,7 @@ type StageSource = {
   companyId: string;
   item: { name: string };
   company: { name: string };
-  renewedBy: { id: string } | null;
+  renewedBy: { id: string; orderStatus: string } | null;
 };
 
 /**
@@ -230,7 +230,7 @@ type StageSource = {
 async function renewalStageSignals(rows: StageSource[]) {
   const signals = new Map<
     string,
-    { renewed: boolean; quoted: boolean; contacted: boolean; taskRaised: boolean; quote: QuoteRef | null }
+    { renewed: boolean; ordered: boolean; quoted: boolean; contacted: boolean; taskRaised: boolean; quote: QuoteRef | null }
   >();
   if (rows.length === 0) return signals;
 
@@ -287,7 +287,9 @@ async function renewalStageSignals(rows: StageSource[]) {
   for (const row of rows) {
     const quote = quoted.get(row.id) ?? null;
     signals.set(row.id, {
-      renewed: Boolean(row.renewedBy),
+      // Renewed once its order is fulfilled; punched and not yet, "Order raised" (owner, 6 Dec 2026).
+      renewed: renewalFulfilled(row.renewedBy?.orderStatus),
+      ordered: Boolean(row.renewedBy),
       quoted: Boolean(quote),
       contacted: called.has(row.id),
       taskRaised: tasked.has(`${row.companyId}::${renewalTaskTitle(row.item.name, row.company.name)}`),
@@ -311,7 +313,7 @@ async function withRenewalStage<T extends StageSource & { renewalStage: unknown;
 ) {
   const signals = await renewalStageSignals(rows);
   return rows.map((row) => {
-    const signal = signals.get(row.id) ?? { renewed: false, quoted: false, contacted: false, taskRaised: false, quote: null };
+    const signal = signals.get(row.id) ?? { renewed: false, ordered: false, quoted: false, contacted: false, taskRaised: false, quote: null };
     const resolved = resolveRenewalStage({
       override: (row.renewalStage as RenewalStageKey | null) ?? null,
       signals: signal,
@@ -444,6 +446,7 @@ export async function listRenewalsPaged(params: { window?: RenewalWindow; search
           locationId: r.locationId,
           renewalStage: r.renewalStage,
           renewed: Boolean(r.renewedBy),
+          renewalWaiting: !!r.renewedBy && !renewalFulfilled(r.renewedBy.orderStatus),
         },
         today,
       ),
@@ -633,7 +636,8 @@ export async function renewalReport(params: { from?: string; to?: string }): Pro
     // What the clean-up closed ended before Deskzo: no renewal anybody here won or lost (src/lib/renewal-tidy.ts).
     rows.filter((r) => r.renewalStageNote !== TIDY_NOTE).map((r) => {
       const price = Number(r.fullTermUnitPrice ?? r.unitPrice ?? 0);
-      const renewed = !!r.renewedBy && r.renewedBy.orderStatus !== "CANCELLED" && r.renewedBy.orderStatus !== "REJECTED";
+      // Renewed once the renewal order is fulfilled; one still waiting is open (owner, 6 Dec 2026).
+      const renewed = renewalFulfilled(r.renewedBy?.orderStatus);
       return {
         id: r.id,
         endDate: r.endDate!,

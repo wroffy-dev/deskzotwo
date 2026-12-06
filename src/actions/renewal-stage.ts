@@ -91,11 +91,14 @@ export async function setRenewalStage(input: {
 
   // Typed text is capped before it is stored (owner, 15 Nov 2026 — input bounds).
   const note = clipOrNull(input.note, TEXT_MAX.paragraph);
+  // Past the check above, only a stage a person may set: every one is in the database's enum, which Order raised,
+  // only ever worked out, is not (owner, 6 Dec 2026).
+  const stage = input.stage as Exclude<RenewalStageKey, "ORDERED"> | null;
 
   await db.companyProduct.update({
     where: { id: order.id },
     data: {
-      renewalStage: input.stage,
+      renewalStage: stage,
       // All four move together. A note or an attribution left behind after the stage was cleared
       // would be a reason attached to nothing, which reads as though a stage were still set.
       renewalStageNote: input.stage === null ? null : note,

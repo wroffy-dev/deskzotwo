@@ -9,6 +9,7 @@ import { renewalOrderDraft } from "@/lib/subscriptions/renewal-order";
 import { partyDetails } from "@/lib/proposals/party";
 import { workspaceClock } from "@/lib/time/workspace";
 import { formatOrderId } from "@/lib/order-id";
+import { renewalFulfilled } from "@/lib/renewals";
 import { createTradeDocument } from "@/actions/trade-document";
 import type { ActionResult } from "@/actions/company";
 import { partyTerms, priceInCurrency } from "@/lib/companies/default-currency";
@@ -63,7 +64,7 @@ export async function createProposalFromRenewal(input: {
       locationId: true,
       item: { select: { id: true, name: true, unit: true, taxRatePercent: true, hsnCode: true } },
       company: { select: { id: true, name: true } },
-      renewedBy: { select: { orderSeq: true } },
+      renewedBy: { select: { orderSeq: true, orderStatus: true } },
       addons: {
         where: { orderStatus: { not: "CANCELLED" } },
         select: { id: true, quantity: true, unitPrice: true, fullTermUnitPrice: true, startDate: true },
@@ -88,7 +89,9 @@ export async function createProposalFromRenewal(input: {
   if (product.renewedBy) {
     return {
       ok: false,
-      error: `Already renewed by ${formatOrderId(product.renewedBy.orderSeq)}. Quoting again would bill the same term twice.`,
+      error: renewalFulfilled(product.renewedBy.orderStatus)
+        ? `Already renewed by ${formatOrderId(product.renewedBy.orderSeq)}. Quoting again would bill the same term twice.`
+        : `${formatOrderId(product.renewedBy.orderSeq)} is already its renewal order, not yet fulfilled. Quoting again would bill the same term twice.`,
     };
   }
 

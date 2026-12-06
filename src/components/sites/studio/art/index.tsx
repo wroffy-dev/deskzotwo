@@ -1,4 +1,4 @@
-import type { ImageRef } from "@/lib/sites/studio/schema";
+import { mediaPath, type ImageRef } from "@/lib/sites/studio/schema";
 import { BAKERY } from "@/components/sites/studio/art/bakery";
 import { DENTAL } from "@/components/sites/studio/art/dental";
 import { Defs, lin, type Drawing } from "@/components/sites/studio/art/kit";
@@ -6,8 +6,9 @@ import { SKIN } from "@/components/sites/studio/art/skin";
 
 /**
  * The studio's own pictures, by key ("skin.serum", "dental.reception", "bakery.hero"), and the one component that draws
- * a picture whatever it is: a drawing, or the business's own https picture. Pictures are cropped to fill their frame,
- * keeping the part `focus` names.
+ * a picture whatever it is: a drawing, one of the business's uploaded pictures (served at /media/<id> on the site's
+ * host and in the editor), or its own https picture. Pictures are cropped to fill their frame, keeping the part `focus`
+ * names.
  */
 
 const PLACEHOLDER: Drawing = (id) => (
@@ -41,9 +42,10 @@ const POSITION: Record<NonNullable<ImageRef["focus"]>, string> = { center: "50% 
 
 /**
  * A picture filling its box. The box gives the size (`className`); a drawing scales to cover it, an https picture is
- * `object-fit: cover`. With no picture, nothing is drawn — the box keeps its colour.
+ * `object-fit: cover`. With no picture, nothing is drawn — the box keeps its colour. `contain` shows all of it instead,
+ * as a logo needs.
  */
-export function Picture({ image, className, eager, decorative }: { image: ImageRef | null | undefined; className?: string; eager?: boolean; decorative?: boolean }) {
+export function Picture({ image, className, eager, decorative, contain }: { image: ImageRef | null | undefined; className?: string; eager?: boolean; decorative?: boolean; contain?: boolean }) {
   if (!image) return null;
   const focus = image.focus ?? "center";
   const alt = decorative ? "" : image.alt;
@@ -51,14 +53,15 @@ export function Picture({ image, className, eager, decorative }: { image: ImageR
     const draw = DRAWINGS[image.art] ?? PLACEHOLDER;
     const id = `art-${image.art.replace(/[^a-z0-9]/g, "-")}`;
     return (
-      <svg viewBox="0 0 800 600" preserveAspectRatio={ASPECT[focus]} className={className} role={alt ? "img" : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true} focusable="false">
+      <svg viewBox="0 0 800 600" preserveAspectRatio={contain ? "xMidYMid meet" : ASPECT[focus]} className={className} role={alt ? "img" : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true} focusable="false">
         {draw(id)}
       </svg>
     );
   }
-  if (image.src) {
+  const src = image.media ? mediaPath(image.media) : image.src;
+  if (src) {
     // eslint-disable-next-line @next/next/no-img-element -- a business's own picture on its own site, from any https host; next/image would need every host allow-listed
-    return <img src={image.src} alt={alt} className={className} style={{ objectFit: "cover", objectPosition: POSITION[focus] }} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding={eager ? "sync" : "async"} />;
+    return <img src={src} alt={alt} className={className} style={{ objectFit: contain ? "contain" : "cover", objectPosition: POSITION[focus] }} loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding={eager ? "sync" : "async"} />;
   }
   return null;
 }

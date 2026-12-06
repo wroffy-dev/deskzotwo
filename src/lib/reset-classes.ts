@@ -53,6 +53,9 @@ export const SETUP_MODELS = {
     // Whether leads show their stage path (28 Nov 2026): the workspace's choice.
     "LeadStagePath",
     "OrderStep", "LeadAssignmentRule", "LeadCaptureKey", "ForecastStageWeight", "SalesCelebrationSettings",
+    // Where leads come from (Settings › Lead sources, src/lib/leads/source-options.ts; its starter rows: data-reset.ts), as
+    // the assignment rules are. A lead given one is a record, and goes.
+    "LeadSourceOption",
     "ActivityAwardSettings", "Target", "IncentiveScheme", "IncentiveSlab", "ProjectType",
     "ProjectTemplateMilestone", "BookingPage", "BookingPageForm",
     // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the tables, rooms and courts, and the public pages that offer
@@ -140,6 +143,8 @@ export const SETUP_MODELS = {
     "MessagingProvider", "MarketingTemplate", "MarketingAsset", "Audience", "Journey", "JourneyStep", "InboundForm",
     "FormAccessGrant", "MarketingSavedBlock", "FormWebsite", "MarketingPolicy",
   ],
+  // The website's uploaded logos and pictures (owner, 6 Dec 2026 — src/lib/sites/pictures.ts): set-up, as the pages are.
+  "Website pictures": ["SitePicture"],
   "Automations (the workflows, not their runs)": [
     // Service cycle plans and the items that start them; the cycles themselves are records (owner, 9 Nov 2026).
     "ServiceCycleTemplate", "ServiceCycleStep", "ItemServicePlan",
@@ -187,7 +192,7 @@ export const SETUP_MODELS = {
 export const RECORD_MODELS = [
   "AccountVoucher", "AccountVoucherLine", "AccountingSchedule", "AccountingScheduleLine", "AccountsCounter",
   "Activity", "ActivityAward", "ActivityLog", "Announcement", "ApiIdempotency", "OAuthRequest", "AppCallRequest", "AppPairing",
-  "ApprovalRequest", "Asset", "AssetMovement", "AttendanceDay", "AttendanceException", "AttendanceLocation",
+  "ApprovalRequest", "Asset", "AssetMovement", "AssignmentChange", "AttendanceDay", "AttendanceException", "AttendanceLocation",
   "AttendanceRegularisation", "AuditLog", "AutomationEffect", "AutomationEvent", "AutomationEventWait",
   "AutomationRun", "AutomationRunStep", "AutomationUsage", "BankReconciliation", "BankStatementLine",
   "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "Reservation", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",

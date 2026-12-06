@@ -32,6 +32,7 @@ import type { ActionResult } from "@/actions/company";
 import { byStageDate, salesLeads } from "@/lib/pipeline/server";
 import { listLeadMasker, maskLeads } from "@/lib/leads/masking";
 import { clipOrNull, TEXT_MAX } from "@/lib/text/bounded";
+import { renewalFulfilled } from "@/lib/renewals";
 
 /**
  * The forecast: sales, renewals, collections and AMC opportunities, period by period.
@@ -131,9 +132,10 @@ async function renewalRates() {
       orderStatus: { notIn: ["CANCELLED", "REJECTED", "PENDING_APPROVAL"] },
       endDate: { gte: new Date(now - 365 * DAY), lt: new Date(now - 30 * DAY) },
     },
-    select: { item: { select: { brand: { select: { name: true } } } }, renewedBy: { select: { id: true } } },
+    select: { item: { select: { brand: { select: { name: true } } } }, renewedBy: { select: { orderStatus: true } } },
   });
-  return learnRenewalRates(lapsed.map((p) => ({ brand: p.item.brand?.name ?? null, renewed: p.renewedBy !== null })));
+  // Renewed once the renewal order is fulfilled (owner, 6 Dec 2026).
+  return learnRenewalRates(lapsed.map((p) => ({ brand: p.item.brand?.name ?? null, renewed: renewalFulfilled(p.renewedBy?.orderStatus) })));
 }
 
 // ─── The forecast ────────────────────────────────────────────────────────────
@@ -210,7 +212,7 @@ export async function getForecast(params: ForecastParams = {}) {
         renewalStage: true,
         company: { select: { id: true, companySeq: true, name: true, owner: { select: { name: true } } } },
         item: { select: { name: true, brand: { select: { name: true } } } },
-        renewedBy: { select: { id: true } },
+        renewedBy: { select: { id: true, orderStatus: true } },
         addons: {
           where: { orderStatus: { notIn: ["CANCELLED", "REJECTED"] } },
           select: { quantity: true, unitPrice: true, fullTermUnitPrice: true, startDate: true },
@@ -282,7 +284,7 @@ export async function getForecast(params: ForecastParams = {}) {
       brand: p.item.brand?.name ?? null,
       value: group.renewalValue,
       incomplete: group.incomplete,
-      outcome: p.renewedBy ? "RENEWED" : p.renewalStage === "LOST" ? "LOST" : "OPEN",
+      outcome: renewalFulfilled(p.renewedBy?.orderStatus) ? "RENEWED" : p.renewalStage === "LOST" ? "LOST" : "OPEN",
       bucket: bucketFor(endDate, periods),
       product: p.item.name,
       company: p.company,

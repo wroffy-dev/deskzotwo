@@ -8,7 +8,6 @@ import { deleteTask, setTaskStatus, toggleTaskStar } from "@/actions/task";
 import { useStatusMove } from "@/components/tasks/status-note";
 import { Badge, Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Avatar } from "@/components/ui/avatar";
 import { useClock } from "@/components/time/clock-provider";
 import { formatCalendarDay } from "@/lib/time/zone";
 import { taskDue } from "@/lib/task-due";
@@ -25,6 +24,7 @@ import {
 } from "@/lib/tasks/rules";
 import { TaskDialog, type TaskFormOptions, type TaskFormTask } from "@/components/tasks/task-dialog";
 import { TaskPanel } from "@/components/tasks/task-panel";
+import { TaskAssignees } from "@/components/tasks/task-assignees";
 import { ChallengesDialog, type ChallengeRow } from "@/components/tasks/challenges-dialog";
 import { confirmAction } from "@/components/ui/confirm";
 
@@ -34,6 +34,8 @@ export type WorkspaceTask = TaskFormTask & {
   starred: boolean;
   checklistDone: number;
   assignedTo: { id: string; name: string; photoUpdatedAt: Date | string | null } | null;
+  /** The others it's shared with besides its assignee (owner, 6 Dec 2026). */
+  coAssignees: { user: { id: string; name: string; photoUpdatedAt: Date | string | null } }[];
   createdBy: { id: string; name: string };
   department: { id: string; name: string } | null;
   challenge: { id: string; name: string } | null;
@@ -225,14 +227,7 @@ export function TasksWorkspace({
                         {due.label}
                       </span>
                     )}
-                    {t.assignedTo ? (
-                      <span className="inline-flex min-w-0 items-center gap-1 text-muted">
-                        <Avatar user={t.assignedTo} size="xs" />
-                        <span className="truncate">{t.assignedTo.name}</span>
-                      </span>
-                    ) : (
-                      <span className="text-subtle">Unassigned</span>
-                    )}
+                    <TaskAssignees task={t} className="text-muted" empty={<span className="text-subtle">Unassigned</span>} />
                   </div>
                 </div>
               </li>
@@ -279,14 +274,7 @@ export function TasksWorkspace({
                     <td className="px-3 py-3 text-muted">{t.department?.name ?? "—"}</td>
                     <td className="px-3 py-3 text-muted">{t.challenge?.name ?? "—"}</td>
                     <td className="px-3 py-3">
-                      {t.assignedTo ? (
-                        <span className="flex items-center gap-2 whitespace-nowrap">
-                          <Avatar user={t.assignedTo} size="xs" />
-                          {t.assignedTo.name}
-                        </span>
-                      ) : (
-                        <span className="text-subtle">—</span>
-                      )}
+                      <TaskAssignees task={t} className="whitespace-nowrap" empty={<span className="text-subtle">—</span>} />
                     </td>
                     {/* Who set it — "Self" where they set it for themselves; a task somebody else gave is theirs to work only. */}
                     <td className="whitespace-nowrap px-3 py-3 text-muted">{t.assignedTo && t.createdBy.id === t.assignedTo.id ? <span className="text-subtle">Self</span> : t.createdBy.name}</td>
@@ -517,7 +505,7 @@ function TaskBoard({
                     </div>
                     <TaskCounts task={t} />
                     <div className="mt-2 flex items-center justify-between gap-2">
-                      {t.assignedTo ? <Avatar user={t.assignedTo} size="sm" /> : <span className="text-xs text-subtle">Unassigned</span>}
+                      <TaskAssignees task={t} size="sm" names={false} empty={<span className="text-xs text-subtle">Unassigned</span>} />
                       {due && (
                         <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs ${overdue ? "bg-danger-bg text-danger" : "bg-surface-sunken text-muted"}`}>
                           <CalendarDays className="h-3 w-3" />

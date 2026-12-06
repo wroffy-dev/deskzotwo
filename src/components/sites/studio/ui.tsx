@@ -31,6 +31,7 @@ import { hoursLines, rupees, type Product, type SiteData } from "@/lib/sites/stu
 import { Picture } from "@/components/sites/studio/art";
 import { siteHref } from "@/components/sites/studio/href";
 import type { SiteMode } from "@/components/sites/studio/demo/store";
+import type { SiteLive } from "@/lib/sites/block-modules";
 
 /**
  * The small pieces every studio section is drawn with: the context a section is rendered in, headings, buttons,
@@ -51,6 +52,8 @@ export type Ctx = {
   editing: boolean;
   /** Where products are: "/products" — the product page's address. */
   productBase: string;
+  /** What the workspace's modules hold now, for its own sections (./business.tsx): absent on a design's picture. */
+  business?: SiteLive | null;
 };
 
 /** The mark a field carries in the editor ("heading", "items.2.title"), so clicking it selects it. */
