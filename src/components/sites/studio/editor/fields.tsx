@@ -102,22 +102,24 @@ function TextField({ def, value, path, onChange }: Props & { def: Extract<FieldD
 function LinesField({ def, value, path, onChange }: Props & { def: Extract<FieldDef, { kind: "lines" }> }) {
   const lines = Array.isArray(value) ? value.map((l) => (typeof l === "string" ? l : "")) : [];
   const set = (next: string[], key?: string) => onChange(next, key);
+  const item = def.itemLabel ?? "paragraph";
   return (
     <fieldset data-edit-field={path} className="space-y-2">
       <legend className="text-[13px] font-medium text-text">{def.label}</legend>
       {lines.map((l, i) => (
         <div key={i} data-edit-field={`${path}.${i}`} className="flex gap-1.5">
-          <Textarea aria-label={`${def.label}: paragraph ${i + 1}`} value={l} maxLength={def.max} rows={Math.min(8, Math.max(2, Math.ceil(l.length / 46)))} onChange={(e) => set(lines.map((x, j) => (j === i ? e.target.value : x)), `${path}.${i}`)} />
-          <button type="button" className="mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-sunken hover:text-danger" aria-label={`Remove paragraph ${i + 1}`} onClick={() => set(lines.filter((_, j) => j !== i))}>
+          <Textarea aria-label={`${def.label}: ${item} ${i + 1}`} value={l} maxLength={def.max} rows={Math.min(8, Math.max(2, Math.ceil(l.length / 46)))} onChange={(e) => set(lines.map((x, j) => (j === i ? e.target.value : x)), `${path}.${i}`)} />
+          <button type="button" className="mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-sunken hover:text-danger" aria-label={`Remove ${item} ${i + 1}`} onClick={() => set(lines.filter((_, j) => j !== i))}>
             <Trash2 className="h-4 w-4" />
           </button>
         </div>
       ))}
       {lines.length < def.maxItems && (
         <button type="button" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline" onClick={() => set([...lines, ""])}>
-          <Plus className="h-3.5 w-3.5" /> Add a paragraph
+          <Plus className="h-3.5 w-3.5" /> Add a {item}
         </button>
       )}
+      {def.help && <p className="text-xs text-muted">{def.help}</p>}
     </fieldset>
   );
 }

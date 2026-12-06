@@ -402,6 +402,18 @@ async function checkStudio(): Promise<void> {
   const menuKept = kept(dm({ hidePrices: true, hideSoldOut: false, categories: ["Starters", "Desserts"] }));
   ok("a menu section keeps its ticks either way, and its categories in order", menuKept.hidePrices === true && menuKept.hideSoldOut === false && isDeepStrictEqual(menuKept.categories, ["Starters", "Desserts"]), menuKept);
   ok("a reservation section's display is one of its two", kept(resv({ display: "popup" })).display === "button" && kept(resv({ display: "embed" })).display === "embed");
+  /* eslint-disable-next-line @typescript-eslint/no-require-imports */
+  const { Field } = require("../src/components/sites/studio/editor/fields") as typeof import("../src/components/sites/studio/editor/fields");
+  const categoriesDef = schema.sectionDef("digitalMenu").fields.find((f) => f.key === "categories")!;
+  const env = { doc: bakery.doc, data: bakery.data, openItem: null };
+  const categoriesField = await renderHtml(createElement(Field, { def: categoriesDef, value: ["Starters"], path: "categories", env, onChange: () => {} }));
+  ok(
+    "in the editor, the menu's categories are added and named as categories, with the field's help shown",
+    categoriesField.includes("Add a category") && categoriesField.includes('aria-label="Remove category 1"') && categoriesField.includes("Leave it empty for the whole menu") && !categoriesField.includes("paragraph"),
+    categoriesField.slice(0, 600),
+  );
+  const paragraphs = await renderHtml(createElement(Field, { def: schema.sectionDef("text").fields.find((f) => f.kind === "lines")!, value: ["Hello"], path: "body", env, onChange: () => {} }));
+  ok("… and another section's paragraphs are still paragraphs", paragraphs.includes("Add a paragraph") && paragraphs.includes('aria-label="Remove paragraph 1"'));
 
   ok("each needs its module; every other section needs none", biz.sectionModule("reservation") === "reservations" && biz.sectionModule("digitalMenu") === "digital_menu" && biz.sectionModule("hero") === null);
   ok(
