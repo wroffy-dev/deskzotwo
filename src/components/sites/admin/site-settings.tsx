@@ -103,10 +103,14 @@ export function SiteSettings({ site, people }: { site: SiteAdminView; people: { 
               Off, the website&apos;s checkout, pickup and booking pages show how to call you instead. On, what visitors send comes to{" "}
               <span className="font-medium text-text">Website › Orders</span> and <span className="font-medium text-text">Bookings</span>, and everybody who manages the website is told.
             </p>
-            {site.sampleData && (
-              <p className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-warning">
-                The published website still has its design&apos;s sample products and details, so it takes nothing yet. Put in your own in Business details and publish.
-              </p>
+            {!site.published ? (
+              <p className="rounded-lg border border-line bg-surface-sunken p-3 text-text">This website isn&apos;t published yet, so it takes nothing until it is. What you switch on here starts then.</p>
+            ) : (
+              site.sampleData && (
+                <p className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-warning">
+                  The published website still has its design&apos;s sample products and details, so it takes nothing yet. Put in your own in Business details and publish.
+                </p>
+              )
             )}
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
