@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /**
+   * The server's image build skips Next's own type check (owner, 6 Dec 2026): it needs more than the build's 8 GB
+   * and ran out on the 16 GB server. Types are checked before a change is merged (`npx tsc --noEmit`). The
+   * Dockerfile sets DESKZO_SKIP_BUILD_TYPECHECK=1; a build anywhere else still checks.
+   */
+  typescript: { ignoreBuildErrors: process.env.DESKZO_SKIP_BUILD_TYPECHECK === "1" },
+  /**
    * A verification build and the dev server both default to `.next`. Running `next build` while
    * `next dev` is live overwrites the chunks the dev server is serving, and the browser then gets
    * a stale mix until the cache is cleared — which looks exactly like "my change didn't apply".
