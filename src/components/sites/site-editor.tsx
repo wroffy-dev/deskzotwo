@@ -137,7 +137,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
   function save(then?: (savedVersion: number) => void) {
     if (!spec) return;
     start(async () => {
-      const out = await saveSiteDraft(withoutEmptyLinks(spec), version);
+      const out = await saveSiteDraft(withoutEmptyLinks(spec), version, data.key);
       if (!out.ok) {
         setIssues(out.issues ?? []);
         toast.error(out.error);
@@ -153,7 +153,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
   function publish() {
     const go = (v: number) =>
       start(async () => {
-        const out = await publishSite(v, "");
+        const out = await publishSite(v, "", data.key);
         if (!out.ok) {
           setIssues(out.issues ?? []);
           toast.error(out.error);
@@ -168,7 +168,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
   }
   function back() {
     start(async () => {
-      const out = await rollbackSite();
+      const out = await rollbackSite(data.key);
       if (!out.ok) return void toast.error(out.error);
       toast.success(`Version ${out.data.number} is live again`);
       router.refresh();
@@ -177,7 +177,7 @@ export function SiteEditor({ data }: { data: SitePageData }) {
   async function restore(revisionId: string, number: number) {
     if (dirty && !(await confirmAction({ title: "Replace your unsaved changes?", message: `Version ${number} will replace what you haven't saved yet.`, confirmLabel: "Replace them", danger: true }))) return;
     start(async () => {
-      const out = await restoreSiteRevision(revisionId, version);
+      const out = await restoreSiteRevision(revisionId, version, data.key);
       if (!out.ok) return void toast.error(out.error);
       toast.success(`Version ${number} is in the draft. Check it, then publish.`);
       window.location.reload();

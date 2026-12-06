@@ -98,7 +98,7 @@ export function signupPlanKey(choice: { invitePlan: string | null; productPlan: 
 
 
 /** A plan as the catalogue makes it: every field given. */
-export type CataloguePlan = Required<Omit<PlanInput, "customDomains" | "storageMb">> & { storageMb?: number | null };
+export type CataloguePlan = Required<Omit<PlanInput, "customDomains" | "websites" | "storageMb">> & { storageMb?: number | null };
 
 /** The plans the catalogue makes, in the order they are listed for sale. */
 export function productCatalogue(): CataloguePlan[] {

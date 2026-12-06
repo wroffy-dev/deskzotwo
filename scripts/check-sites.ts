@@ -114,10 +114,11 @@ function checkHosts(): void {
   section("Sites' addresses");
   const env = { SITES_DOMAIN: "deskzo.site", PLATFORM_DOMAIN: "deskzo.com" } as unknown as NodeJS.ProcessEnv;
   const at = (h: string) => classifySiteHost(h, env);
-  ok("a workspace's site address is that workspace's", JSON.stringify(at("smilecare.deskzo.site")) === JSON.stringify({ kind: "site", slug: "smilecare", host: "smilecare.deskzo.site" }));
+  ok("a workspace's site address is that workspace's", JSON.stringify(at("smilecare.deskzo.site")) === JSON.stringify({ kind: "site", slug: "smilecare", siteKey: "site", host: "smilecare.deskzo.site" }));
   ok("the bare domain and www. are nobody's site", at("deskzo.site")?.kind === "siteRoot" && at("www.deskzo.site")?.kind === "siteRoot");
   ok("a platform name (admin.) is nobody's site", at("admin.deskzo.site")?.kind === "siteRoot");
-  ok("two labels deep is nobody's site", at("a.b.deskzo.site")?.kind === "siteRoot");
+  // Two labels deep is another of a workspace's websites (check:sites-many); three is nobody's.
+  ok("three labels deep is nobody's site", at("a.b.c.deskzo.site")?.kind === "siteRoot");
   ok("the CRM's addresses are not sites'", at("smilecare.deskzo.com") === null && at("deskzo.com") === null);
   ok("a look-alike domain is not ours", at("smilecare.evildeskzo.site") === null && at("deskzo.site.evil.com") === null);
   ok("unset, no host is a site's", classifySiteHost("smilecare.deskzo.site", {} as NodeJS.ProcessEnv) === null);

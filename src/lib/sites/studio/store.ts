@@ -3,6 +3,7 @@ import type { CmsIssue } from "@/lib/cms/types";
 import type { SiteDb, SiteResult } from "@/lib/sites/content";
 import { checkSiteDoc, DOC_VERSION, type SiteDoc } from "@/lib/sites/studio/schema";
 import { checkSiteData, emptySiteData, type SiteData } from "@/lib/sites/studio/data";
+import { PRIMARY_SITE_KEY } from "@/lib/sites/keys";
 
 /**
  * A version-2 website in the workspace's own database: the same `sites` row and published revisions as version 1
@@ -14,12 +15,16 @@ import { checkSiteData, emptySiteData, type SiteData } from "@/lib/sites/studio/
  *   · copies of the draft (`site_draft_snapshots`) for the editor's History: one at most every ten minutes while
  *     autosaving, and one before every AI change, labelled with what was asked.
  *
- * Every function takes the client it works on. Permissions and module checks are the caller's
+ * Every function takes the client it works on, and which of the workspace's websites (`siteKey`, src/lib/sites/keys.ts;
+ * left out, the first). Permissions, module checks and the plan's number of websites are the caller's
  * (src/actions/site-studio.ts).
  */
 
 export type StudioSiteView = {
   id: string;
+  key: string;
+  /** What the workspace calls it in its list of websites; null: the site's own name. */
+  name: string | null;
   template: { key: string; version: number; versionId: string };
   doc: SiteDoc;
   draftVersion: number;
@@ -43,15 +48,17 @@ export const PUBLISH_NEEDS_WORDS: Record<string, string> = {
   plan: "This is a premium design. Choose a plan for it before publishing; your draft stays as it is until then.",
 };
 
-/** The workspace's version-2 site, or null when there is none (or it is a version-1 site). */
-export async function readStudioSite(client: SiteDb): Promise<StudioSiteView | null> {
-  const site = await client.site.findUnique({ where: { key: "site" }, include: { data: true } });
+/** One of the workspace's version-2 websites, or null when there is none by that key (or it is a version-1 site). */
+export async function readStudioSite(client: SiteDb, siteKey: string = PRIMARY_SITE_KEY): Promise<StudioSiteView | null> {
+  const site = await client.site.findUnique({ where: { key: siteKey }, include: { data: true } });
   if (!site || (site.draft as { v?: unknown } | null)?.v !== DOC_VERSION) return null;
   const live = site.liveRevisionId ? await client.siteRevision.findUnique({ where: { id: site.liveRevisionId }, select: { id: true, number: true, createdAt: true } }) : null;
   // A stored draft passed its checks when it was saved; cleaning it again only fills what a newer schema added.
   const doc = checkSiteDoc(site.draft, "draft").value;
   return {
     id: site.id,
+    key: site.key,
+    name: site.name,
     template: { key: site.templateKey, version: site.templateVersion, versionId: site.templateVersionId },
     doc,
     draftVersion: site.draftVersion,
@@ -75,19 +82,19 @@ async function snapshot(client: SiteDb, siteId: string, draftVersion: number, do
  * nothing is written and the answer says so. `label` keeps a copy in History now ("Before AI: …"); otherwise one is
  * kept when the last is ten minutes old.
  */
-export async function saveStudioDraft(client: SiteDb, raw: unknown, expectedVersion: number, byUserId: string | null, label?: string): Promise<SiteResult<{ draftVersion: number; savedAt: Date }>> {
+export async function saveStudioDraft(client: SiteDb, raw: unknown, expectedVersion: number, byUserId: string | null, label?: string, siteKey: string = PRIMARY_SITE_KEY): Promise<SiteResult<{ draftVersion: number; savedAt: Date }>> {
   const checked = checkSiteDoc(raw, "draft");
   if (!checked.ok) return { ok: false, error: "Some of the site needs fixing before it can be saved.", issues: checked.issues };
-  const site = await client.site.findUnique({ where: { key: "site" }, select: { id: true, draft: true, draftVersion: true } });
+  const site = await client.site.findUnique({ where: { key: siteKey }, select: { id: true, draft: true, draftVersion: true } });
   if (!site) return { ok: false, error: "There is no site yet." };
   if ((site.draft as { v?: unknown } | null)?.v !== DOC_VERSION) return { ok: false, error: "This site was made with the earlier editor." };
   const savedAt = new Date();
   const { count } = await client.site.updateMany({
-    where: { key: "site", draftVersion: expectedVersion },
+    where: { key: siteKey, draftVersion: expectedVersion },
     data: { draft: checked.value as unknown as Prisma.InputJsonValue, draftVersion: { increment: 1 }, draftSavedAt: savedAt, draftSavedById: byUserId },
   });
   if (count === 0) {
-    const now = await client.site.findUnique({ where: { key: "site" }, select: { draftVersion: true } });
+    const now = await client.site.findUnique({ where: { key: siteKey }, select: { draftVersion: true } });
     return { ok: false, error: "Somebody else saved the site since you opened it. Reload to see their changes.", conflict: { draftVersion: now?.draftVersion ?? site.draftVersion } };
   }
   const last = await client.siteDraftSnapshot.findFirst({ where: { siteId: site.id }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
@@ -96,8 +103,8 @@ export async function saveStudioDraft(client: SiteDb, raw: unknown, expectedVers
 }
 
 /** Keeps a copy of the draft as it is now, labelled ("Before AI: Make this hero more premium"). */
-export async function snapshotDraft(client: SiteDb, label: string, byUserId: string | null): Promise<void> {
-  const site = await client.site.findUnique({ where: { key: "site" }, select: { id: true, draft: true, draftVersion: true } });
+export async function snapshotDraft(client: SiteDb, label: string, byUserId: string | null, siteKey: string = PRIMARY_SITE_KEY): Promise<void> {
+  const site = await client.site.findUnique({ where: { key: siteKey }, select: { id: true, draft: true, draftVersion: true } });
   if (!site || (site.draft as { v?: unknown } | null)?.v !== DOC_VERSION) return;
   await snapshot(client, site.id, site.draftVersion, checkSiteDoc(site.draft, "draft").value, label, byUserId);
 }
@@ -106,10 +113,10 @@ export async function snapshotDraft(client: SiteDb, label: string, byUserId: str
  * Publishes the version-2 draft: checked as published, frozen as the next revision, made live. Refused while
  * something must be done first (`publishNeeds`). The business data is already live and isn't copied.
  */
-export async function publishStudioDraft(client: SiteDb, expectedVersion: number, byUserId: string | null, note?: string): Promise<SiteResult<{ revisionId: string; number: number }>> {
+export async function publishStudioDraft(client: SiteDb, expectedVersion: number, byUserId: string | null, note?: string, siteKey: string = PRIMARY_SITE_KEY): Promise<SiteResult<{ revisionId: string; number: number }>> {
   return client.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ id: string; draft: unknown; draftVersion: number; liveRevisionId: string | null; publishNeeds: string | null }[]>`
-      SELECT "id", "draft", "draftVersion", "liveRevisionId", "publishNeeds" FROM "sites" WHERE "key" = 'site' FOR UPDATE`;
+      SELECT "id", "draft", "draftVersion", "liveRevisionId", "publishNeeds" FROM "sites" WHERE "key" = ${siteKey} FOR UPDATE`;
     const site = rows[0];
     if (!site) return { ok: false, error: "There is no site yet." } as const;
     if (site.publishNeeds) return { ok: false, error: PUBLISH_NEEDS_WORDS[site.publishNeeds] ?? "Publishing isn't open for this site yet." } as const;
@@ -128,8 +135,8 @@ export async function publishStudioDraft(client: SiteDb, expectedVersion: number
 }
 
 /** Copies a published revision, or a kept copy of the draft, into the draft. The live site and the data don't change. */
-export async function restoreStudioVersion(client: SiteDb, from: { revisionId?: string; snapshotId?: string }, expectedVersion: number, byUserId: string | null): Promise<SiteResult<{ draftVersion: number; savedAt: Date }>> {
-  const site = await client.site.findUnique({ where: { key: "site" }, select: { id: true } });
+export async function restoreStudioVersion(client: SiteDb, from: { revisionId?: string; snapshotId?: string }, expectedVersion: number, byUserId: string | null, siteKey: string = PRIMARY_SITE_KEY): Promise<SiteResult<{ draftVersion: number; savedAt: Date }>> {
+  const site = await client.site.findUnique({ where: { key: siteKey }, select: { id: true } });
   if (!site) return { ok: false, error: "There is no site yet." };
   let doc: unknown = null;
   let label = "";
@@ -143,12 +150,12 @@ export async function restoreStudioVersion(client: SiteDb, from: { revisionId?: 
     label = snap ? `Restored the copy from ${snap.createdAt.toISOString().slice(0, 16).replace("T", " ")}` : "";
   }
   if ((doc as { v?: unknown } | null)?.v !== DOC_VERSION) return { ok: false, error: "No such version." };
-  return saveStudioDraft(client, doc, expectedVersion, byUserId, label);
+  return saveStudioDraft(client, doc, expectedVersion, byUserId, label, siteKey);
 }
 
 /** The editor's History: kept copies of the draft and published revisions, newest first. */
-export async function studioHistory(client: SiteDb, take = 40): Promise<HistoryEntry[]> {
-  const site = await client.site.findUnique({ where: { key: "site" }, select: { id: true, liveRevisionId: true } });
+export async function studioHistory(client: SiteDb, take = 40, siteKey: string = PRIMARY_SITE_KEY): Promise<HistoryEntry[]> {
+  const site = await client.site.findUnique({ where: { key: siteKey }, select: { id: true, liveRevisionId: true } });
   if (!site) return [];
   const [snaps, revs] = await Promise.all([
     client.siteDraftSnapshot.findMany({ where: { siteId: site.id }, orderBy: { createdAt: "desc" }, take, select: { id: true, label: true, createdAt: true, draftVersion: true } }),
@@ -162,10 +169,10 @@ export async function studioHistory(client: SiteDb, take = 40): Promise<HistoryE
 }
 
 /** Saves the business data, whole, with its own version guard. Pages are untouched. */
-export async function saveSiteData(client: SiteDb, raw: unknown, expectedVersion: number, byUserId: string | null): Promise<SiteResult<{ version: number }> & { issues?: CmsIssue[] }> {
+export async function saveSiteData(client: SiteDb, raw: unknown, expectedVersion: number, byUserId: string | null, siteKey: string = PRIMARY_SITE_KEY): Promise<SiteResult<{ version: number }> & { issues?: CmsIssue[] }> {
   const checked = checkSiteData(raw);
   if (!checked.ok) return { ok: false, error: "Some of the details need fixing.", issues: checked.issues };
-  const site = await client.site.findUnique({ where: { key: "site" }, select: { id: true } });
+  const site = await client.site.findUnique({ where: { key: siteKey }, select: { id: true } });
   if (!site) return { ok: false, error: "There is no site yet." };
   const { count } = await client.siteData.updateMany({ where: { siteId: site.id, version: expectedVersion }, data: { data: checked.value as unknown as Prisma.InputJsonValue, version: { increment: 1 }, updatedById: byUserId } });
   if (count === 0) return { ok: false, error: "Somebody else changed these details since you opened them. Reload to see their changes." };
@@ -173,8 +180,8 @@ export async function saveSiteData(client: SiteDb, raw: unknown, expectedVersion
 }
 
 /** The live version-2 website and the business data, for the public site — or null while nothing is published. */
-export async function liveStudio(client: SiteDb): Promise<{ revisionId: string; number: number; publishedAt: Date; doc: SiteDoc; data: SiteData } | null> {
-  const site = await client.site.findUnique({ where: { key: "site" }, select: { liveRevisionId: true, data: true } });
+export async function liveStudio(client: SiteDb, siteKey: string = PRIMARY_SITE_KEY): Promise<{ revisionId: string; number: number; publishedAt: Date; doc: SiteDoc; data: SiteData } | null> {
+  const site = await client.site.findUnique({ where: { key: siteKey }, select: { liveRevisionId: true, data: true } });
   if (!site?.liveRevisionId) return null;
   const rev = await client.siteRevision.findUnique({ where: { id: site.liveRevisionId }, select: { id: true, number: true, spec: true, createdAt: true } });
   if (!rev || (rev.spec as { v?: unknown } | null)?.v !== DOC_VERSION) return null;

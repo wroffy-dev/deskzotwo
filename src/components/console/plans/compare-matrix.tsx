@@ -172,6 +172,11 @@ export function CompareMatrix({ plans, catalogue }: { plans: PlanListRow[]; cata
             render={(p) => <span className="text-sm text-text tabular-nums">{p.customDomains === null ? "No limit" : p.customDomains === 0 ? "None" : compactNumber(p.customDomains)}</span>}
           />
           <SummaryRow
+            label="Websites"
+            plans={plans}
+            render={(p) => <span className="text-sm text-text tabular-nums">{p.websites === null ? "No limit" : p.websites === 0 ? "None" : compactNumber(p.websites)}</span>}
+          />
+          <SummaryRow
             label="Storage"
             plans={plans}
             render={(p) => {

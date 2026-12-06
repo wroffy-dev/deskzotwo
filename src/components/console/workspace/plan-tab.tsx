@@ -96,6 +96,7 @@ export function PlanTab({ header, plan, caps, mcp }: { header: WorkspaceHeader; 
                     seats: plan.limits.seatOverride,
                     copilotTokens: plan.limits.copilotTokenOverride,
                     customDomains: plan.limits.customDomainOverride,
+                    websites: plan.limits.websiteOverride,
                     storageMb: plan.limits.storageOverrideMb,
                     ...plan.limits.automationOverride,
                   }}
@@ -116,6 +117,11 @@ export function PlanTab({ header, plan, caps, mcp }: { header: WorkspaceHeader; 
                 overridden={plan.limits.customDomainOverride !== null}
               />
               <LimitRow
+                term="Websites"
+                value={plan.limits.websites === null ? "No limit" : plan.limits.websites === 0 ? "None" : INTEGER.format(plan.limits.websites)}
+                overridden={plan.limits.websiteOverride !== null}
+              />
+              <LimitRow
                 term="Storage for the workspace"
                 value={plan.limits.storageMb === null ? "No limit" : plan.limits.storageMb === 0 ? "None" : storageAmount(plan.limits.storageMb)}
                 overridden={plan.limits.storageOverrideMb !== null}
@@ -125,6 +131,7 @@ export function PlanTab({ header, plan, caps, mcp }: { header: WorkspaceHeader; 
             {(plan.limits.seatOverride !== null ||
               plan.limits.copilotTokenOverride !== null ||
               plan.limits.customDomainOverride !== null ||
+              plan.limits.websiteOverride !== null ||
               plan.limits.storageOverrideMb !== null ||
               Object.values(plan.limits.automationOverride).some((v) => v !== null)) && (
               <p className="mt-3 text-xs text-muted">An overridden limit stays when its plans change. Clear it to let the plans decide again.</p>

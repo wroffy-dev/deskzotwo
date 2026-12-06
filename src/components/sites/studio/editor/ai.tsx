@@ -94,6 +94,7 @@ function Change({ c, type, style }: { c: FieldChange; type: SectionType | null; 
 }
 
 export function AiPanel({
+  siteKey,
   doc,
   page,
   selection,
@@ -103,6 +104,8 @@ export function AiPanel({
   onUndo,
   onSelect,
 }: {
+  /** Which of the workspace's websites (src/lib/sites/keys.ts). */
+  siteKey: string;
   doc: SiteDoc;
   data: SiteData;
   page: DocPage;
@@ -156,7 +159,7 @@ export function AiPanel({
     setProposal(null);
     setApplied(null);
     onPreview(null);
-    const out = await proposeStudioEdit(doc, instruction, target).catch(() => ({ ok: false as const, error: "Deskzo AI couldn't be reached. Try again in a moment." }));
+    const out = await proposeStudioEdit(doc, instruction, target, siteKey).catch(() => ({ ok: false as const, error: "Deskzo AI couldn't be reached. Try again in a moment." }));
     setBusy(false);
     if (!out.ok) {
       setError(out.error);

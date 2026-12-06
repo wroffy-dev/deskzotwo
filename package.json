@@ -547,6 +547,7 @@
     "check:site": "tsx scripts/check-site.ts",
     "check:cms": "tsx scripts/check-cms.ts",
     "check:sites": "tsx scripts/check-sites.ts",
+    "check:sites-many": "tsx scripts/check-sites-many.ts",
     "check:sites-console": "tsx scripts/check-sites-console.ts",
     "check:sites-quote": "tsx scripts/check-sites-quote.ts",
     "check:sites-templates": "tsx scripts/check-sites-templates.ts",

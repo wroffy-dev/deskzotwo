@@ -14,6 +14,7 @@ import { Canvas } from "@/components/sites/studio/editor/canvas";
 import { Layers, Library, Pages } from "@/components/sites/studio/editor/navigator";
 import { SectionPanel, SitePanel, type Edit } from "@/components/sites/studio/editor/inspector";
 import { AiPanel, type AiPreview } from "@/components/sites/studio/editor/ai";
+import { sitePreviewBase, siteQuery } from "@/lib/sites/keys";
 import { EDITION_LABEL, PRO_FEATURES, sectionIsPro } from "@/lib/sites/studio/editions";
 import { DEVICE_LABEL, editorReducer, initialState, NOTHING, type Selection } from "@/components/sites/studio/editor/state";
 
@@ -37,6 +38,8 @@ const SAVE_AFTER_MS = 1200;
 
 export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData; plansHref: string }) {
   const [state, dispatch] = useReducer(editorReducer, initial.site.doc, initialState);
+  // Which of the workspace's websites this is (src/lib/sites/keys.ts): every save, publish and History call names it.
+  const siteKey = initial.site.key;
   const doc = state.doc;
   const data = initial.site.data;
   const readOnly = !initial.mayEdit;
@@ -68,7 +71,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
   const [live, setLive] = useState(initial.site.live);
 
   const refreshHistory = useCallback(async () => {
-    const out = await loadStudioHistory();
+    const out = await loadStudioHistory(siteKey);
     if (out.ok) setHistory(out.data);
   }, []);
 
@@ -81,7 +84,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
     const json = JSON.stringify(current);
     if (json === savedJson.current && !label) return true;
     setSave("saving");
-    const run = saveStudio(current, version.current, label).then(
+    const run = saveStudio(current, version.current, label, siteKey).then(
       (res) => {
         if (res.ok) {
           version.current = res.data.draftVersion;
@@ -244,12 +247,12 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
 
   async function restore(entry: HistoryEntry) {
     if (!(await flush())) return;
-    const out = await restoreStudio(entry.kind === "revision" ? { revisionId: entry.id } : { snapshotId: entry.id }, version.current);
+    const out = await restoreStudio(entry.kind === "revision" ? { revisionId: entry.id } : { snapshotId: entry.id }, version.current, siteKey);
     if (!out.ok) {
       toast.error(out.error);
       return;
     }
-    const fresh = await loadStudioEditor();
+    const fresh = await loadStudioEditor(siteKey);
     if (!fresh) return;
     version.current = fresh.site.draftVersion;
     savedJson.current = JSON.stringify(fresh.site.doc);
@@ -285,7 +288,8 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
     return `Draft saved ${savedAt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`;
   }, [save, savedAt, readOnly]);
 
-  const previewHref = page.kind === "product" && product ? `/site/preview/${page.slug}/${product.slug}` : `/site/preview${page.slug === "home" ? "" : `/${page.slug}`}`;
+  const previewBase = sitePreviewBase(siteKey);
+  const previewHref = page.kind === "product" && product ? `${previewBase}/${page.slug}/${product.slug}` : `${previewBase}${page.slug === "home" ? "" : `/${page.slug}`}`;
   const shown: View = view === "edit" && !selectedSection ? "elements" : view;
   const toggleView = (v: View) => setView((cur) => (cur === v ? "elements" : v));
 
@@ -304,7 +308,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
 
       {/* ─── The top bar: where you are, the screen size, and the tools ─── */}
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2 sm:gap-2 sm:px-3">
-        <a href="/site" title="Back to the Website admin" aria-label="Back to the Website admin" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-sunken hover:text-text">
+        <a href={`/site${siteQuery(siteKey)}`} title="Back to the Website admin" aria-label="Back to the Website admin" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-sunken hover:text-text">
           <ArrowLeft className="h-4 w-4" />
         </a>
         <button type="button" onClick={() => setPanelOpen((o) => !o)} aria-pressed={panelOpen} title={panelOpen ? "Hide the panel" : "Show the panel"} aria-label={panelOpen ? "Hide the panel" : "Show the panel"} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-sunken hover:text-text md:hidden">
@@ -465,7 +469,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
             )}
             {shown === "history" && <HistoryView entries={history} onRestore={restore} mayPublish={initial.mayPublish} readOnly={readOnly} undo={undo} redo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} steps={state.past.length} />}
             {shown === "ai" && !readOnly && !pro && <ProPanel plansHref={plansHref} />}
-            {shown === "ai" && !readOnly && pro && <AiPanel doc={doc} data={data} page={page} selection={canvasSelection} preview={aiPreview} onPreview={setAiPreview} onApply={applyWithCopy} onUndo={undo} canUndo={state.past.length > 0} onSelect={setSelection} />}
+            {shown === "ai" && !readOnly && pro && <AiPanel siteKey={siteKey} doc={doc} data={data} page={page} selection={canvasSelection} preview={aiPreview} onPreview={setAiPreview} onApply={applyWithCopy} onUndo={undo} canUndo={state.past.length > 0} onSelect={setSelection} />}
           </div>
         </aside>
 
@@ -550,6 +554,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
         plansHref={plansHref}
         flush={flush}
         version={version}
+        siteKey={siteKey}
         onPublished={(number, revisionId) => {
           setLive({ revisionId, number, publishedAt: new Date() });
           setPublishNeeds(null);
@@ -706,6 +711,7 @@ function PublishDialog({
   plansHref,
   flush,
   version,
+  siteKey,
   onPublished,
   onShowIssue,
 }: {
@@ -715,6 +721,7 @@ function PublishDialog({
   plansHref: string;
   flush: () => Promise<boolean>;
   version: React.RefObject<number>;
+  siteKey: string;
   onPublished: (number: number, revisionId: string) => void;
   onShowIssue: (sectionId: string | null) => void;
 }) {
@@ -733,7 +740,7 @@ function PublishDialog({
       setError("Save the draft first: it has a problem shown at the top of the editor.");
       return;
     }
-    const out = await publishStudio(version.current, note);
+    const out = await publishStudio(version.current, note, siteKey);
     setBusy(false);
     if (!out.ok) {
       setError(out.error);

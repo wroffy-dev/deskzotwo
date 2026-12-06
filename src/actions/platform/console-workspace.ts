@@ -334,6 +334,7 @@ function changeOf(change: unknown): EntitlementChange {
         seats: limit(l.seats),
         copilotTokens: limit(l.copilotTokens),
         ...("customDomains" in l && l.customDomains !== undefined ? { customDomains: limit(l.customDomains) } : {}),
+        ...("websites" in l && l.websites !== undefined ? { websites: limit(l.websites) } : {}),
         ...("storageMb" in l && l.storageMb !== undefined ? { storageMb: limit(l.storageMb) } : {}),
         ...(a ? { automation: { workflows: limit(a.workflows), steps: limit(a.steps), historyDays: limit(a.historyDays), connectors: limit(a.connectors) } } : {}),
       },

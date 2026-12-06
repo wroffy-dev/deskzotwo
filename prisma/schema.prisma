@@ -24330,12 +24330,15 @@ model ContactNote {
 
 // ─── Deskzo Sites: the workspace's public website (docs/notes/sites-plan-review.md, src/lib/sites/content.ts) ───
 
-/// The workspace's website. One per workspace (`key` is always "site"). Edited as a draft; publishing
-/// freezes the draft as a SiteRevision and points the live site at it.
+/// One of the workspace's websites: the first is `key` "site", the others are named (src/lib/sites/keys.ts), as many as
+/// its plan allows (owner, 6 Dec 2026). Edited as a draft; publishing freezes the draft as a SiteRevision and points the
+/// live site at it.
 model Site {
   id                String   @id @default(cuid())
-  /// Always "site": at most one per workspace, until there is a reason for more.
+  /// "site" for the first website; for every other, the first label of its address, <key>.<workspace>.<SITES_DOMAIN>.
   key               String   @unique @default("site")
+  /// What the workspace calls it in the list of its websites ("Bakery", "Careers"); null: the site's own name.
+  name              String?
   /// The template version it was made from (control site_template_versions), kept as it was then:
   /// a newer version of the template never changes it.
   templateVersionId String

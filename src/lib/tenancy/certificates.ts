@@ -1,7 +1,11 @@
 import { classifyHost, consoleServedHere } from "@/lib/tenancy/host";
 import { tenantBySlug, tenantForKind } from "@/lib/tenancy/registry";
 import { classifySiteHost, sitesDomain } from "@/lib/sites/host";
-import { moduleEntitled } from "@/lib/entitlements";
+import { moduleEntitled, websitesAllowed } from "@/lib/entitlements";
+import { db } from "@/lib/db";
+import { listSites, siteWithinPlan } from "@/lib/sites/content";
+import { PRIMARY_SITE_KEY } from "@/lib/sites/keys";
+import { runAsTenant } from "@/lib/tenancy/resolve";
 
 /**
  * Whether the HTTPS proxy may get a certificate for a host. The proxy (Caddy, deploy/azure/Caddyfile)
@@ -27,7 +31,10 @@ export async function certificateAllowed(input: string | null | undefined): Prom
       return host === domain || host === `www.${domain}`;
     }
     const owner = await tenantBySlug(site.slug);
-    return !!owner && owner.status !== "DEPROVISIONED" && moduleEntitled(owner.entitlements, owner.country, "site");
+    if (!owner || owner.status === "DEPROVISIONED" || !moduleEntitled(owner.entitlements, owner.country, "site")) return false;
+    // Another of its websites (<name>.<workspace>): only one it has made, and its plan allows — never a made-up name.
+    if (site.siteKey === PRIMARY_SITE_KEY) return true;
+    return siteWithinPlan(await runAsTenant(owner, () => listSites(db)), site.siteKey, websitesAllowed(owner.entitlements));
   }
   const kind = classifyHost(host);
   if (kind.kind === "console") return consoleServedHere();

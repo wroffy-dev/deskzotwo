@@ -227,7 +227,7 @@ async function pinnedToThisDatabase(): Promise<<T>(fn: () => Promise<T>) => Prom
     keyBundleCipher: null,
     country: "IN",
     timezone: indiaClock.zone,
-    entitlements: { v: 1, all: true, modules: [], seats: null, copilotTokens: null, customDomains: null, plans: [] },
+    entitlements: { v: 1, all: true, modules: [], seats: null, copilotTokens: null, customDomains: null, websites: null, plans: [] },
     holdReason: null,
   };
   return (fn) => runAsTenant(tenant, async () => await fn());

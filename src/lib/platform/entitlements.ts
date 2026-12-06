@@ -67,6 +67,7 @@ export const ENTITLEMENT_PLAN_SELECT = {
   seats: true,
   copilotTokens: true,
   customDomains: true,
+  websites: true,
   automationWorkflows: true,
   automationSteps: true,
   automationHistoryDays: true,
@@ -88,10 +89,10 @@ export type EntItem = {
   trial?: boolean;
   /** Charged per person: the quantity is the people bought (the item's price, src/lib/billing/prices.ts). */
   perSeat?: boolean;
-  plan: { key: string; kind: PlanKind; allModules: boolean; seats: number | null; copilotTokens: number | null; customDomains: number | null; modules: { moduleKey: string }[] } & PlanAutomation;
+  plan: { key: string; kind: PlanKind; allModules: boolean; seats: number | null; copilotTokens: number | null; customDomains: number | null; websites?: number | null; modules: { moduleKey: string }[] } & PlanAutomation;
 };
 
-type PlanForSum = { kind: PlanKind; seats: number | null; copilotTokens: number | null; customDomains: number | null };
+type PlanForSum = { kind: PlanKind; seats: number | null; copilotTokens: number | null; customDomains: number | null; websites?: number | null };
 
 /**
  * The people a set of plans allows, as a workspace on them would be allowed — for checking a purchase
@@ -104,7 +105,10 @@ export function seatsFrom(items: { quantity: number; perSeat?: boolean; plan: { 
   );
 }
 
-function sumLimit(items: { quantity: number; perSeat?: boolean; plan: PlanForSum }[], field: "seats" | "copilotTokens" | "customDomains"): number | null {
+function sumLimit(items: { quantity: number; perSeat?: boolean; plan: PlanForSum }[], field: "seats" | "copilotTokens" | "customDomains" | "websites"): number | null {
+  // A plan loaded without its websites (one built by hand, from before they were counted) has the one every
+  // edition includes; an add-on without them adds nothing.
+  if (field === "websites") items = items.map((i) => (i.plan.websites !== undefined ? i : { ...i, plan: { ...i.plan, websites: i.plan.kind === "EDITION" ? 1 : 0 } }));
   // People charged per person are counted, whatever the plan says (one each, when it says nothing).
   const counted = (i: { perSeat?: boolean }) => field === "seats" && !!i.perSeat;
   if (items.some((i) => BASE_KINDS.includes(i.plan.kind) && i.plan[field] === null && !counted(i))) return null;
@@ -212,6 +216,8 @@ export function entitlementsFrom(
     seatOverride: number | null;
     copilotTokenOverride: number | null;
     customDomainOverride: number | null;
+    /** Staff's number of websites for this workspace; absent or null, the plans decide. */
+    websiteOverride?: number | null;
     /** The most people a free trial allows (`trialSeats`); absent or null: a trial is not capped. */
     trialSeats?: number | null;
     /** A free trial's Deskzo AI credits a month (`trialAiCredits`); absent or null: the plans decide. */
@@ -250,6 +256,7 @@ export function entitlementsFrom(
     seats: tenant.seatOverride ?? (trialCap === null ? counted : counted === null ? trialCap : Math.min(counted, trialCap)),
     copilotTokens: tenant.copilotTokenOverride ?? (trialOnly && typeof tenant.trialCredits === "number" ? tenant.trialCredits : sumLimit(items, "copilotTokens")),
     customDomains: tenant.customDomainOverride ?? sumLimit(items, "customDomains"),
+    websites: tenant.websiteOverride ?? sumLimit(items, "websites"),
     automation: automationFrom(tenant, items, onTrial),
     connectGuests: connectGuestsFrom(items),
     storageMb: storageFrom(tenant, items),
@@ -280,6 +287,7 @@ export async function computeEntitlements(tenantId: string): Promise<Entitlement
         seatOverride: true,
         copilotTokenOverride: true,
         customDomainOverride: true,
+        websiteOverride: true,
         automationWorkflowOverride: true,
         automationStepOverride: true,
         automationHistoryOverride: true,

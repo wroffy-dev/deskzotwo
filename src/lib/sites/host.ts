@@ -1,18 +1,21 @@
 import { normaliseHost } from "@/lib/tenancy/host";
 import { PLATFORM_HOSTS, SLUG_PATTERN } from "@/lib/workspace-names";
+import { checkNewSiteKey, PRIMARY_SITE_KEY } from "@/lib/sites/keys";
 
 /**
  * Deskzo Sites' own domain (owner, 4 Dec 2026: "deskzo.site"), set as SITES_DOMAIN. Unset: no host is a
  * site's and nothing here answers — the feature is off on this server.
  *
- *   · <workspace>.<SITES_DOMAIN>  → that workspace's published website (src/app/site-public);
+ *   · <workspace>.<SITES_DOMAIN>  → that workspace's published website (src/app/site-public), its first;
+ *   · <name>.<workspace>.<SITES_DOMAIN> → another of its websites, the one whose key is <name> (src/lib/sites/keys.ts);
  *   · the bare domain and www.    → nothing yet (the catalogue lives on deskzo.com/sites); later, preview links.
  *
  * Separate from PLATFORM_DOMAIN on purpose: a customer's website never shares an address, cookies or
  * a session with the CRM, so nothing a site shows can read a CRM sign-in.
  */
 
-export type SiteHost = { kind: "site"; slug: string; host: string } | { kind: "siteRoot"; host: string };
+/** `siteKey`: which of the workspace's websites — "site" for the first, on the workspace's own address. */
+export type SiteHost = { kind: "site"; slug: string; siteKey: string; host: string } | { kind: "siteRoot"; host: string };
 
 export function sitesDomain(env: NodeJS.ProcessEnv = process.env): string | null {
   const raw = normaliseHost(env.SITES_DOMAIN);
@@ -31,10 +34,14 @@ export function classifySiteHost(host: string, env: NodeJS.ProcessEnv = process.
   const name = host.replace(/:\d+$/, "");
   if (name === domain || name === `www.${domain}`) return { kind: "siteRoot", host };
   if (!name.endsWith(`.${domain}`)) return null;
-  const sub = name.slice(0, -(domain.length + 1));
-  // One label, a workspace's name, never one of the platform's own (admin, cms…): anything else is nobody's.
-  if (sub.includes(".") || PLATFORM_HOSTS.has(sub) || !SLUG_PATTERN.test(sub)) return { kind: "siteRoot", host };
-  return { kind: "site", slug: sub, host };
+  const labels = name.slice(0, -(domain.length + 1)).split(".");
+  // A workspace's name, never one of the platform's own (admin, cms…), with at most one website's name before it.
+  // Anything else is nobody's.
+  const slug = labels[labels.length - 1];
+  if (labels.length > 2 || PLATFORM_HOSTS.has(slug) || !SLUG_PATTERN.test(slug)) return { kind: "siteRoot", host };
+  if (labels.length === 1) return { kind: "site", slug, siteKey: PRIMARY_SITE_KEY, host };
+  const key = checkNewSiteKey(labels[0]);
+  return key.ok ? { kind: "site", slug, siteKey: key.key, host } : { kind: "siteRoot", host };
 }
 
 /** The folder the site pages are rendered from. It answers on Sites' hosts only (src/proxy.ts). */

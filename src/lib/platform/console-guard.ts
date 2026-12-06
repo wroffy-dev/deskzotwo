@@ -102,6 +102,7 @@ export const TENANT_SAFE_SELECT = {
   seatOverride: true,
   copilotTokenOverride: true,
   customDomainOverride: true,
+  websiteOverride: true,
   storageOverrideMb: true,
   automationWorkflowOverride: true,
   automationStepOverride: true,

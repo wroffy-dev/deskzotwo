@@ -403,6 +403,7 @@ export function EntitlementImpact({
     const seats = limitChange(preview.diff.seats, seatsText);
     const tokens = limitChange(preview.diff.copilotTokens, tokensText);
     const domains = limitChange(preview.diff.customDomains, tokensText);
+    const websites = limitChange(preview.diff.websites, tokensText);
     const storage = limitChange(preview.diff.storageMb, storageText);
     const standing = standingLabel(preview.standingAfter, null, "", clock);
     body = (
@@ -420,6 +421,7 @@ export function EntitlementImpact({
             { label: "Seats", value: seats.value, tone: seats.tone },
             { label: "AI credits a month", value: tokens.value, tone: tokens.tone },
             { label: "Custom domains", value: domains.value, tone: domains.tone },
+            { label: "Websites", value: websites.value, tone: websites.tone },
             { label: "Storage", value: storage.value, tone: storage.tone },
             ...automationChanges(preview.diff.automation),
             ...(scope === "all" ? [{ label: "Billing standing after", value: <StatusPill tone={standing.tone}>{standing.label}</StatusPill> }] : []),

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Boxes, CopyPlus, Globe, HardDrive, Pencil, Sparkles, Star, Users } from "lucide-react";
+import { AppWindow, ArrowRight, Boxes, CopyPlus, Globe, HardDrive, Pencil, Sparkles, Star, Users } from "lucide-react";
 import { StatusPill } from "@/components/console/kit/status";
 import { formatMoney } from "@/lib/billing/money";
 import { compactNumber, plural } from "@/lib/console-shared/format";
@@ -51,6 +51,13 @@ export function copilotText(tokens: number | null): string {
   return `${compactNumber(tokens)} AI credits a month`;
 }
 
+/** Websites on Deskzo Sites, for each unit: null is no limit (nothing added on an add-on), 0 none. */
+export function websitesText(websites: number | null, kind: PlanKindKey): string {
+  if (websites === null) return kind === "ADDON" || kind === "BUNDLE" ? "No websites added" : "Unlimited websites";
+  if (websites === 0) return "No website";
+  return `${plural(websites, "website")} per unit`;
+}
+
 /** The product a plan sells, by name — or what it is without one. */
 export function productText(plan: { kind: PlanKindKey; productKey: string | null }): string {
   const product = productByKey(plan.productKey);
@@ -81,6 +88,7 @@ export function planInputOf(plan: PlanListRow): PlanInput {
     seats: plan.seats,
     copilotTokens: plan.copilotTokens,
     customDomains: plan.customDomains,
+    websites: plan.websites,
     productKey: plan.productKey,
     isDefault: plan.isDefault,
     active: plan.active,
@@ -195,6 +203,10 @@ function PlanCard({ plan, labels, order, caps }: { plan: PlanListRow; labels: Ma
           <li className="flex items-center gap-2">
             <Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-subtle" />
             {copilotText(plan.copilotTokens)}
+          </li>
+          <li className="flex items-center gap-2">
+            <AppWindow aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-subtle" />
+            {websitesText(plan.websites, plan.kind)}
           </li>
           {planStorageText(plan.storageMb, plan.kind) && (
             <li className="flex items-center gap-2">
