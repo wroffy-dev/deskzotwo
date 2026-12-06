@@ -2,13 +2,13 @@ import "./studio.css";
 import { productBySlug, type Product, type SiteData } from "@/lib/sites/studio/data";
 import { COOKIE_TEXT, cleanHref, mediaPath, NOT_FOUND_DEFAULT, resolvePath, type DocPage, type Popup, type SiteDoc } from "@/lib/sites/studio/schema";
 import { FONT_VARIABLES, SYSTEM_FONT_VARS } from "@/components/sites/studio/fonts";
-import { rootVars, toneVars } from "@/components/sites/studio/style";
+import { customFontCss, rootVars, toneVars } from "@/components/sites/studio/style";
 import { DemoProvider, type SiteMode } from "@/components/sites/studio/demo/store";
 import { SectionView } from "@/components/sites/studio/sections";
 import { ChatButton, PhoneBar, SiteFooter, SiteHeader } from "@/components/sites/studio/chrome";
 import { link, type Ctx } from "@/components/sites/studio/ui";
 import { Picture } from "@/components/sites/studio/art";
-import { CookieBar, MotionWatcher, PopupShell } from "@/components/sites/studio/site-extras";
+import { CookieBar, HeaderOffset, MotionWatcher, PopupShell } from "@/components/sites/studio/site-extras";
 import type { SiteLive } from "@/lib/sites/block-modules";
 
 /**
@@ -96,14 +96,16 @@ export function StudioSite({
   const firstId = shown[0]?.id;
   // Popups and the cookie notice are for visitors (and the owner checking them), never the editor or a design's picture.
   const visitors = !editing && !offline && (mode === "live" || preview);
+  const fontCss = customFontCss(doc);
   const popups = visitors ? (doc.popups ?? []).filter((p) => p.on && (p.where === "all" || p.where === at.page.id || (p.where === "home" && at.page.slug === "home"))) : [];
   return (
     <div
-      className={`studio-root studio-tone ${FONT_VARIABLES} @container relative flex min-h-full flex-col ${className}`}
+      className={`studio-root studio-tone ${FONT_VARIABLES} @container relative flex min-h-full flex-col ${doc.tokens.cardBorder || doc.tokens.cardShadow ? "studio-cards" : ""} ${className}`}
       style={{ ...SYSTEM_FONT_VARS, ...rootVars(doc), ...toneVars(doc, {}) }}
       data-buttons={doc.tokens.buttons}
       data-editing={editing ? "" : undefined}
     >
+      {fontCss && <style>{fontCss}</style>}
       <DemoProvider storeKey={storeKey} mode={mode} vertical={doc.vertical} base={base}>
         {!editing && (
           <a href="#studio-main" className="sr-only z-[60] rounded bg-[var(--c-text)] px-4 py-3 text-[var(--c-bg)] focus:not-sr-only focus:absolute focus:left-3 focus:top-3">
@@ -127,6 +129,7 @@ export function StudioSite({
         <ChatButton c={c} />
         {!offline && <PhoneBar c={c} />}
         {!editing && <MotionWatcher />}
+        {!editing && at.page.sections.some((s) => s.style.sticky === "top" && !s.hidden) && <HeaderOffset />}
         {popups.map((p) => (
           <PopupShell key={p.id} popup={p} storeKey={storeKey} always={preview} label={p.heading || "Message"}>
             <PopupBody c={c} p={p} />

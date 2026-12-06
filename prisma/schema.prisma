@@ -24494,6 +24494,31 @@ model SitePicture {
   @@map("site_pictures")
 }
 
+/// A note on a website's draft for the business's team (owner, 6 Dec 2026 — src/lib/sites/notes.ts): pinned to a
+/// section of a page, or to the whole page; others reply (`parentId`), anyone who may open the editor resolves it, and
+/// whoever it @mentions is told. Only ever about the draft: never on the live site or the preview.
+model SiteNote {
+  id           String    @id @default(cuid())
+  /// Which of the workspace's websites, as sites.key (src/lib/sites/keys.ts).
+  siteKey      String
+  pageId       String
+  /// The section it is pinned to; null: the whole page. A section deleted since leaves the note, marked as such.
+  sectionId    String?
+  /// At most 1000 characters.
+  body         String
+  authorId     String?
+  /// The note this replies to; null: a note of its own. Replies take their page and section from it.
+  parentId     String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([siteKey, resolvedAt])
+  @@index([parentId])
+  @@map("site_notes")
+}
+
 /// A published version of the website: frozen, numbered 1, 2, 3… Publishing makes one; a rollback points
 /// the live site back at an older one; "restore" copies one into the draft.
 model SiteRevision {
@@ -24539,6 +24564,20 @@ model SiteDraftSnapshot {
 
   @@index([siteId, createdAt])
   @@map("site_draft_snapshots")
+}
+
+/// A section saved to reuse (owner, 6 Dec 2026, as Elementor's saved templates — src/lib/sites/saved-sections.ts): its
+/// kind, words and style as they were, offered in the editor's library on every one of the workspace's websites.
+model SiteSavedSection {
+  id          String   @id @default(cuid())
+  name        String
+  type        String
+  section     Json
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("site_saved_sections")
 }
 
 // ── Phase 0 A (5 Dec 2026): walk-in customers and deposits ──────────────────────────────────────────────────────────

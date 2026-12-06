@@ -63,7 +63,8 @@ export const COLOR_LABELS: Record<ColorKey, string> = {
 
 export type Tokens = {
   colors: Record<ColorKey, string>;
-  fonts: { heading: FontKey; body: FontKey };
+  /** `headingOwn`/`bodyOwn`: an uploaded font (`customFonts`) used instead, `heading`/`body` standing in while it loads. */
+  fonts: { heading: FontKey; body: FontKey; headingOwn?: CustomFontId; bodyOwn?: CustomFontId };
   /** Corners of buttons, cards and pictures. */
   radius: "none" | "soft" | "round";
   /** Buttons: filled, outlined, or filled and fully rounded. */
@@ -72,7 +73,41 @@ export type Tokens = {
   scale: "s" | "m" | "l";
   /** Small labels above headings in capitals and spaced out, or as written. */
   eyebrowCase: "upper" | "normal";
+  /**
+   * The site's own colours beyond the seven (owner, 6 Dec 2026, as Elementor's global colours): up to eight, named, each
+   * in a slot a section's own colours point at ("@c3"), so changing one here changes it wherever it is used.
+   */
+  palette?: PaletteColour[];
+  /** Cards (testimonials, prices, boxes): a line around them and how much shadow. Neither: flat, as designs are drawn. */
+  cardBorder?: true;
+  cardShadow?: CardShadow;
+  /** Fonts the business uploaded (owner, 6 Dec 2026), at most four; `fonts.headingOwn`/`bodyOwn` name one to use. */
+  customFonts?: CustomFont[];
 };
+
+export const PALETTE_IDS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"] as const;
+export type PaletteId = (typeof PALETTE_IDS)[number];
+export type PaletteColour = { id: PaletteId; name: string; hex: string };
+export const MAX_PALETTE = PALETTE_IDS.length;
+/** A section's own colour: "#rrggbb", or one of the site's own colours by its slot ("@c3"). */
+export const COLOUR_REF = /^@c[1-8]$/;
+/** What a section's own colour is now: its hex, or its slot's; null where the slot has been taken away. */
+export function colourValue(tokens: Pick<Tokens, "palette">, value: string | undefined): string | null {
+  if (!value) return null;
+  if (!value.startsWith("@")) return value;
+  return tokens.palette?.find((c) => `@${c.id}` === value)?.hex ?? null;
+}
+
+export const CARD_SHADOWS = ["soft", "lifted"] as const;
+export type CardShadow = (typeof CARD_SHADOWS)[number];
+
+export const CUSTOM_FONT_IDS = ["u1", "u2", "u3", "u4"] as const;
+export type CustomFontId = (typeof CUSTOM_FONT_IDS)[number];
+/** An uploaded font: its name in the editor, the file (an id in the website pictures library) and its weight. */
+export type CustomFont = { id: CustomFontId; name: string; media: string; weight: "400" | "500" | "600" | "700" };
+export const CUSTOM_FONT_WEIGHTS = ["400", "500", "600", "700"] as const;
+/** The CSS family a custom font is drawn with: its file's id, so two sites' fonts never mix. */
+export const customFontFamily = (f: Pick<CustomFont, "media">) => `dz-${f.media}`;
 
 // ─── Images ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -197,6 +232,10 @@ export type Shape = (typeof SHAPES)[number];
 /** How a section comes into view the first time (Elementor's entrance animations). */
 export const MOTIONS = ["fade", "rise", "zoom", "left", "right"] as const;
 export type Motion = (typeof MOTIONS)[number];
+export const STICKY = ["top", "bottom"] as const;
+export type Sticky = (typeof STICKY)[number];
+/** Pictures a background slideshow may add to the background picture. */
+export const MAX_BG_SLIDES = 5;
 
 /** What may differ on a smaller screen: set for tablet or mobile, it wins there. */
 export type ResponsiveStyle = { padTop?: Space; padBottom?: Space; align?: Align; headingSize?: HeadingSize };
@@ -227,6 +266,13 @@ export type SectionStyle = ResponsiveStyle & {
   shapeTone?: Tone;
   motion?: Motion;
   parallax?: true;
+  /**
+   * (owner, 6 Dec 2026, as Elementor's) More pictures that take turns with the background picture, a few seconds each —
+   * never for people who asked for less motion, nor in the editor; and the section staying on screen at the top or the
+   * bottom while the page scrolls, from a tablet up.
+   */
+  bgSlides?: ImageRef[];
+  sticky?: Sticky;
   tablet?: ResponsiveStyle;
   mobile?: ResponsiveStyle;
 };
@@ -1146,6 +1192,13 @@ function cleanResponsive(raw: unknown): ResponsiveStyle {
   return out;
 }
 
+/** A section's own colour as kept: a hex colour in lower case, or a slot of the site's own colours. */
+function ownColour(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const v = raw.trim().toLowerCase();
+  return HEX.test(v) || COLOUR_REF.test(v) ? v : undefined;
+}
+
 export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   const o = isObj(raw) ? raw : {};
   const out: SectionStyle = cleanResponsive(o);
@@ -1154,8 +1207,10 @@ export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   const layout = oneOf(o.layout, sectionDef(type).layouts.map((l) => l.value));
   const headingFont = oneOf(o.headingFont, FONT_KEYS);
   if (tone) out.tone = tone;
-  if (typeof o.bg === "string" && HEX.test(o.bg.toLowerCase())) out.bg = o.bg.toLowerCase();
-  if (typeof o.fg === "string" && HEX.test(o.fg.toLowerCase())) out.fg = o.fg.toLowerCase();
+  const bg = ownColour(o.bg);
+  const fg = ownColour(o.fg);
+  if (bg) out.bg = bg;
+  if (fg) out.fg = fg;
   if (width) out.width = width;
   if (layout) out.layout = layout;
   if (headingFont) out.headingFont = headingFont;
@@ -1163,7 +1218,8 @@ export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   const overlay = oneOf(o.overlay, OVERLAYS);
   if (bgImage) out.bgImage = { ...bgImage, alt: "" };
   if ((bgImage || str(o.bgVideo, 300)) && overlay) out.overlay = overlay;
-  if (typeof o.bg2 === "string" && HEX.test(o.bg2.toLowerCase())) out.bg2 = o.bg2.toLowerCase();
+  const bg2 = ownColour(o.bg2);
+  if (bg2) out.bg2 = bg2;
   const gradient = oneOf(o.gradient, GRADIENTS);
   if (out.bg2 && gradient && gradient !== "down") out.gradient = gradient;
   // Kept as typed while it is a draft; publishing asks for a YouTube or Vimeo address (checkSiteDoc).
@@ -1178,6 +1234,10 @@ export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   const motion = oneOf(o.motion, MOTIONS);
   if (motion) out.motion = motion;
   if (o.parallax === true && bgImage) out.parallax = true;
+  const slides = bgImage && Array.isArray(o.bgSlides) ? o.bgSlides.map(cleanImage).filter((x): x is ImageRef => !!x).slice(0, MAX_BG_SLIDES).map((x) => ({ ...x, alt: "" })) : [];
+  if (slides.length) out.bgSlides = slides;
+  const sticky = oneOf(o.sticky, STICKY);
+  if (sticky) out.sticky = sticky;
   const tablet = cleanResponsive(o.tablet);
   const mobile = cleanResponsive(o.mobile);
   if (Object.keys(tablet).length) out.tablet = tablet;
@@ -1195,14 +1255,52 @@ export function cleanTokens(raw: unknown, issues: CmsIssue[]): Tokens {
     colors[k] = HEX.test(v) ? v : "#000000";
   }
   const f = isObj(o.fonts) ? o.fonts : {};
+  const customFonts = cleanCustomFonts(o.customFonts);
+  const own = (v: unknown) => (customFonts.some((x) => x.id === v) ? (v as CustomFontId) : undefined);
+  const headingOwn = own(f.headingOwn);
+  const bodyOwn = own(f.bodyOwn);
+  const palette = cleanPalette(o.palette, issues);
+  const cardShadow = oneOf(o.cardShadow, CARD_SHADOWS);
   return {
     colors,
-    fonts: { heading: oneOf(f.heading, FONT_KEYS) ?? "system", body: oneOf(f.body, FONT_KEYS) ?? "system" },
+    fonts: { heading: oneOf(f.heading, FONT_KEYS) ?? "system", body: oneOf(f.body, FONT_KEYS) ?? "system", ...(headingOwn ? { headingOwn } : {}), ...(bodyOwn ? { bodyOwn } : {}) },
     radius: oneOf(o.radius, ["none", "soft", "round"] as const) ?? "soft",
     buttons: oneOf(o.buttons, ["solid", "outline", "pill"] as const) ?? "solid",
     scale: oneOf(o.scale, ["s", "m", "l"] as const) ?? "m",
     eyebrowCase: oneOf(o.eyebrowCase, ["upper", "normal"] as const) ?? "upper",
+    ...(palette.length ? { palette } : {}),
+    ...(o.cardBorder === true ? { cardBorder: true as const } : {}),
+    ...(cardShadow ? { cardShadow } : {}),
+    ...(customFonts.length ? { customFonts } : {}),
   };
+}
+
+/** The site's own colours: each slot once, a name (or "Colour N") and a hex colour; one without a colour is asked for. */
+function cleanPalette(raw: unknown, issues: CmsIssue[]): PaletteColour[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PaletteColour[] = [];
+  raw.slice(0, MAX_PALETTE).forEach((item, i) => {
+    if (!isObj(item)) return;
+    const id = oneOf(item.id, PALETTE_IDS) ?? PALETTE_IDS.find((x) => !out.some((c) => c.id === x) && !raw.some((r) => isObj(r) && r.id === x));
+    if (!id || out.some((c) => c.id === id)) return;
+    const hex = typeof item.hex === "string" ? item.hex.trim().toLowerCase() : "";
+    if (!HEX.test(hex)) issues.push({ path: `tokens.palette.${i}.hex`, message: "Pick a colour for each of your own colours, or take it away." });
+    out.push({ id, name: str(item.name, 40) || `Colour ${PALETTE_IDS.indexOf(id) + 1}`, hex: HEX.test(hex) ? hex : "#000000" });
+  });
+  return out;
+}
+
+/** Uploaded fonts: each slot once, its file an id in the pictures library, a name, a weight. */
+function cleanCustomFonts(raw: unknown): CustomFont[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CustomFont[] = [];
+  for (const item of raw.slice(0, CUSTOM_FONT_IDS.length)) {
+    if (!isObj(item) || typeof item.media !== "string" || !PICTURE_ID.test(item.media)) continue;
+    const id = oneOf(item.id, CUSTOM_FONT_IDS) ?? CUSTOM_FONT_IDS.find((x) => !out.some((c) => c.id === x));
+    if (!id || out.some((c) => c.id === id)) continue;
+    out.push({ id, name: str(item.name, 60) || "My font", media: item.media, weight: oneOf(item.weight, CUSTOM_FONT_WEIGHTS) ?? "400" });
+  }
+  return out;
 }
 
 function cleanChrome(raw: unknown, vertical: Vertical, mode: ValidationMode, issues: CmsIssue[]): SiteChrome {

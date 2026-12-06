@@ -91,7 +91,9 @@ export async function keepPicture(client: PictureDb, file: { bytes: Uint8Array; 
 export async function listPictures(client: PictureDb, opts: { page?: number; q?: string } = {}): Promise<{ rows: PictureRow[]; total: number; page: number; pages: number }> {
   const page = Math.max(1, Math.min(10_000, Math.floor(opts.page ?? 1) || 1));
   const q = (opts.q ?? "").trim().slice(0, 80);
-  const where: Prisma.SitePictureWhereInput = q ? { OR: [{ filename: { contains: q, mode: "insensitive" } }, { alt: { contains: q, mode: "insensitive" } }] } : {};
+  // Pictures only: uploaded fonts (src/lib/sites/font-files.ts) are kept here too.
+  const images: Prisma.SitePictureWhereInput = { mime: { startsWith: "image/" } };
+  const where: Prisma.SitePictureWhereInput = q ? { AND: [images, { OR: [{ filename: { contains: q, mode: "insensitive" } }, { alt: { contains: q, mode: "insensitive" } }] }] } : images;
   const [rows, total] = await Promise.all([
     client.sitePicture.findMany({ where, select: ROW, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * PICTURES_PER_PAGE, take: PICTURES_PER_PAGE }),
     client.sitePicture.count({ where }),

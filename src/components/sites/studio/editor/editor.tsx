@@ -1,26 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowUpToLine, Check, CloudOff, Eye, FileText, History, Layers3, Loader2, Monitor, Palette, PanelLeftClose, PanelLeftOpen, Plus, Redo2, Save, Smartphone, Sparkles, Tablet, Undo2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowUpToLine, Check, CloudOff, Eye, FileText, History, Layers3, Loader2, MessageSquare, Monitor, Palette, PanelLeftClose, PanelLeftOpen, Plus, Redo2, Save, Smartphone, Sparkles, Tablet, Undo2, X } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { loadStudioEditor, loadStudioHistory, publishStudio, restoreStudio, saveStudio, type StudioEditorData } from "@/actions/site-studio";
 import { duplicateSection, findSection, insertSection, removeSection, moveSection, updateSection } from "@/lib/sites/studio/ops";
-import { freshSection, isSectionType, sectionDef, type Device, type SiteDoc } from "@/lib/sites/studio/schema";
+import { freshSection, isSectionType, sectionDef, type Device, type Section, type SiteDoc } from "@/lib/sites/studio/schema";
 import type { HistoryEntry } from "@/lib/sites/studio/store";
 import type { CmsIssue } from "@/lib/cms/types";
 import { Canvas } from "@/components/sites/studio/editor/canvas";
 import { Layers, Library, Pages } from "@/components/sites/studio/editor/navigator";
 import { SectionPanel, SitePanel, type Edit } from "@/components/sites/studio/editor/inspector";
 import { AiPanel, type AiPreview } from "@/components/sites/studio/editor/ai";
+import { NotesPanel, useSiteNotes } from "@/components/sites/studio/editor/notes";
 import { sitePreviewBase, siteQuery } from "@/lib/sites/keys";
 import { EDITION_LABEL, PRO_FEATURES, sectionIsPro } from "@/lib/sites/studio/editions";
 import { DEVICE_LABEL, editorReducer, initialState, NOTHING, type Selection } from "@/components/sites/studio/editor/state";
 
 /**
  * The studio editor (/site/editor): one editor for every version-2 design, laid out as a page builder. A top bar
- * holds where you are, the screen size and the tools (undo, Navigator, pages, site design, History, Deskzo AI,
+ * holds where you are, the screen size and the tools (undo, Navigator, pages, site design, History, Notes, Deskzo AI,
  * preview, Save draft, Publish). The panel on the left is the library of sections (click, or drag onto the page)
  * until something is selected, then that section's Content, Style and Advanced settings. The Navigator docks on the
  * right. The site fills the middle, at a desktop's, tablet's or phone's width.
@@ -32,11 +33,11 @@ import { DEVICE_LABEL, editorReducer, initialState, NOTHING, type Selection } fr
  */
 
 type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
-/** What the panel shows: the library, a section's settings, the site's design, pages, history or Deskzo AI. */
-type View = "elements" | "edit" | "site" | "pages" | "history" | "ai";
+/** What the panel shows: the library, a section's settings, the site's design, pages, history, Deskzo AI or notes. */
+type View = "elements" | "edit" | "site" | "pages" | "history" | "ai" | "notes";
 const SAVE_AFTER_MS = 1200;
 
-export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial: StudioEditorData; plansHref: string; /** What Website › Features switched off: not offered here. */ featuresOff?: string[] }) {
+export function StudioEditor({ initial, plansHref, featuresOff = [], openNote = null }: { initial: StudioEditorData; plansHref: string; /** What Website › Features switched off: not offered here. */ featuresOff?: string[]; /** A note to open the Notes panel at (`?note=`, from a notice). */ openNote?: string | null }) {
   const [state, dispatch] = useReducer(editorReducer, initial.site.doc, initialState);
   // Which of the workspace's websites this is (src/lib/sites/keys.ts): every save, publish and History call names it.
   const siteKey = initial.site.key;
@@ -51,11 +52,13 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
   const product = page.kind === "product" ? (data.products.find((p) => p.slug === productSlug) ?? data.products[0] ?? null) : null;
   const [device, setDevice] = useState<Device>("desktop");
   const [selection, setSelection] = useState<Selection>(NOTHING);
-  const [view, setView] = useState<View>("elements");
+  const [view, setView] = useState<View>(openNote ? "notes" : "elements");
   const [panelOpen, setPanelOpen] = useState(true);
   const [navOpen, setNavOpen] = useState(false);
   /** A Deskzo AI suggestion on the canvas, not applied yet: what it would make, and which sections it changes. */
   const [aiPreview, setAiPreview] = useState<AiPreview | null>(null);
+  /** The team's notes on the draft (./notes.tsx): the count in the top bar, the markers on the canvas, the Notes panel. */
+  const notes = useSiteNotes(siteKey, view === "notes");
   const [message, setMessage] = useState("");
 
   // ─── Saving ────────────────────────────────────────────────────────────────────────────────────────────
@@ -177,6 +180,13 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
     setPanelOpen(true);
   }
 
+  /** Notes for a section: its marker on the canvas was clicked. */
+  function openNotes(sectionId: string) {
+    setSelection({ section: sectionId, field: null, chrome: null });
+    setView("notes");
+    setPanelOpen(true);
+  }
+
   function moveBy(id: string, by: -1 | 1) {
     const at = findSection(latest.current, id);
     if (!at) return;
@@ -205,7 +215,8 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
     toast.info(`${label} deleted.`, { action: { label: "Undo", onClick: () => latest.current === after && dispatch({ type: "undo" }) } });
     announce(`${label} deleted. Undo brings it back.`);
   }
-  function add(type: string, index?: number) {
+  /** Adds a fresh section of `type`, or a copy of a saved one (`from`), with an id of its own. */
+  function add(type: string, index?: number, from?: Section) {
     if (!isSectionType(type) || readOnly) return;
     const def = sectionDef(type);
     if (!pro && sectionIsPro(type)) {
@@ -216,7 +227,7 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
       toast.info(def.single ? `This page has one ${def.label.toLowerCase()} already.` : `${def.label} only goes on the product page.`);
       return;
     }
-    const fresh = freshSection(type);
+    const fresh: Section = from ? { ...structuredClone(from), id: freshSection(type).id, hidden: undefined } : freshSection(type);
     // Dropped on the canvas: at that place. Clicked in the library: after the selected section, or at the end.
     const after = index !== undefined ? (index === 0 ? null : (page.sections[index - 1]?.id ?? undefined)) : selection.section && page.sections.some((s) => s.id === selection.section) ? selection.section : undefined;
     edit((d) => insertSection(d, page.id, fresh, after));
@@ -390,6 +401,16 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
           <IconBtn label="History" pressed={shown === "history"} onClick={() => toggleView("history")}>
             <History className="h-4 w-4" />
           </IconBtn>
+          <span className="relative inline-flex">
+            <IconBtn label={notes.open ? `Notes: ${notes.open} open` : "Notes"} pressed={shown === "notes"} onClick={() => toggleView("notes")}>
+              <MessageSquare className="h-4 w-4" />
+            </IconBtn>
+            {notes.open > 0 && (
+              <span aria-hidden="true" className="pointer-events-none absolute right-0.5 top-0.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 text-black">
+                {notes.open > 99 ? "99+" : notes.open}
+              </span>
+            )}
+          </span>
           {!readOnly && (
             <IconBtn label="Deskzo AI" pressed={shown === "ai"} onClick={() => toggleView("ai")}>
               <Sparkles className="h-4 w-4" />
@@ -448,7 +469,7 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
           <div className="flex min-h-0 flex-1 flex-col">
             {shown === "elements" && (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <Library page={page} onAdd={(t) => add(t)} readOnly={readOnly} pro={pro} installed={business.installed} off={featuresOff} featuresHref={`/site/features${siteQuery(siteKey)}`} />
+                <Library page={page} onAdd={(t) => add(t)} onAddSaved={(sec) => add(sec.type, undefined, sec)} readOnly={readOnly} pro={pro} installed={business.installed} off={featuresOff} featuresHref={`/site/features${siteQuery(siteKey)}`} />
                 <Shortcuts />
               </div>
             )}
@@ -473,6 +494,20 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
             {shown === "history" && <HistoryView entries={history} onRestore={restore} mayPublish={initial.mayPublish} readOnly={readOnly} undo={undo} redo={redo} canUndo={state.past.length > 0} canRedo={state.future.length > 0} steps={state.past.length} />}
             {shown === "ai" && !readOnly && !pro && <ProPanel plansHref={plansHref} />}
             {shown === "ai" && !readOnly && pro && <AiPanel siteKey={siteKey} doc={doc} data={data} page={page} selection={canvasSelection} preview={aiPreview} onPreview={setAiPreview} onApply={applyWithCopy} onUndo={undo} canUndo={state.past.length > 0} onSelect={setSelection} />}
+            {shown === "notes" && (
+              <NotesPanel
+                siteKey={siteKey}
+                doc={doc}
+                page={page}
+                selection={canvasSelection}
+                notes={notes}
+                focusNote={openNote}
+                onJump={(id, sectionId) => {
+                  setPageId(id);
+                  setSelection(sectionId ? { section: sectionId, field: null, chrome: null } : NOTHING);
+                }}
+              />
+            )}
           </div>
         </aside>
 
@@ -524,7 +559,10 @@ export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial
               selection={aiPreview ? NOTHING : canvasSelection}
               marked={aiPreview?.touched}
               locked={!!aiPreview}
-              onSelect={select}
+              // With Notes open, a click picks the section a new note goes on; the panel stays.
+              onSelect={shown === "notes" ? setSelection : select}
+              notes={aiPreview ? undefined : notes.bySection}
+              onNotes={openNotes}
               onMove={moveBy}
               onDuplicate={duplicate}
               onToggleHidden={toggleHidden}
@@ -597,7 +635,7 @@ function ProPanel({ plansHref }: { plansHref: string }) {
   );
 }
 
-const PANEL_TITLE: Record<Exclude<View, "elements" | "edit">, string> = { site: "Site design", pages: "Pages", history: "History", ai: "Deskzo AI" };
+const PANEL_TITLE: Record<Exclude<View, "elements" | "edit">, string> = { site: "Site design", pages: "Pages", history: "History", ai: "Deskzo AI", notes: "Notes" };
 
 function PanelHead({ title, children }: { title: string; children: React.ReactNode }) {
   return (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowDown, ArrowUp, Copy, EyeOff, Eye, PenLine, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, EyeOff, Eye, MessageSquare, PenLine, Trash2 } from "lucide-react";
 import type { Product, SiteData } from "@/lib/sites/studio/data";
 import type { SiteLive } from "@/lib/sites/block-modules";
 import { sectionDef, type Device, type DocPage, type FieldDef, type SiteDoc } from "@/lib/sites/studio/schema";
@@ -38,6 +38,7 @@ function rectIn(el: Element, frame: Element): Rect {
 }
 
 const NONE: readonly string[] = [];
+const NO_NOTES: Readonly<Record<string, number>> = {};
 
 const cssEscape = (v: string) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : v.replace(/["\\]/g, "\\$&"));
 
@@ -58,6 +59,8 @@ export function Canvas({
   marked = NONE,
   locked = false,
   business = null,
+  notes = NO_NOTES,
+  onNotes,
 }: {
   doc: SiteDoc;
   data: SiteData;
@@ -80,6 +83,10 @@ export function Canvas({
   locked?: boolean;
   /** What the workspace's modules hold now, for its own sections. */
   business?: SiteLive | null;
+  /** Open notes by section (./notes.tsx): a marker on each, over the site, never in it. */
+  notes?: Readonly<Record<string, number>>;
+  /** Opens Notes for a section: its marker was clicked. */
+  onNotes?: (sectionId: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -87,7 +94,7 @@ export function Canvas({
   const [room, setRoom] = useState(0);
   const [height, setHeight] = useState(0);
   const [hover, setHover] = useState<string | null>(null);
-  const [rects, setRects] = useState<{ selected: Rect | null; field: Rect | null; hover: Rect | null; marked: { id: string; rect: Rect }[] }>({ selected: null, field: null, hover: null, marked: [] });
+  const [rects, setRects] = useState<{ selected: Rect | null; field: Rect | null; hover: Rect | null; marked: { id: string; rect: Rect }[]; notes: { id: string; rect: Rect; count: number }[] }>({ selected: null, field: null, hover: null, marked: [], notes: [] });
   const [tick, setTick] = useState(0);
   const [drop, setDrop] = useState<{ index: number; top: number } | null>(null);
 
@@ -130,8 +137,14 @@ export function Canvas({
       const el = find(`[data-sid="${cssEscape(id)}"]`);
       return el ? [{ id, rect: rectIn(el, f) }] : [];
     });
-    setRects({ selected: sec ? rectIn(sec, f) : null, field: field ? rectIn(field, f) : null, hover: hov && !locked ? rectIn(hov, f) : null, marked: marks });
-  }, [selection, hover, tick, site, scale, marked, locked]);
+    const noted = locked
+      ? []
+      : Object.entries(notes).flatMap(([id, count]) => {
+          const el = count > 0 ? find(`[data-sid="${cssEscape(id)}"]`) : null;
+          return el ? [{ id, rect: rectIn(el, f), count }] : [];
+        });
+    setRects({ selected: sec ? rectIn(sec, f) : null, field: field ? rectIn(field, f) : null, hover: hov && !locked ? rectIn(hov, f) : null, marked: marks, notes: noted });
+  }, [selection, hover, tick, site, scale, marked, locked, notes]);
 
   // The first section a suggestion changes is brought into view.
   const firstMark = marked[0] ?? null;
@@ -234,6 +247,24 @@ export function Canvas({
           >
             {site}
           </div>
+
+          {/* Open notes, a marker at the top left of each section that has some: the editor's, never the site's. */}
+          {rects.notes.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 z-10">
+              {rects.notes.map((n) => {
+                const s = page.sections.find((x) => x.id === n.id);
+                const label = `${n.count} open note${n.count === 1 ? "" : "s"} on ${s ? sectionDef(s.type).label : "this section"}`;
+                // Below the selected section's name tag when that sits inside the section, at the top of the canvas.
+                const below = n.id === selection.section && n.rect.top < 20;
+                return (
+                  <button key={n.id} type="button" title={label} aria-label={`${label}: show them`} onClick={() => onNotes?.(n.id)} className="pointer-events-auto absolute inline-flex h-6 items-center gap-1 rounded-full bg-amber-400 px-2 text-[11px] font-bold leading-none text-black shadow-md ring-2 ring-white hover:bg-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600" style={{ top: n.rect.top + (below ? 26 : 8), left: n.rect.left + 8 }}>
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                    {n.count}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="pointer-events-none absolute inset-0 z-10" aria-hidden={!selected}>
             {rects.hover && <div className="absolute rounded-sm outline outline-1 outline-sky-500/70" style={rects.hover} />}

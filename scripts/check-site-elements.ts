@@ -200,6 +200,7 @@ async function main() {
 
   await moreElements(draw, data);
   await siteExtras(draw, data);
+  await lastOfElementor(draw, data);
 
   console.log(`\n${failures === 0 ? `All ${passes} website element checks passed.` : `${failures} of ${passes + failures} website element checks FAILED.`}`);
   process.exit(failures === 0 ? 0 : 1);
@@ -479,6 +480,101 @@ async function siteExtras(draw: Draw, data: Data) {
   ok("switched off: said so, and still in use where it is", row("countdown").off && row("countdown").usedOn.length === 0 && row("popups").off && row("popups").usedOn.length === 1);
   ok("the editor offers what is on, and what is off but already used where it is shown", features.offers([], "map") && !features.offers(["map"], "map") && features.offers(["map"], "map", true));
   ok("only known keys are switches", features.isFeatureKey("map") && features.isFeatureKey("chatButton") && !features.isFeatureKey("nope") && isDeepStrictEqual(offline.cleanFeatureKeys(["map", "map", "<x>", 3]), ["map"]));
+}
+
+/**
+ * The rest of Elementor's list (owner, 6 Dec 2026: "build the remaining ones too"): sections that stay on screen, a
+ * background slideshow, card lines and shadows, the site's own colours beyond seven, uploaded fonts, copying and pasting
+ * a section's style, and sections saved to reuse.
+ */
+async function lastOfElementor(draw: Draw, data: Data) {
+  const { StudioSite } = load("../src/components/sites/studio/site") as typeof import("../src/components/sites/studio/site");
+  const style = load("../src/components/sites/studio/style") as typeof import("../src/components/sites/studio/style");
+  const features = load("../src/lib/sites/studio/features") as typeof import("../src/lib/sites/studio/features");
+  const clip = load("../src/lib/sites/studio/style-clipboard") as typeof import("../src/lib/sites/studio/style-clipboard");
+  const fonts = load("../src/lib/sites/font-files") as typeof import("../src/lib/sites/font-files");
+  const savedLib = load("../src/lib/sites/saved-sections") as typeof import("../src/lib/sites/saved-sections");
+  const text = () => schema.freshSection("text").props;
+  const styled = (st: Record<string, unknown>) => schema.checkSiteDoc(withSections([sec("fx", "text", text(), st as Section["style"])]), "draft").value.pages[0]!.sections[1]!.style;
+  const pic = (n: number) => ({ media: "c" + String(n).repeat(24).slice(0, 24), alt: "x" });
+
+  section("Stays on screen, slideshow");
+  ok("staying at the top or bottom is kept, anything else dropped", styled({ sticky: "top" }).sticky === "top" && styled({ sticky: "bottom" }).sticky === "bottom" && styled({ sticky: "middle" }).sticky === undefined);
+  const slides = styled({ bgImage: pic(1), bgSlides: [pic(2), { ...pic(3), alt: "said" }, { src: "javascript:alert(1)", alt: "" }, pic(4), pic(5), pic(6), pic(7)] }).bgSlides ?? [];
+  ok("a slideshow keeps up to five more pictures, with no words for screen readers, and nothing that isn't a picture", slides.length === 5 && slides.every((x) => x.alt === "") && !JSON.stringify(slides).includes("javascript"));
+  ok("…and needs the background picture it takes turns with", styled({ bgSlides: [pic(2)] }).bgSlides === undefined);
+  const sticky = await draw(sec("st", "text", text(), { sticky: "top" }));
+  ok("on the site a section that stays is marked so; in the editor it stays put", sticky.includes("studio-sticky-top") && !(await draw(sec("st", "text", text(), { sticky: "top" }), true)).includes("studio-sticky"));
+  const show = await draw(sec("sl", "text", text(), { bgImage: pic(1), bgSlides: [pic(2), pic(3)] }));
+  ok("on the site all the pictures are drawn, the first showing", (show.match(/class="studio-slide /g) ?? []).length === 3 && show.includes('style="opacity:1"') && (show.match(/style="opacity:0"/g) ?? []).length === 2);
+  const showEditing = await draw(sec("sl", "text", text(), { bgImage: pic(1), bgSlides: [pic(2), pic(3)] }), true);
+  ok("…in the editor, the first only", !showEditing.includes("studio-slide") && showEditing.includes(`/media/${pic(1).media}`) && !showEditing.includes(`/media/${pic(2).media}`));
+
+  section("Your own colours");
+  const withPalette = (palette: unknown, sections: Section[] = []) => {
+    const d = withSections(sections);
+    (d.tokens as unknown as Record<string, unknown>).palette = palette;
+    return d;
+  };
+  const p1 = schema.checkSiteDoc(withPalette([{ id: "c2", name: "Leaf", hex: "#3B6E5A" }, { name: "", hex: "#112233" }, { id: "c2", name: "Twice", hex: "#000000" }]), "draft").value.tokens.palette ?? [];
+  ok("each colour in its own slot, named, in lower case; one in a slot twice is dropped", isDeepStrictEqual(p1, [{ id: "c2", name: "Leaf", hex: "#3b6e5a" }, { id: "c1", name: "Colour 1", hex: "#112233" }]), p1);
+  ok("a colour without a colour is asked for", schema.checkSiteDoc(withPalette([{ id: "c1", name: "Oops", hex: "green" }]), "draft").issues.some((i) => i.path === "tokens.palette.0.hex"));
+  ok("a section's own colour may point at a slot; not at one that can't be", styled({ bg: "@C3", fg: "@c9", bg2: "@c1" }).bg === "@c3" && styled({ fg: "@c9" }).fg === undefined && styled({ bg2: "@c1" }).bg2 === "@c1");
+  const tok = { palette: [{ id: "c3" as const, name: "Leaf", hex: "#3b6e5a" }] };
+  ok("a slot reads as its colour now, a hex as itself, a slot taken away as nothing", schema.colourValue(tok, "@c3") === "#3b6e5a" && schema.colourValue(tok, "#ffffff") === "#ffffff" && schema.colourValue(tok, "@c4") === null);
+  const leafDoc = schema.checkSiteDoc(withPalette([{ id: "c3", name: "Leaf", hex: "#3b6e5a" }]), "draft").value;
+  const vars = style.toneVars(leafDoc, { bg: "@c3", bg2: "@c3" }) as Record<string, string>;
+  ok("a section pointing at a slot is drawn in its colour, gradient too", vars["--s-bg"] === "#3b6e5a" && String(vars.background).includes("#3b6e5a"));
+  ok("…and with the slot taken away, in its tone's", (style.toneVars({ ...leafDoc, tokens: { ...leafDoc.tokens, palette: undefined } }, { bg: "@c3" }) as Record<string, string>)["--s-bg"] === leafDoc.tokens.colors.bg);
+  ok("pointing at a slot is a section's own colour: Pro", editions.editionProblems(withSections([sec("pro", "text", text())]), withSections([sec("pro", "text", text(), { bg: "@c1" })]), "basic").some((p) => p.includes("own colours")));
+
+  section("Cards and fonts");
+  const base = template("bakery").doc as Doc;
+  const tokensWith = (patch: Record<string, unknown>) => schema.checkSiteDoc({ ...structuredClone(base), tokens: { ...structuredClone(base.tokens), ...patch } }, "draft").value;
+  const cards = tokensWith({ cardBorder: true, cardShadow: "lifted" });
+  ok("card lines and shadows are kept as chosen, anything else dropped", cards.tokens.cardBorder === true && cards.tokens.cardShadow === "lifted" && tokensWith({ cardBorder: "yes", cardShadow: "huge" }).tokens.cardBorder === undefined && tokensWith({ cardShadow: "huge" }).tokens.cardShadow === undefined);
+  const root = (doc: Doc) => renderHtml(createElement(StudioSite, { doc, data, at: { page: doc.pages[0]!, product: null }, mode: "live", storeKey: "zz", editing: false }));
+  const cardsHtml = await root(cards);
+  ok("the site's root says so, with the line and the shadow", cardsHtml.includes("studio-cards") && cardsHtml.includes("--card-ring:inset 0 0 0 1px var(--s-line)") && cardsHtml.includes("--card-shadow:0 14px 36px"));
+  ok("…and a design without them is drawn as before", !(await root(schema.checkSiteDoc(base, "draft").value)).includes("studio-cards"));
+  const F = "c" + "f".repeat(24);
+  const fontDoc = tokensWith({ customFonts: [{ id: "u1", name: "Brand Serif", media: F, weight: "600" }, { id: "u2", name: "Bad", media: "../../etc/passwd" }], fonts: { ...base.tokens.fonts, headingOwn: "u1", bodyOwn: "u2" } });
+  ok("an uploaded font is kept with its file, a font whose file isn't one is dropped, and only a kept font can be used", fontDoc.tokens.customFonts?.length === 1 && fontDoc.tokens.fonts.headingOwn === "u1" && fontDoc.tokens.fonts.bodyOwn === undefined);
+  const rv = style.rootVars(fontDoc) as Record<string, string>;
+  ok("headings use it, the chosen font standing in, at its weight", rv["--f-h"] === `"dz-${F}", var(--font-${base.tokens.fonts.heading})` && rv["--f-h-w"] === "600" && rv["--f-b"] === `var(--font-${base.tokens.fonts.body})`);
+  ok("its file is loaded from the site's own /media address", style.customFontCss(fontDoc) === `@font-face{font-family:"dz-${F}";src:url("/media/${F}");font-weight:600;font-style:normal;font-display:swap}` && (await root(fontDoc)).includes(`/media/${F}`));
+  const bytes = (head: number[] | string) => Uint8Array.from([...(typeof head === "string" ? [...head].map((ch) => ch.charCodeAt(0)) : head), ...new Array(20).fill(0)]);
+  ok("a font file is known by its first bytes: WOFF2, WOFF, OpenType, TrueType", fonts.sniffFont(bytes("wOF2")) === "font/woff2" && fonts.sniffFont(bytes("wOFF")) === "font/woff" && fonts.sniffFont(bytes("OTTO")) === "font/otf" && fonts.sniffFont(bytes([0, 1, 0, 0])) === "font/ttf");
+  ok("…and a picture, a script or nothing isn't one", fonts.sniffFont(bytes([0x89, 0x50, 0x4e, 0x47])) === null && fonts.sniffFont(bytes("<svg")) === null && fonts.sniffFont(new Uint8Array(3)) === null);
+  ok("a font is named from its file", fonts.fontNameFrom("C:\\fonts\\Brand_Serif-Bold.woff2") === "Brand Serif Bold" && fonts.fontNameFrom(".woff2") === "My font");
+
+  section("Copy and paste style");
+  const copied = { type: "text" as const, style: schema.cleanStyle("text", { tone: "accent", bg: "#112233", shapeTop: "wave", motion: "rise", sticky: "top", layout: "default" }) };
+  const onto = (type: SectionType, st: Section["style"], opts: { pro: boolean; off: string[] }) => clip.pastedStyle(copied, { type, style: st }, opts);
+  const same = onto("text", {}, { pro: true, off: [] });
+  ok("pasted onto its own kind: everything, layout too", same.style.tone === "accent" && same.style.bg === "#112233" && same.style.shapeTop === "wave" && same.style.sticky === "top" && same.left.length === 0);
+  const other = onto("faq", { layout: "twoColumn" }, { pro: true, off: [] });
+  ok("onto another kind: its own layout stays", other.style.layout === "twoColumn" && other.style.tone === "accent");
+  const basic = onto("text", { bg: "#abcdef" }, { pro: false, off: [] });
+  ok("on Basic: no own colours pasted, the section's own kept, and it says so", basic.style.bg === "#abcdef" && basic.style.tone === "accent" && basic.left.some((l) => l.includes("Pro")));
+  const offPaste = onto("text", {}, { pro: true, off: ["shapes", "sticky"] });
+  ok("what Website › Features switched off isn't pasted, and it says so", offPaste.style.shapeTop === undefined && offPaste.style.sticky === undefined && offPaste.style.motion === "rise" && offPaste.left.length === 2);
+  ok("what is kept on the device is read back as a style, anything else as nothing", clip.readCopiedStyle(JSON.stringify(copied))?.style.motion === "rise" && clip.readCopiedStyle("{") === null && clip.readCopiedStyle(JSON.stringify({ type: "nope", style: {} })) === null && clip.readCopiedStyle(null) === null);
+
+  section("Saved sections");
+  const raw = { id: "keep-me", type: "text", props: { ...text(), heading: "Our promise", junk: "<script>" }, style: { tone: "surface", spin: true }, hidden: true };
+  const kept = savedLib.sectionToSave(raw);
+  ok("a section is saved as a draft keeps it: its words and style, a new id, shown", !!kept && kept.type === "text" && kept.props.heading === "Our promise" && !("junk" in kept.props) && kept.style.tone === "surface" && !("spin" in kept.style) && kept.id !== "keep-me" && !("hidden" in kept));
+  ok("anything that isn't a section isn't saved", savedLib.sectionToSave({ type: "nope" }) === null && savedLib.sectionToSave(null) === null && savedLib.sectionToSave("text") === null);
+  ok("its name: as typed, or its heading", savedLib.savedName("  Promise band ", kept!) === "Promise band" && savedLib.savedName("", kept!) === "Our promise");
+
+  section("Website › Features, again");
+  const used = withPalette([{ id: "c1", name: "Leaf", hex: "#3b6e5a" }], [sec("u", "text", text(), { bg: "@c1", sticky: "bottom", bgImage: pic(1), bgSlides: [pic(2)] })]);
+  used.tokens.cardShadow = "soft";
+  const usage = features.featureUsage(schema.checkSiteDoc(used, "draft").value);
+  const home = used.pages[0]!.title;
+  ok("staying on screen, slideshows and own colours are found where they are used", ["sticky", "bgSlides", "palette"].every((k) => usage.get(k)?.includes(home)) && usage.get("cardStyle")?.[0] === "Whole site");
+  ok("every new one has a row", ["sticky", "bgSlides", "palette", "customFonts", "cardStyle"].every((k) => features.isFeatureKey(k)));
 }
 
 main().catch((err) => {

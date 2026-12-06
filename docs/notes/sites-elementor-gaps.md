@@ -108,16 +108,23 @@ All of the above is checked by `npm run check:site-elements`.
 - Blockquote: "A note in your words".
 - Media carousel: Slideshow. Reviews carousel: Testimonials, "A row that scrolls".
 
-## Not built yet
+## Built: the rest of the list
 
-- Sticky sections. The header can already stay on screen.
-- Background slideshow, and borders and shadows on cards as settings.
-- Custom font upload: fonts are served by Next's font loader when the site is built. An uploaded font needs serving
-  from the media store and a licence the business holds, so it waits for a request.
-- Global colours beyond seven: the seven are roles (page, panels, text, quiet text, brand, text on brand, lines) that
-  every section reads. More would be a palette for sections to pick from, which is a larger change.
-- Copy and paste a section's style; save a section to reuse; a library of section designs.
-- Notes on the canvas for the team: they need comments tied to sections and people, with notifications.
+The owner asked for the remaining items too (6 Dec 2026, "build the remaining ones too"):
+
+| Elementor | Ours |
+| --- | --- |
+| Sticky (motion effects) | While the page scrolls: a section stays at the top, under the header if that stays too, or at the bottom. From a tablet up, never in the editor |
+| Background slideshow | Up to five more pictures take turns behind a section with the background picture, a few seconds each. People who asked for less motion, and the editor, show the first |
+| Border, box shadow | Site design › Shape: a line around cards, and a soft or lifted shadow under them, on every card of every section |
+| Global colours (more than the system ones) | Your own colours: up to eight, named, offered as swatches beside a section's own colours. A section points at one, so changing it in Site design changes every section using it, and taking it away sends them back to their tone. Pro, as a section's own colours are |
+| Custom fonts | Your fonts: up to four uploaded WOFF2, WOFF, TrueType or OpenType files of up to 2 MB, one weight each, kept with the pictures and served from the site's own address. The uploader confirms the business's licence allows web use; a chosen Deskzo font stands in while one loads |
+| Copy style, paste style | Copy style and Paste style in a section's Style tab, kept on the device. Onto another kind of section its own layout stays; on Basic, a section's own colours aren't pasted; what Website › Features switched off isn't; and the editor says what was left out |
+| Save as template, saved sections | Advanced › Save to reuse keeps a copy of the section, words, pictures and style, under a name. The library's Saved group adds it to any page of any of the workspace's websites, as a copy; Pro, module and switched-off kinds are offered as the library offers them (`site_saved_sections`, at most 100) |
+| Notes (Elementor's collaboration notes) | Notes in the editor's top bar: a note pinned to a section or to the whole page, replies, Resolve and Reopen, filters for open or resolved and this page or all. A marker on each section with open notes opens them. Typing @ offers the people who may open the editor; whoever is mentioned, and on a reply the note's author and those who replied, is told in the bell, by email and push, with where the note is but never its words. Notes are only ever about the draft, never on the site or the preview (`site_notes`, `src/lib/sites/notes.ts`, checked by `npm run check:site-notes`) |
+
+Website › Features lists the new ones too: staying on screen, the slideshow, your own colours, your fonts and card
+lines and shadows. Besides notes, all are checked by `npm run check:site-elements`.
 
 ## Not planned, and why
 
