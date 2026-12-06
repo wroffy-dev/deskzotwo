@@ -206,7 +206,7 @@ export function SiteHeader({ c }: { c: Ctx }) {
   const bakery = c.doc.vertical === "bakery";
   return (
     <>
-      <header data-chrome={c.editing ? "header" : undefined} className={`${h.sticky && !c.editing ? "sticky top-0" : "relative"} z-40 border-b border-[var(--c-line)] bg-[var(--c-bg)] text-[var(--c-text)]`}>
+      <header data-chrome={c.editing ? "header" : undefined} data-studio-header="" className={`${h.sticky && !c.editing ? "sticky top-0" : "relative"} z-40 border-b border-[var(--c-line)] bg-[var(--c-bg)] text-[var(--c-text)]`}>
         <Announcement c={c} />
         {h.style === "clinic" ? <ClinicHeader c={c} /> : h.style === "bakery" ? <BakeryHeader c={c} /> : <EditorialHeader c={c} />}
       </header>

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { Align, Device, FontKey, Gradient, HeadingSize, Section, SectionStyle, SiteDoc, Space, Tone, Width } from "@/lib/sites/studio/schema";
+import { colourValue, customFontFamily, type Align, type CustomFont, type Device, type FontKey, type Gradient, type HeadingSize, type Section, type SectionStyle, type SiteDoc, type Space, type Tone, type Width } from "@/lib/sites/studio/schema";
 
 /**
  * How the studio renderer turns tokens and section styles into classes and CSS variables.
@@ -117,23 +117,27 @@ export function toneVars(doc: SiteDoc, style: SectionStyle, fallback: Tone = "ba
     default:
       v = { bg: c.bg, fg: c.text, muted: c.muted, line: c.line, card: c.surface, accent: c.accent, onAccent: c.onAccent };
   }
-  if (style.bg) {
-    v.bg = style.bg;
-    v.card = `color-mix(in srgb, ${v.fg} 6%, ${style.bg})`;
+  // A section's own colours: hex, or one of the site's own colours by its slot, as it is now (a slot taken away: the tone's).
+  const bg = colourValue(doc.tokens, style.bg);
+  const fg = colourValue(doc.tokens, style.fg);
+  const bg2 = colourValue(doc.tokens, style.bg2);
+  if (bg) {
+    v.bg = bg;
+    v.card = `color-mix(in srgb, ${v.fg} 6%, ${bg})`;
   }
   // A background picture or video (owner, 6 Dec 2026) darkened by its overlay: light words over it, a dark colour while
   // it loads (and where the video doesn't play and there is no picture: on a phone).
   if ((style.bgImage || style.bgVideo) && (style.overlay ?? "medium") !== "none") {
-    if (!style.bg) v.bg = c.text;
+    if (!bg) v.bg = c.text;
     v.fg = "#ffffff";
     v.muted = "rgba(255, 255, 255, 0.82)";
     v.line = "rgba(255, 255, 255, 0.3)";
     v.card = "rgba(0, 0, 0, 0.32)";
   }
-  if (style.fg) {
-    v.fg = style.fg;
-    v.muted = `color-mix(in srgb, ${style.fg} 75%, ${v.bg})`;
-    v.line = `color-mix(in srgb, ${style.fg} 22%, ${v.bg})`;
+  if (fg) {
+    v.fg = fg;
+    v.muted = `color-mix(in srgb, ${fg} 75%, ${v.bg})`;
+    v.line = `color-mix(in srgb, ${fg} 22%, ${v.bg})`;
   }
   return {
     "--s-bg": v.bg,
@@ -145,7 +149,7 @@ export function toneVars(doc: SiteDoc, style: SectionStyle, fallback: Tone = "ba
     "--s-on-accent": v.onAccent,
     ...(style.headingFont ? { "--f-h": `var(--font-${style.headingFont})`, "--f-h-w": String(HEADING_WEIGHT[style.headingFont]) } : {}),
     // Two colours (owner, 6 Dec 2026): the background fades from the section's own to the second.
-    background: style.bg2 ? `linear-gradient(${GRADIENT_DIRECTION[style.gradient ?? "down"]}, ${v.bg}, ${style.bg2})` : "var(--s-bg)",
+    background: bg2 ? `linear-gradient(${GRADIENT_DIRECTION[style.gradient ?? "down"]}, ${v.bg}, ${bg2})` : "var(--s-bg)",
     color: "var(--s-fg)",
   } as CSSProperties;
 }
@@ -157,6 +161,8 @@ export function rootVars(doc: SiteDoc): CSSProperties {
   const t = doc.tokens;
   const r = t.radius === "none" ? "0px" : t.radius === "soft" ? "10px" : "22px";
   const rb = t.buttons === "pill" ? "999px" : t.radius === "none" ? "0px" : t.radius === "soft" ? "8px" : "14px";
+  const headingOwn = t.customFonts?.find((f) => f.id === t.fonts.headingOwn);
+  const bodyOwn = t.customFonts?.find((f) => f.id === t.fonts.bodyOwn);
   return {
     "--c-bg": t.colors.bg,
     "--c-surface": t.colors.surface,
@@ -165,14 +171,26 @@ export function rootVars(doc: SiteDoc): CSSProperties {
     "--c-accent": t.colors.accent,
     "--c-on-accent": t.colors.onAccent,
     "--c-line": t.colors.line,
-    "--f-h": `var(--font-${t.fonts.heading})`,
-    "--f-b": `var(--font-${t.fonts.body})`,
-    "--f-h-w": String(HEADING_WEIGHT[t.fonts.heading]),
+    "--f-h": ownFont(headingOwn, t.fonts.heading),
+    "--f-b": ownFont(bodyOwn, t.fonts.body),
+    "--f-h-w": headingOwn ? headingOwn.weight : String(HEADING_WEIGHT[t.fonts.heading]),
     "--r": r,
     "--rb": rb,
     "--r-img": t.radius === "none" ? "0px" : t.radius === "soft" ? "8px" : "20px",
+    // Cards (owner, 6 Dec 2026): a line around them and a shadow, as the site's design says (studio.css .studio-cards).
+    ...(t.cardBorder || t.cardShadow ? { "--card-ring": t.cardBorder ? "inset 0 0 0 1px var(--s-line)" : "0 0 #0000", "--card-shadow": t.cardShadow ? CARD_SHADOW[t.cardShadow] : "0 0 #0000" } : {}),
     background: "var(--c-bg)",
     color: "var(--c-text)",
     fontFamily: "var(--f-b)",
   } as CSSProperties;
+}
+
+const CARD_SHADOW = { soft: "0 2px 10px rgba(0, 0, 0, 0.07)", lifted: "0 14px 36px -10px rgba(0, 0, 0, 0.22)" } as const;
+
+/** An uploaded font, with the chosen Google or system font standing in while it loads and wherever it can't. */
+const ownFont = (own: CustomFont | undefined, fallback: FontKey) => (own ? `"${customFontFamily(own)}", var(--font-${fallback})` : `var(--font-${fallback})`);
+
+/** The @font-face rules for the site's uploaded fonts: each file is served at /media/<id>, ids letters and digits only. */
+export function customFontCss(doc: SiteDoc): string {
+  return (doc.tokens.customFonts ?? []).map((f) => `@font-face{font-family:"${customFontFamily(f)}";src:url("/media/${f.media}");font-weight:${f.weight};font-style:normal;font-display:swap}`).join("");
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   AlignLeft,
   Award,
@@ -67,10 +67,13 @@ import {
   UtensilsCrossed,
   type LucideIcon,
 } from "lucide-react";
+import { deleteSiteSection, loadSavedSections } from "@/actions/site-saved-sections";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
+import type { SavedSection } from "@/lib/sites/saved-sections";
 import { moveSection } from "@/lib/sites/studio/ops";
-import { freshSection, MAX_PAGES, newId, sectionDef, sectionTitle, SECTION_TYPES, slugProblem, type DocPage, type SectionDef, type SiteDoc } from "@/lib/sites/studio/schema";
+import { freshSection, MAX_PAGES, newId, sectionDef, sectionTitle, SECTION_TYPES, slugProblem, type DocPage, type Section, type SectionDef, type SiteDoc } from "@/lib/sites/studio/schema";
 import { sectionInstalled } from "@/lib/sites/studio/business-sections";
 import type { Edit } from "@/components/sites/studio/editor/inspector";
 import { BASIC_PAGE_LIMIT, sectionIsPro } from "@/lib/sites/studio/editions";
@@ -84,6 +87,33 @@ import type { Selection } from "@/components/sites/studio/editor/state";
 
 /** Where a section from the library is dragged from: the canvas accepts this type. */
 export const DRAG_TYPE = "application/x-deskzo-section";
+
+/** Sent when a section is saved to reuse (inspector.tsx), so the library's Saved list loads again. */
+export const SAVED_SECTIONS_CHANGED = "deskzo-saved-sections";
+
+/** The workspace's saved sections (src/lib/sites/saved-sections.ts): loaded when the library opens and when one is saved. */
+function useSavedSections() {
+  const [list, setList] = useState<SavedSection[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      void loadSavedSections().then((r) => {
+        if (!live) return;
+        if (r.ok) {
+          setList(r.data);
+          setNote(null);
+        } else setNote(r.error);
+      });
+    load();
+    window.addEventListener(SAVED_SECTIONS_CHANGED, load);
+    return () => {
+      live = false;
+      window.removeEventListener(SAVED_SECTIONS_CHANGED, load);
+    };
+  }, []);
+  return { list, setList, note };
+}
 
 export function Layers({
   doc,
@@ -319,9 +349,20 @@ export const sectionIcon = (type: string): LucideIcon => SECTION_ICON[type] ?? L
 /** The library: every kind of section, in groups, to click (added after the selected one) or drag onto the canvas. A
  *  section of a module's (Reservations, Digital menu) only where that module is `installed`; none that Website ›
  *  Features switched `off` (src/lib/sites/studio/features.ts), with a line saying so. */
-export function Library({ page, onAdd, readOnly, pro, installed = [], off = [], featuresHref }: { page: DocPage; onAdd: (type: SectionDef["type"]) => void; readOnly: boolean; /** Pro sections can be added (src/lib/sites/studio/editions.ts). */ pro: boolean; /** The modules behind business sections that the workspace has. */ installed?: readonly string[]; off?: readonly string[]; featuresHref?: string }) {
+export function Library({ page, onAdd, onAddSaved, readOnly, pro, installed = [], off = [], featuresHref }: { page: DocPage; onAdd: (type: SectionDef["type"]) => void; /** Adds a copy of a saved section. */ onAddSaved?: (s: Section) => void; readOnly: boolean; /** Pro sections can be added (src/lib/sites/studio/editions.ts). */ pro: boolean; /** The modules behind business sections that the workspace has. */ installed?: readonly string[]; off?: readonly string[]; featuresHref?: string }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
+  const saved = useSavedSections();
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const savedShown = saved.list.filter((x) => !q || `${x.name} ${sectionDef(x.section.type).label}`.toLowerCase().includes(q));
+  async function removeSaved(x: SavedSection) {
+    if (confirming !== x.id) return setConfirming(x.id);
+    setConfirming(null);
+    const r = await deleteSiteSection(x.id);
+    if (!r.ok) return toast.error(r.error);
+    saved.setList((now) => now.filter((y) => y.id !== x.id));
+    toast.success(`“${x.name}” deleted from Saved. Pages that use a copy keep it.`);
+  }
   const offered = SECTION_TYPES.map((t) => ({ ...sectionDef(t), type: t })).filter((d) => (!d.only || d.only === page.kind) && sectionInstalled(d.type, installed));
   const hidden = offered.filter((d) => off.includes(d.type)).length;
   const defs = offered.filter((d) => !off.includes(d.type) && (!q || `${d.label} ${d.description} ${d.group}`.toLowerCase().includes(q)));
@@ -332,6 +373,50 @@ export function Library({ page, onAdd, readOnly, pro, installed = [], off = [], 
         <Input type="search" aria-label="Search sections" placeholder="Search sections" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-8" />
       </div>
       <p className="text-[11px] leading-snug text-muted">{readOnly ? "You can look, not change." : `Drag one onto the page, or click to add it after the selected section (or at the end of ${page.title}).`}</p>
+      {savedShown.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">Saved</h3>
+          <ul className="space-y-1">
+            {savedShown.map((x) => {
+              const t = x.section.type;
+              const d = sectionDef(t);
+              const locked = sectionIsPro(t) && !pro;
+              const why = locked ? "in Pro plans" : off.includes(t) ? "switched off in Website › Features" : !sectionInstalled(t, installed) ? "its module isn't set up" : d.only && d.only !== page.kind ? "only for the product page" : d.single && page.sections.some((s) => s.type === t) ? "this page has one already" : null;
+              const Icon = sectionIcon(t);
+              return (
+                <li key={x.id} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={readOnly || !!why}
+                    onClick={() => onAddSaved?.(x.section)}
+                    title={why ? `Can't be added: ${why}.` : `Add a copy of “${x.name}”`}
+                    aria-label={`Add saved section ${x.name} (${d.label})${why ? `: ${why}` : ""}`}
+                    className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-md border border-line bg-surface px-2 text-left text-text transition-colors hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] font-medium">{x.name}</span>
+                      <span className="block truncate text-[11px] text-muted">{d.label}</span>
+                    </span>
+                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => void removeSaved(x)}
+                      onBlur={() => setConfirming((c) => (c === x.id ? null : c))}
+                      aria-label={confirming === x.id ? `Delete ${x.name} for good` : `Delete saved section ${x.name}`}
+                      className={`inline-flex h-8 shrink-0 items-center justify-center rounded text-[11px] ${confirming === x.id ? "bg-danger px-2 font-medium text-white" : "w-8 text-muted hover:bg-surface-sunken hover:text-danger"}`}
+                    >
+                      {confirming === x.id ? "Delete?" : <Trash2 className="h-4 w-4" aria-hidden="true" />}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {saved.note && !saved.note.includes("aren't set up") && <p className="text-[11px] text-danger">{saved.note}</p>}
       {GROUPS.map((g) => {
         const list = defs.filter((d) => d.group === g);
         if (!list.length) return null;

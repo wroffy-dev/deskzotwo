@@ -1,4 +1,4 @@
-import { SECTION_TYPES, sectionDef, type SectionDef, type SiteDoc } from "@/lib/sites/studio/schema";
+import { COLOUR_REF, SECTION_TYPES, sectionDef, type SectionDef, type SectionStyle, type SiteDoc } from "@/lib/sites/studio/schema";
 
 /**
  * Website › Features (owner, 6 Dec 2026: "the website admin should have an option to disable the features which are of
@@ -10,7 +10,23 @@ import { SECTION_TYPES, sectionDef, type SectionDef, type SiteDoc } from "@/lib/
  * editor, until it is taken away there — switching off never changes a page.
  */
 
-export type SiteFeatureKey = "popups" | "chatButton" | "cookieNotice" | "footerSocial" | "notFoundPage" | "gradient" | "bgVideo" | "bgPicture" | "shapes" | "motion" | "parallax";
+export type SiteFeatureKey =
+  | "popups"
+  | "chatButton"
+  | "cookieNotice"
+  | "footerSocial"
+  | "notFoundPage"
+  | "palette"
+  | "customFonts"
+  | "cardStyle"
+  | "gradient"
+  | "bgVideo"
+  | "bgPicture"
+  | "bgSlides"
+  | "shapes"
+  | "motion"
+  | "parallax"
+  | "sticky";
 
 export type FeatureGroup = "Site-wide" | "Section effects" | SectionDef["group"];
 
@@ -20,13 +36,33 @@ export const SITE_FEATURES: readonly { key: SiteFeatureKey; label: string; descr
   { key: "cookieNotice", label: "Cookie notice", description: "A note along the bottom about what the site keeps on visitors' devices, until they say OK.", group: "Site-wide" },
   { key: "footerSocial", label: "Social links in the footer", description: "Your Instagram, Facebook, YouTube and other pages, as small marks in the footer.", group: "Site-wide" },
   { key: "notFoundPage", label: "Your own 404 page", description: "Your words on the page visitors see at an address the site doesn't have.", group: "Site-wide" },
+  { key: "palette", label: "Your own colours", description: "Up to eight colours of your own beyond the design's seven, for sections' own colours; change one and it changes everywhere.", group: "Site-wide" },
+  { key: "customFonts", label: "Uploaded fonts", description: "Your own font files for headings or text, where you hold a licence to use them on a website.", group: "Site-wide" },
+  { key: "cardStyle", label: "Card lines and shadows", description: "A line around cards and a shadow under them, across the whole site.", group: "Site-wide" },
   { key: "bgPicture", label: "Background pictures", description: "A picture behind a section's words, darkened so they stay readable.", group: "Section effects" },
   { key: "gradient", label: "Two-colour backgrounds", description: "A section's background fading from one colour to another (Pro).", group: "Section effects" },
   { key: "bgVideo", label: "Video backgrounds", description: "A silent YouTube or Vimeo video playing behind a section's words.", group: "Section effects" },
   { key: "shapes", label: "Shape dividers", description: "A wave, curve or slant along a section's top or bottom edge.", group: "Section effects" },
   { key: "motion", label: "Entrance animations", description: "Sections fading, rising or sliding in as visitors scroll to them.", group: "Section effects" },
   { key: "parallax", label: "Scrolling effect", description: "A section's background picture moving slower than the page.", group: "Section effects" },
+  { key: "bgSlides", label: "Background slideshows", description: "Several background pictures taking turns behind a section's words.", group: "Section effects" },
+  { key: "sticky", label: "Sections that stay on screen", description: "A section staying at the top or bottom of the screen while the page scrolls, from a tablet up.", group: "Section effects" },
 ];
+
+/** The effects a section's style uses, by their Website › Features keys. */
+export function styleFeatures(style: SectionStyle): SiteFeatureKey[] {
+  const out: SiteFeatureKey[] = [];
+  if (style.bgImage) out.push("bgPicture");
+  if (style.bg2) out.push("gradient");
+  if (style.bgVideo) out.push("bgVideo");
+  if (style.shapeTop || style.shapeBottom) out.push("shapes");
+  if (style.motion) out.push("motion");
+  if (style.parallax) out.push("parallax");
+  if (style.bgSlides?.length) out.push("bgSlides");
+  if (style.sticky) out.push("sticky");
+  if ([style.bg, style.fg, style.bg2].some((v) => !!v && COLOUR_REF.test(v))) out.push("palette");
+  return out;
+}
 
 const SITE_KEYS = new Set<string>(SITE_FEATURES.map((f) => f.key));
 
@@ -55,14 +91,12 @@ export function featureUsage(doc: SiteDoc): Map<string, string[]> {
     const where = page.title || page.slug;
     for (const s of page.sections) {
       add(s.type, where);
-      if (s.style.bgImage) add("bgPicture", where);
-      if (s.style.bg2) add("gradient", where);
-      if (s.style.bgVideo) add("bgVideo", where);
-      if (s.style.shapeTop || s.style.shapeBottom) add("shapes", where);
-      if (s.style.motion) add("motion", where);
-      if (s.style.parallax) add("parallax", where);
+      for (const k of styleFeatures(s.style)) add(k, where);
     }
   }
+  if (doc.tokens.palette?.length) add("palette", "Whole site");
+  if (doc.tokens.customFonts?.length) add("customFonts", "Whole site");
+  if (doc.tokens.cardBorder || doc.tokens.cardShadow) add("cardStyle", "Whole site");
   if ((doc.popups ?? []).some((p) => p.on)) add("popups", "Whole site");
   if (doc.chrome.chat) add("chatButton", "Whole site");
   if (doc.cookies) add("cookieNotice", "Whole site");

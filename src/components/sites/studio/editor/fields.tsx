@@ -173,7 +173,7 @@ function LinesField({ def, value, path, onChange }: Props & { def: Extract<Field
   const set = (next: string[], key?: string) => onChange(next, key);
   const item = def.itemLabel ?? "paragraph";
   return (
-    <fieldset data-edit-field={path} className="space-y-2">
+    <fieldset data-edit-field={path} className="min-w-0 space-y-2">
       <legend className="text-[13px] font-medium text-text">{def.label}</legend>
       {lines.map((l, i) => (
         <div key={i} data-edit-field={`${path}.${i}`} className={`flex gap-1.5 ${def.oneLine ? "items-center" : ""}`}>
@@ -466,7 +466,7 @@ function ActionField({ def, value, path, env, onChange }: Props) {
     );
   }
   return (
-    <fieldset data-edit-field={path} className="space-y-2 rounded-lg border border-line p-2.5">
+    <fieldset data-edit-field={path} className="min-w-0 space-y-2 rounded-lg border border-line p-2.5">
       <div className="flex items-center justify-between">
         <legend className="text-[13px] font-medium text-text">{def.label}</legend>
         <button type="button" onClick={() => onChange(null)} className="inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs text-muted hover:bg-surface-sunken hover:text-danger" aria-label={`Remove ${def.label.toLowerCase()}`}>
@@ -515,7 +515,7 @@ function ActionField({ def, value, path, env, onChange }: Props) {
 function IconField({ def, value, path, onChange }: Props) {
   const v = typeof value === "string" ? value : "check";
   return (
-    <fieldset data-edit-field={path} className="space-y-1.5">
+    <fieldset data-edit-field={path} className="min-w-0 space-y-1.5">
       <legend className="text-[13px] font-medium text-text">{def.label}</legend>
       <div className="grid grid-cols-8 gap-1">
         {ICONS.map((k) => (
@@ -558,7 +558,7 @@ function RefsField({ def, value, path, env, onChange }: Props & { def: Extract<F
   const options = refOptions(def.kind, env.data);
   const full = chosen.length >= def.maxItems;
   return (
-    <fieldset data-edit-field={path} className="space-y-1.5">
+    <fieldset data-edit-field={path} className="min-w-0 space-y-1.5">
       <legend className="text-[13px] font-medium text-text">{def.label}</legend>
       {def.help && <p className="text-xs text-muted">{def.help}</p>}
       <ul className="max-h-48 space-y-0.5 overflow-auto rounded-lg border border-line p-1.5">
@@ -615,7 +615,7 @@ function ListField({ def, value, path, env, onChange }: Props & { def: Extract<F
     setOpen(j);
   };
   return (
-    <fieldset data-edit-field={path} className="space-y-1.5">
+    <fieldset data-edit-field={path} className="min-w-0 space-y-1.5">
       <legend className="text-[13px] font-medium text-text">
         {def.label} <span className="font-normal text-subtle">({items.length}/{def.maxItems})</span>
       </legend>

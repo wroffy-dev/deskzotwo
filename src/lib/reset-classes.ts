@@ -365,6 +365,8 @@ export const RECORD_MODELS = [
   "CompanyRemark", "CompanyNewsWatch", "CompanyNewsItem", "ActivityReaction",
   // Phase 0 A (5 Dec 2026): a walk-in's number, with the company it is; deposits, with the customers and payments they're on.
   "WalkInCustomer", "CustomerDeposit",
+  // The team's notes on a website's draft and their replies (owner, 6 Dec 2026 — src/lib/sites/notes.ts), as chat is.
+  "SiteNote",
 ] as const;
 
 /** Every setup model, flat. */

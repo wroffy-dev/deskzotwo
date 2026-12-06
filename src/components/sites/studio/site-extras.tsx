@@ -86,6 +86,52 @@ export function MotionWatcher() {
   return <span ref={here} hidden />;
 }
 
+/**
+ * A background slideshow (owner, 6 Dec 2026): the pictures drawn in `.studio-slide` layers, the first showing; this
+ * shows the next every few seconds. Not for people who asked for less motion, and paused while the tab is hidden.
+ */
+export function SlideTimer({ every = 6000 }: { every?: number }) {
+  const here = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const box = here.current?.parentElement;
+    if (!box || window.matchMedia(CALM).matches) return;
+    const slides = [...box.querySelectorAll<HTMLElement>(":scope > .studio-slide")];
+    if (slides.length < 2) return;
+    let at = 0;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      slides[at]!.style.opacity = "0";
+      at = (at + 1) % slides.length;
+      slides[at]!.style.opacity = "1";
+    }, every);
+    return () => {
+      window.clearInterval(timer);
+      slides.forEach((s, i) => (s.style.opacity = i === 0 ? "1" : "0"));
+    };
+  }, [every]);
+  return <span ref={here} hidden />;
+}
+
+/**
+ * A section that stays at the top waits under the header when the header stays too: this keeps the header's height in
+ * `--studio-header-h` on the site's root while such a section is on the page.
+ */
+export function HeaderOffset() {
+  const here = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const root = here.current?.closest<HTMLElement>(".studio-root");
+    const header = root?.querySelector<HTMLElement>("[data-studio-header]");
+    if (!root || !header || getComputedStyle(header).position !== "sticky") return;
+    const watch = new ResizeObserver(() => root.style.setProperty("--studio-header-h", `${header.offsetHeight}px`));
+    watch.observe(header);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--studio-header-h");
+    };
+  }, []);
+  return <span ref={here} hidden />;
+}
+
 // ─── Remembered on the visitor's device ───────────────────────────────────────────────────────────────────
 
 const CHANGED = "deskzo-site-memory";

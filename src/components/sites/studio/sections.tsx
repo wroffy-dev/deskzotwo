@@ -15,7 +15,7 @@ import { ELEMENT_RENDER } from "@/components/sites/studio/elements";
 import { BUSINESS_RENDER } from "@/components/sites/studio/business";
 import { MORE_RENDER } from "@/components/sites/studio/more-elements";
 import { bgVideoSrc, ShapeEdge } from "@/components/sites/studio/effects";
-import { BgVideo } from "@/components/sites/studio/site-extras";
+import { BgVideo, SlideTimer } from "@/components/sites/studio/site-extras";
 
 /**
  * Every section of a version-2 site, drawn from its props and style (src/lib/sites/studio/schema.ts SECTIONS) and the
@@ -1027,20 +1027,36 @@ const OVERLAY_OPACITY: Record<Overlay, number> = { none: 0, light: 0.25, medium:
  * What is behind a section's words: its picture (moving slower than the page, if asked), its video over the picture
  * where one plays, and the darkening over both.
  */
-function Backdrop({ style, first, video }: { style: SectionStyle; first: boolean; video: string | null }) {
+function Backdrop({ style, first, video, editing }: { style: SectionStyle; first: boolean; video: string | null; editing: boolean }) {
   const opacity = OVERLAY_OPACITY[style.overlay ?? "medium"];
+  // A slideshow (owner, 6 Dec 2026): the background picture and the others, taking turns; in the editor the first only.
+  const slides = style.bgImage && style.bgSlides?.length && !editing ? [style.bgImage, ...style.bgSlides] : null;
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      {style.bgImage && (
-        <div className={`h-full w-full ${style.parallax ? "studio-parallax" : ""}`}>
-          <Picture image={style.bgImage} className="h-full w-full" eager={first} decorative />
+      {slides ? (
+        <div className={`relative h-full w-full ${style.parallax ? "studio-parallax" : ""}`}>
+          {slides.map((image, i) => (
+            <div key={i} className="studio-slide absolute inset-0" style={{ opacity: i === 0 ? 1 : 0 }}>
+              <Picture image={image} className="h-full w-full" eager={first && i === 0} decorative />
+            </div>
+          ))}
+          <SlideTimer />
         </div>
+      ) : (
+        style.bgImage && (
+          <div className={`h-full w-full ${style.parallax ? "studio-parallax" : ""}`}>
+            <Picture image={style.bgImage} className="h-full w-full" eager={first} decorative />
+          </div>
+        )
       )}
       {video && <BgVideo src={video} title="Background video" />}
       {opacity > 0 && <div className="absolute inset-0" style={{ background: `rgba(0, 0, 0, ${opacity})` }} />}
     </div>
   );
 }
+
+/** Stays on screen while the page scrolls (studio.css), on the site only: in the editor every section stays put. */
+const STICKY_CLASS = { top: "studio-sticky-top", bottom: "studio-sticky-bottom" } as const;
 
 export function SectionView({ c, s, first }: { c: Ctx; s: Section; first: boolean }) {
   if (s.hidden && !c.editing) return null;
@@ -1058,10 +1074,10 @@ export function SectionView({ c, s, first }: { c: Ctx; s: Section; first: boolea
       data-sid={c.editing ? s.id : undefined}
       data-type={c.editing ? s.type : undefined}
       aria-label={c.editing ? sectionDef(s.type).label : undefined}
-      className={`studio-tone relative ${layered ? "isolate" : ""} ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
+      className={`studio-tone relative ${layered ? "isolate" : ""} ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""} ${s.style.sticky && !c.editing ? STICKY_CLASS[s.style.sticky] : ""}`}
       style={toneVars(c.doc, s.style, fallbackTone(s))}
     >
-      {backdrop && <Backdrop style={s.style} first={first} video={video} />}
+      {backdrop && <Backdrop style={s.style} first={first} video={video} editing={c.editing} />}
       {shapeTop && <ShapeEdge shape={shapeTop} edge="top" tone={shapeTone} />}
       {shapeBottom && <ShapeEdge shape={shapeBottom} edge="bottom" tone={shapeTone} />}
       {layered ? (
