@@ -44,8 +44,8 @@ const FAQ: { q: string; a: string }[] = [
     a: "No. You change the words, pictures, services, hours and colours yourself, and see the website on a desktop and a phone as you go.",
   },
   {
-    q: "Where do my bookings and enquiries go?",
-    a: "Straight into your Deskzo workspace, so your team answers them where your customers already are.",
+    q: "Where do enquiries from my website go?",
+    a: "Straight into your Deskzo workspace, so your team answers them where your customers already are. Online booking and ordering on a published website are coming; until then, those pages ask visitors to call you.",
   },
   {
     q: "Can I use my own domain?",
@@ -227,8 +227,8 @@ export default async function TemplateGallery({ searchParams }: PageProps<"/plat
             <Eyebrow>Deskzo Sites</Eyebrow>
             <h1 className="text-4xl font-semibold tracking-tight text-text text-balance sm:text-5xl">Website templates for your business</h1>
             <p className="text-lg text-muted text-pretty">
-              Complete websites, each made for one kind of business. Preview any of them, build yours for free, and publish when it&apos;s ready. Bookings and enquiries
-              land in your Deskzo workspace.
+              Complete websites, each made for one kind of business. Preview any of them, build yours for free, and publish when it&apos;s ready. Enquiries from your
+              website land in your Deskzo workspace.
             </p>
             <form action="/sites/templates" method="get" role="search" className="mx-auto flex max-w-xl gap-2">
               <label htmlFor="template-search" className="sr-only">
