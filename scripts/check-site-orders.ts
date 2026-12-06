@@ -412,6 +412,8 @@ async function main() {
       statements.filter((s) => !/IF NOT EXISTS/.test(s)),
     );
     ok("a server not migrated yet never asks for the new column", read("src/lib/tenancy/clients.ts").includes("site: { offline: true, featuresOff: true, takes: true }"));
+    const admin = read("src/lib/sites/site-orders-admin.ts");
+    ok("…and its lists are empty, not broken, until the tables come", (admin.match(/await unlessNotMigrated\(/g) ?? []).length === 2);
     const reset = read("src/lib/reset-classes.ts");
     const entities = read("src/lib/portability/entities.ts");
     ok("the models are records for a reset", reset.includes('"SiteOrder", "SiteBooking"'));

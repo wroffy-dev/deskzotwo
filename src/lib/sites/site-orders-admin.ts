@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { notMigratedYet } from "@/lib/not-migrated";
 import { recordAudit } from "@/lib/audit";
 import { companyPath } from "@/lib/record-links";
 import { clockFor } from "@/lib/time/zone";
@@ -62,6 +63,16 @@ const addressOf = (raw: unknown): string | null => {
   return parts.length ? parts.join(", ") : null;
 };
 
+/** A workspace not migrated yet has no website orders or requests: their tables come with 20261236600000_site_orders. */
+async function unlessNotMigrated<T>(work: Promise<T>, none: T): Promise<T> {
+  try {
+    return await work;
+  } catch (err) {
+    if (notMigratedYet(err)) return none;
+    throw err;
+  }
+}
+
 async function customers(ids: string[]): Promise<Map<string, { name: string; href: string }>> {
   if (!ids.length) return new Map();
   const rows = await db.company.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true, companySeq: true } });
@@ -74,11 +85,14 @@ export type OrderFilter = "open" | "all";
 export async function siteOrders(siteKey: string, page = 1, filter: OrderFilter = "open"): Promise<{ rows: SiteOrderRow[]; total: number; open: number }> {
   const where = { siteKey, ...(filter === "open" ? { status: { in: ["new", "confirmed", "ready"] } } : {}) };
   const skip = (Math.max(1, page) - 1) * SITE_ORDERS_PER_PAGE;
-  const [rows, total, open] = await Promise.all([
-    db.siteOrder.findMany({ where, orderBy: { createdAt: "desc" }, skip, take: SITE_ORDERS_PER_PAGE }),
-    db.siteOrder.count({ where }),
-    db.siteOrder.count({ where: { siteKey, status: { in: ["new", "confirmed", "ready"] } } }),
-  ]);
+  const [rows, total, open] = await unlessNotMigrated(
+    Promise.all([
+      db.siteOrder.findMany({ where, orderBy: { createdAt: "desc" }, skip, take: SITE_ORDERS_PER_PAGE }),
+      db.siteOrder.count({ where }),
+      db.siteOrder.count({ where: { siteKey, status: { in: ["new", "confirmed", "ready"] } } }),
+    ]),
+    [[], 0, 0],
+  );
   const byId = await customers(rows.flatMap((r) => (r.companyId ? [r.companyId] : [])));
   return {
     total,
@@ -132,11 +146,14 @@ export type BookingFilter = "upcoming" | "all";
 export async function siteBookings(siteKey: string, page = 1, filter: BookingFilter = "upcoming", now = new Date()): Promise<{ rows: SiteBookingRow[]; total: number; waiting: number }> {
   const where = { siteKey, ...(filter === "upcoming" ? { startsAt: { gte: new Date(now.getTime() - 3_600_000) }, status: { in: ["requested", "confirmed"] } } : {}) };
   const skip = (Math.max(1, page) - 1) * SITE_ORDERS_PER_PAGE;
-  const [rows, total, waiting] = await Promise.all([
-    db.siteBooking.findMany({ where, orderBy: filter === "upcoming" ? { startsAt: "asc" } : { createdAt: "desc" }, skip, take: SITE_ORDERS_PER_PAGE }),
-    db.siteBooking.count({ where }),
-    db.siteBooking.count({ where: { siteKey, status: "requested", startsAt: { gte: now } } }),
-  ]);
+  const [rows, total, waiting] = await unlessNotMigrated(
+    Promise.all([
+      db.siteBooking.findMany({ where, orderBy: filter === "upcoming" ? { startsAt: "asc" } : { createdAt: "desc" }, skip, take: SITE_ORDERS_PER_PAGE }),
+      db.siteBooking.count({ where }),
+      db.siteBooking.count({ where: { siteKey, status: "requested", startsAt: { gte: now } } }),
+    ]),
+    [[], 0, 0],
+  );
   const byId = await customers(rows.flatMap((r) => (r.companyId ? [r.companyId] : [])));
   return {
     total,
@@ -159,15 +176,6 @@ export async function siteBookings(siteKey: string, page = 1, filter: BookingFil
       createdAt: r.createdAt,
     })),
   };
-}
-
-/** For the Overview: open orders and requests still to confirm. */
-export async function ordersSummary(siteKey: string, now = new Date()): Promise<{ openOrders: number; waitingBookings: number }> {
-  const [openOrders, waitingBookings] = await Promise.all([
-    db.siteOrder.count({ where: { siteKey, status: { in: ["new", "confirmed", "ready"] } } }),
-    db.siteBooking.count({ where: { siteKey, status: "requested", startsAt: { gte: now } } }),
-  ]);
-  return { openOrders, waitingBookings };
 }
 
 type Moved = { ok: true; told: string | null } | { ok: false; error: string };
