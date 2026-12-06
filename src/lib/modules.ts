@@ -794,11 +794,12 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   {
     // Deskzo Sites (owner, 4 Dec 2026 — docs/notes/sites-plan-review.md, src/lib/sites): the business's own
     // website, made from a design in the catalogue, edited here and published to its own address.
+    // A section of its own, not under Marketing (owner, 6 Dec 2026): the website's admin grows there.
     key: "site",
     label: "Website",
     description:
       "Your business's website, made from a design for your industry: edit its pages, words and colours, see it on a phone, publish it, and go back to an earlier version whenever you need to.",
-    navGroup: "Marketing",
+    navGroup: "Website",
     navItems: [{ href: "/site", label: "Website", icon: Globe, permission: ["site.edit", "site.publish"] }],
   },
   {
@@ -947,6 +948,8 @@ export const NAV_GROUP_ORDER = [
   "Sales",
   "Prospecting",
   "Marketing",
+  // The business's own website (owner, 6 Dec 2026), after Marketing rather than inside it.
+  "Website",
   "Support",
   "Renewals",
   "Partners",
