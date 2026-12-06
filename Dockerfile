@@ -73,16 +73,19 @@ ENV NODE_ENV=production \
     BACKUP_DIR=/data/backups \
     SUPPORT_DIR=/data/support \
     GEOIP_DIR=/data/geoip \
-    LOG_DIR=/data/logs
+    LOG_DIR=/data/logs \
+    SITES_PICTURE_CACHE=/data/design-pictures
 
 # Chromium's sandbox needs kernel features a container doesn't give an unprivileged user. It only
-# ever opens this app's own print pages, which is why it may run without one.
+# ever opens this app's own pages — its print pages, and the website designs' screen pages it takes
+# pictures of — which is why it may run without one.
 
 COPY --from=builder --chown=node:node /app /app
 
 # /data is the one directory to keep on a persistent volume: workspace backups, support
-# attachments, the GeoIP file, the access log. Everything else in the container is rebuilt on every deploy.
-RUN mkdir -p /data/backups /data/support /data/geoip /data/logs /app/.next/cache /app/platform-outbox \
+# attachments, the GeoIP file, the access log, the website designs' pictures (kept so a deploy
+# doesn't make every one be taken again). Everything else in the container is rebuilt on every deploy.
+RUN mkdir -p /data/backups /data/support /data/geoip /data/logs /data/design-pictures /app/.next/cache /app/platform-outbox \
   && chown -R node:node /data /app/.next/cache /app/platform-outbox
 
 USER node

@@ -5,6 +5,8 @@ import { ModuleDisabledNotice } from "@/components/settings/module-disabled-noti
 import { DraftPreviewShell } from "@/components/sites/studio/preview/draft-shell";
 import { notFoundPage, StudioSite, studioPage } from "@/components/sites/studio/site";
 import { sitePreviewBase, siteQuery } from "@/lib/sites/keys";
+import { db } from "@/lib/db";
+import { withItemPrices } from "@/lib/sites/item-prices";
 
 /**
  * One website's private draft preview at one of its pages, as last saved: the workspace's first (/site/preview) or
@@ -15,10 +17,12 @@ export async function DraftPreviewPage({ siteKey, page }: { siteKey: string; pag
   if (!(await isModuleEnabled("site"))) return <ModuleDisabledNotice moduleKey="site" />;
   const data = await loadStudioEditor(siteKey);
   if (!data) redirect(`/site${siteQuery(siteKey)}`);
-  const at = studioPage(data.site.doc, data.site.data, page.join("/")) ?? notFoundPage(data.site.doc);
+  // Products linked to CRM items at the item's price, as the published site shows them.
+  const siteData = await withItemPrices(db, data.site.data);
+  const at = studioPage(data.site.doc, siteData, page.join("/")) ?? notFoundPage(data.site.doc);
   return (
     <DraftPreviewShell name={data.site.doc.name} live={data.site.live?.number ?? null} editorHref={`/site/editor${siteQuery(data.site.key)}`}>
-      <StudioSite doc={data.site.doc} data={data.site.data} at={at} mode="demo" base={sitePreviewBase(data.site.key)} storeKey={`deskzo-draft:${data.site.id}`} business={data.business} preview />
+      <StudioSite doc={data.site.doc} data={siteData} at={at} mode="demo" base={sitePreviewBase(data.site.key)} storeKey={`deskzo-draft:${data.site.id}`} business={data.business} preview />
     </DraftPreviewShell>
   );
 }

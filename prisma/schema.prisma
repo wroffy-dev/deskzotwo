@@ -24430,6 +24430,9 @@ model Site {
   offline            Json?
   /// Website › Features: what the editor no longer offers — section kinds' and site-wide features' keys.
   featuresOff        String[] @default([])
+  /// Website › Settings (roadmap Phase 1 — src/lib/sites/site-switches.ts): whether the published site takes orders,
+  /// appointment requests and online payment, { orders, bookings, onlinePay }; null: none. Read and written by name.
+  takes              Json?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -24469,6 +24472,97 @@ model SiteEnquiry {
   @@index([siteKey, receivedAt])
   @@index([senderHash, receivedAt])
   @@map("site_enquiries")
+}
+
+/// An order from a published website (roadmap Phase 1, 6 Dec 2026 — src/lib/sites/site-orders.ts): a shop's delivery or
+/// a bakery's order to collect, priced again on the server from the site's business data. Its customer is a CRM walk-in
+/// (`companyId`, `contactId`), found or made by phone; paying online goes through a CRM deposit (`depositId`) and the
+/// workspace's own gateway. Listed in Website › Orders. `siteKey` rather than a relation: an order stays when its
+/// website is taken away.
+model SiteOrder {
+  id          String    @id @default(cuid())
+  /// "W-12".
+  seq         Int       @unique @default(autoincrement())
+  siteKey     String
+  /// The checkout's own key, with the site's: the same one sent twice is one order.
+  placeKey    String    @unique
+  /// delivery or pickup.
+  kind        String
+  page        String    @default("")
+  /// new, confirmed, ready, completed or cancelled.
+  status      String    @default("new")
+  /// online, cod or counter.
+  pay         String
+  /// later (on delivery or at the counter), awaiting (a pay link), paid, or none (online was asked, no link could be made).
+  payStatus   String
+  /// What was ordered, as it was priced: [{ productId, itemId, name, summary, qty, unit, total }] — paise.
+  lines       Json
+  /// Paise.
+  subtotal    Int
+  delivery    Int       @default(0)
+  total       Int
+  methodLabel String?
+  name        String
+  phone       String
+  email       String?
+  /// Delivery: { line1, city, pin }.
+  address     Json?
+  /// Pickup: when they'll collect it.
+  pickupAt    DateTime?
+  note        String?
+  /// They asked for updates about it on WhatsApp.
+  updates     Boolean   @default(false)
+  companyId   String?
+  contactId   String?
+  depositId   String?
+  paidAt      DateTime?
+  /// A keyed digest of the sender's address and the day, for how many one sender may place. Never the address.
+  senderHash  String
+  statusAt    DateTime?
+  statusById  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([siteKey, createdAt])
+  @@index([senderHash, createdAt])
+  @@map("site_orders")
+}
+
+/// An appointment request from a published website's booking journey (roadmap Phase 1, 6 Dec 2026 —
+/// src/lib/sites/site-orders.ts): a treatment, a day and time from the site's hours, and who it's with, for the
+/// business to confirm or decline in Website › Bookings. Its patient is a CRM walk-in, found or made by phone.
+model SiteBooking {
+  id          String    @id @default(cuid())
+  /// "A-12".
+  seq         Int       @unique @default(autoincrement())
+  siteKey     String
+  placeKey    String    @unique
+  page        String    @default("")
+  /// requested, confirmed, declined or cancelled.
+  status      String    @default("requested")
+  serviceId   String
+  serviceName String
+  /// The person asked for; null: whoever is free.
+  personId    String?
+  personName  String?
+  startsAt    DateTime
+  durationMin Int
+  name        String
+  phone       String
+  email       String?
+  firstVisit  Boolean   @default(false)
+  note        String?
+  updates     Boolean   @default(false)
+  companyId   String?
+  contactId   String?
+  senderHash  String
+  statusAt    DateTime?
+  statusById  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([siteKey, createdAt])
+  @@index([siteKey, startsAt])
+  @@index([senderHash, createdAt])
+  @@map("site_bookings")
 }
 
 /// A picture uploaded for the workspace's websites (owner, 6 Dec 2026 — src/lib/sites/pictures.ts): logos, site icons,

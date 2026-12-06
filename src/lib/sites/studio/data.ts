@@ -13,8 +13,9 @@ import { cleanImage, type ImageRef } from "@/lib/sites/studio/schema";
  *   · a template version carries a sample of it (site_template_versions.data), marked `sample`, copied once into a new
  *     site and replaced by the business's own.
  *
- * Money is in paise. Orders and appointments are not kept here, or anywhere in Sites yet: a demo checkout or booking
- * ends in a sample confirmation in the visitor's browser, and nothing is written (src/components/sites/studio/demo).
+ * Money is in paise. Orders and appointments are not kept here: a published site's are its own records
+ * (src/lib/sites/site-orders.ts), and a demo checkout or booking ends in a sample confirmation in the visitor's browser,
+ * with nothing written (src/components/sites/studio/demo).
  */
 
 export const DATA_VERSION = 1 as const;
@@ -47,6 +48,12 @@ export type Product = {
   /** For orders to collect: how many hours' notice it needs (a celebration cake, 48). */
   noticeHours: number;
   badge: string;
+  /**
+   * The CRM item it is (roadmap Phase 1, 6 Dec 2026 — src/lib/sites/item-prices.ts): where there is one, the published
+   * site and the orders it takes use the item's price with its GST, and the item being switched off or sold out on the
+   * Digital menu makes it unavailable, so a price changes in one place. Absent: the price kept here.
+   */
+  itemId?: string;
 };
 
 export type Service = { id: string; name: string; summary: string; category: string; durationMin: number; /** Paise; null: priced at the visit. */ priceFrom: number | null };
@@ -138,6 +145,7 @@ export function checkSiteData(input: unknown): { ok: boolean; value: SiteData; i
         details: (Array.isArray(p.details) ? p.details : []).flatMap((d) => (isObj(d) && str(d.label, 40) ? [{ label: str(d.label, 40), value: str(d.value, 300) }] : [])).slice(0, 10),
         noticeHours: int(p.noticeHours, 0, 24 * 21, 0),
         badge: str(p.badge, 30),
+        ...(typeof p.itemId === "string" && /^[a-z0-9]{8,40}$/i.test(p.itemId) ? { itemId: p.itemId } : {}),
       },
     ];
   });
@@ -211,6 +219,18 @@ export function productsFor(data: SiteData, opts: { ids?: string[]; collection?:
   return list.slice(0, opts.limit ?? list.length);
 }
 
+/**
+ * Delivery for a shop's bag: free over the threshold on the first (standard) method, otherwise the method's price. The
+ * checkout shows it and the server charges it (src/lib/sites/site-orders.ts), so both read this one.
+ */
+export function deliveryFor(data: Pick<SiteData, "shipping">, subtotal: number, methodId?: string): number {
+  const methods = data.shipping.methods;
+  if (!methods.length) return 0;
+  const method = methods.find((m) => m.id === methodId) ?? methods[0]!;
+  if (data.shipping.freeOver !== null && subtotal >= data.shipping.freeOver && method === methods[0]) return 0;
+  return method.price;
+}
+
 /** A product's price with its chosen options. */
 export function priceWith(product: Product, choices: Record<string, string | boolean>): number {
   let total = product.price;
@@ -249,30 +269,50 @@ export function hoursLines(hours: OpenHours): { days: string; time: string }[] {
   return out;
 }
 
+/** India's offset from UTC, in minutes: the business's clock, whatever the visitor's or the server's (India-only for now). */
+const IST_MINUTES = 330;
+
+/** The instant `date` ("YYYY-MM-DD") at `minutes` past midnight, in India. */
+export function istInstant(date: string, minutes: number): Date {
+  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, mo - 1, d, 0, minutes) - IST_MINUTES * 60_000);
+}
+
+/** "YYYY-MM-DD" for `at`'s day in India. */
+export function istDate(at: Date): string {
+  const t = new Date(at.getTime() + IST_MINUTES * 60_000);
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(t.getUTCDate()).padStart(2, "0")}`;
+}
+
 /**
- * The times a booking or a pickup can be made on `date` (local, "YYYY-MM-DD"), from the opening hours, the slot length
- * and the notice needed — counted from `now`. Pure and deterministic, so a demo and a check agree.
+ * The times a booking or a pickup can be made on `date` ("YYYY-MM-DD"), from the opening hours, the slot length and the
+ * notice needed — counted from `now`, on India's clock. Pure and deterministic, so the visitor's page, the server that
+ * takes the order (src/lib/sites/site-orders.ts) and a check all agree.
  */
 export function slotsOn(hours: OpenHours, date: string, slotMinutes: number, noticeHours: number, now: Date): string[] {
   const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
-  const day = new Date(y, mo - 1, d);
-  const open = hours.find((h) => h.day === day.getDay());
+  const open = hours.find((h) => h.day === new Date(Date.UTC(y, mo - 1, d)).getUTCDay());
   if (!open) return [];
   const [oh, om] = open.open.split(":").map(Number) as [number, number];
   const [ch, cm] = open.close.split(":").map(Number) as [number, number];
   const earliest = now.getTime() + noticeHours * 3_600_000;
   const out: string[] = [];
   for (let t = oh * 60 + om; t + slotMinutes <= ch * 60 + cm; t += slotMinutes) {
-    const at = new Date(y, mo - 1, d, Math.floor(t / 60), t % 60);
-    if (at.getTime() >= earliest) out.push(`${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`);
+    if (istInstant(date, t).getTime() >= earliest) out.push(`${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`);
   }
   return out;
 }
 
-/** The next `count` days from `now` ("YYYY-MM-DD", local). */
+/** The next `count` days from `now` ("YYYY-MM-DD", in India). */
 export function nextDays(now: Date, count: number): string[] {
+  const [y, mo, d] = istDate(now).split("-").map(Number) as [number, number, number];
   return Array.from({ length: count }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const t = new Date(Date.UTC(y, mo - 1, d + i));
+    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(t.getUTCDate()).padStart(2, "0")}`;
   });
+}
+
+/** Whether `time` on `date` is one of the times offered: within the days ahead, on the slot grid, inside the hours. */
+export function slotOffered(hours: OpenHours, date: string, time: string, rules: { slotMinutes: number; daysAhead: number }, noticeHours: number, now: Date): boolean {
+  return nextDays(now, rules.daysAhead).includes(date) && slotsOn(hours, date, rules.slotMinutes, noticeHours, now).includes(time);
 }

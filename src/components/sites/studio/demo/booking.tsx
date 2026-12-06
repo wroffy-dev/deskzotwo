@@ -3,27 +3,59 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check } from "lucide-react";
 import { clockText, nextDays, rupees, slotsOn, type SiteData } from "@/lib/sites/studio/data";
+import { BOOKING_PATH, newPlaceKey } from "@/lib/sites/order-form";
 import { Picture } from "@/components/sites/studio/art";
 import { siteHref } from "@/components/sites/studio/href";
 import { useDemo } from "@/components/sites/studio/demo/store";
-import { Confirmation, DemoNote, dayText, demoReference, emailLike, Field, focusFirstError, Summary, tenDigits, type Errors } from "@/components/sites/studio/demo/form";
+import { placeOnSite } from "@/components/sites/studio/demo/place";
+import { Confirmation, DemoNote, dayText, demoReference, emailLike, Field, focusFirstError, SendError, Summary, tenDigits, UpdatesConsent, type Errors } from "@/components/sites/studio/demo/form";
 
 /**
  * A clinic's appointment journey: treatment, dentist, day and time, the patient's details, then a review. The times
  * come from the clinic's opening hours, the slot length, the notice it needs and the days each dentist works
- * (src/lib/sites/studio/data.ts slotsOn) — worked out in the visitor's browser. On a demo, confirming shows a sample
- * confirmation: nothing is booked, nobody is messaged, no patient record is made. A link can choose the treatment or
- * the dentist in advance (?s=checkup, ?p=dr-ananya).
+ * (src/lib/sites/studio/data.ts slotsOn) — worked out in the visitor's browser, and again on the server. A link can
+ * choose the treatment or the dentist in advance (?s=checkup, ?p=dr-ananya).
+ *
+ *   · On a demo, confirming shows a sample confirmation: nothing is booked, nobody is messaged, no patient record is made.
+ *   · On a published site that takes appointment requests (Website › Settings), it sends the request to the site's host
+ *     (src/lib/sites/order-form.ts): kept as a request the clinic confirms or declines in Website › Bookings.
  */
 
 const STEPS = ["Treatment", "Dentist", "Day and time", "Your details", "Confirm"] as const;
 const ANY = "any";
 
-type Details = { name: string; phone: string; email: string; first: boolean; note: string };
-const SAMPLE: Details = { name: "Rohan Iyer", phone: "90000 00000", email: "rohan@example.com", first: true, note: "" };
+type Details = {
+  name: string;
+  phone: string;
+  email: string;
+  first: boolean;
+  note: string;
+  updates: boolean;
+};
+const SAMPLE: Details = {
+  name: "Rohan Iyer",
+  phone: "90000 00000",
+  email: "rohan@example.com",
+  first: true,
+  note: "",
+  updates: false,
+};
 
-export function Booking({ heading, intro, note, data }: { heading: string; intro: string; note: string; data: Pick<SiteData, "services" | "people" | "hours" | "booking" | "business"> }) {
+export function Booking({
+  heading,
+  intro,
+  note,
+  data,
+  place,
+}: {
+  heading: string;
+  intro: string;
+  note: string;
+  data: Pick<SiteData, "services" | "people" | "hours" | "booking" | "business">;
+  place: { page: string; section: string };
+}) {
   const demo = useDemo();
+  const takes = demo.mode === "live" && demo.takes.bookings;
   const uid = useId();
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const form = useRef<HTMLDivElement>(null);
@@ -32,13 +64,25 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
   const [person, setPerson] = useState(ANY);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [details, setDetails] = useState<Details>({ name: "", phone: "", email: "", first: true, note: "" });
+  const [details, setDetails] = useState<Details>({
+    name: "",
+    phone: "",
+    email: "",
+    first: true,
+    note: "",
+    updates: false,
+  });
   const [errors, setErrors] = useState<Errors>({});
   const [now, setNow] = useState<Date | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ reference: string; real: boolean } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState("");
   const moved = useRef(false);
+  const shownAt = useRef(0);
+  const placeKey = useRef("");
 
   useEffect(() => {
+    shownAt.current = Date.now();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- times depend on the visitor's clock, known only in the browser
     setNow(new Date());
     if (demo.mode === "edit") return;
@@ -106,12 +150,61 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
     go(step + 1);
   }
 
+  async function send() {
+    setSending(true);
+    setFailure("");
+    placeKey.current ||= newPlaceKey();
+    const got = await placeOnSite(
+      siteHref(demo.base, BOOKING_PATH),
+      {
+        page: place.page,
+        section: place.section,
+        service,
+        person: person === ANY ? "" : person,
+        date,
+        time,
+        name: details.name,
+        phone: details.phone,
+        email: details.email,
+        first: details.first,
+        note: details.note,
+        updates: details.updates,
+        key: placeKey.current,
+      },
+      shownAt.current,
+    );
+    setSending(false);
+    if (!got.ok) {
+      if (got.errors && (got.errors.name || got.errors.phone || got.errors.email)) {
+        setErrors(got.errors);
+        go(3);
+      } else if (got.stale) {
+        // The time, the dentist or the treatment can't be had now: back to choosing a time, from this moment.
+        setNow(new Date());
+        setTime("");
+        go(2);
+      }
+      setFailure(got.message);
+      demo.announce(got.message);
+      return;
+    }
+    placeKey.current = "";
+    setDone({ reference: got.reference, real: true });
+  }
+
+  function confirmBooking() {
+    if (demo.mode === "edit" || sending) return;
+    if (takes) return void send();
+    setDone({ reference: demoReference(), real: false });
+  }
+
   if (done)
     return (
       <Confirmation
         title="Your appointment is requested"
-        reference={done}
-        notDone="This was a demo with sample data. No appointment was booked, nobody was called or messaged, and no patient record was made."
+        reference={done.reference}
+        notDone={done.real ? undefined : "This was a demo with sample data. No appointment was booked, nobody was called or messaged, and no patient record was made."}
+        after={done.real ? `The clinic will call you${details.updates ? " or message you on WhatsApp" : ""} to confirm it.${data.business.phone ? ` Questions? Call ${data.business.phone}.` : ""}` : undefined}
         actions={
           <a href={siteHref(demo.base, "/")} className="studio-btn">
             Back to the home page
@@ -130,7 +223,8 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
       </Confirmation>
     );
 
-  const live = demo.mode === "live";
+  // A published site that doesn't take appointment requests: the journey is shown, and can't be used.
+  const live = demo.mode === "live" && !takes;
   const groups = [...new Set(data.services.map((s) => s.category))];
 
   return (
@@ -143,7 +237,7 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
             <DemoNote>
               Online booking isn&apos;t open yet. To book, call {data.business.phone || "the clinic"}.
             </DemoNote>
-          ) : (
+          ) : takes ? null : (
             <DemoNote>A demo booking with sample dentists and times. Nothing is booked or sent.</DemoNote>
           )}
         </div>
@@ -186,7 +280,8 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
                           <span className="flex-1">
                             <span className="block font-medium">{s.name}</span>
                             <span className="block text-sm text-[var(--s-muted)]">
-                              About {s.durationMin} min{s.priceFrom !== null ? ` · from ${rupees(s.priceFrom)}` : " · priced at your visit"}
+                              About {s.durationMin} min
+                              {s.priceFrom !== null ? ` · from ${rupees(s.priceFrom)}` : " · priced at your visit"}
                             </span>
                           </span>
                         </label>
@@ -276,11 +371,13 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
 
           {step === 3 && (
             <div className="space-y-4">
-              <div className="flex justify-end">
-                <button type="button" className="studio-btn-2 !min-h-11 text-sm" onClick={() => (setDetails(SAMPLE), setErrors({}))}>
-                  Fill with sample details
-                </button>
-              </div>
+              {!takes && (
+                <div className="flex justify-end">
+                  <button type="button" className="studio-btn-2 !min-h-11 text-sm" onClick={() => (setDetails(SAMPLE), setErrors({}))}>
+                    Fill with sample details
+                  </button>
+                </div>
+              )}
               <Field id={`${uid}-name`} label="Patient's full name" autoComplete="name" value={details.name} onChange={(v) => setDetails((d) => ({ ...d, name: v }))} error={errors.name} />
               <Field id={`${uid}-phone`} label="Mobile number" type="tel" inputMode="tel" autoComplete="tel" value={details.phone} onChange={(v) => setDetails((d) => ({ ...d, phone: v }))} error={errors.phone} hint="We call this number to confirm." />
               <Field id={`${uid}-email`} label="Email" optional type="email" inputMode="email" autoComplete="email" value={details.email} onChange={(v) => setDetails((d) => ({ ...d, email: v }))} error={errors.email} />
@@ -288,7 +385,10 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
                 <input type="checkbox" checked={details.first} onChange={(e) => setDetails((d) => ({ ...d, first: e.target.checked }))} className="h-5 w-5 accent-[var(--s-accent)]" />
                 This is my first visit to the clinic
               </label>
-              <Field id={`${uid}-note`} label="Anything we should know?" optional multiline value={details.note} onChange={(v) => setDetails((d) => ({ ...d, note: v }))} hint="Pain, a medical condition, or if you're anxious about treatment." />
+              <Field id={`${uid}-note`} label="Anything we should know?" optional multiline maxLength={240} value={details.note} onChange={(v) => setDetails((d) => ({ ...d, note: v }))} hint="Pain, a medical condition, or if you're anxious about treatment." />
+              <UpdatesConsent id={`${uid}-updates`} checked={details.updates} onChange={(v) => setDetails((d) => ({ ...d, updates: v }))}>
+                Message me on WhatsApp about this appointment.
+              </UpdatesConsent>
             </div>
           )}
 
@@ -320,11 +420,12 @@ export function Booking({ heading, intro, note, data }: { heading: string; intro
               Continue
             </button>
           ) : (
-            <button type="button" className="studio-btn" onClick={() => demo.mode !== "edit" && setDone(demoReference())} disabled={live}>
-              Confirm appointment
+            <button type="button" className="studio-btn" onClick={confirmBooking} disabled={live || sending} aria-busy={sending || undefined}>
+              {sending ? "Sending your request…" : takes ? "Request appointment" : "Confirm appointment"}
             </button>
           )}
         </div>
+        {failure && <SendError>{failure}</SendError>}
       </div>
 
       <aside className="h-fit space-y-4 rounded-[var(--r)] bg-[var(--s-card)] p-5 @5xl:sticky @5xl:top-28" aria-label="Your appointment so far">

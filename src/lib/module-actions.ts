@@ -92,6 +92,7 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "site-studio.ts": ["site"],
   // Notes on the canvas in that editor (src/lib/sites/notes.ts).
   "site-notes.ts": ["site"],
+  "site-orders.ts": ["site"],
   "site-fonts.ts": ["site"],
   "site-saved-sections.ts": ["site"],
   "booking-public.ts": "public",

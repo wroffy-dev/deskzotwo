@@ -248,7 +248,9 @@ type BatchedRequest = { transaction?: { id?: string | number } };
 const NOT_YET_EVERYWHERE = {
   // 20261236300000_site_switches: a website's coming-soon screen and the features its editor doesn't offer, read and
   // written by name in src/lib/sites/site-switches.ts, which takes a workspace without them as open with everything on.
-  site: { offline: true, featuresOff: true },
+  // 20261236600000_site_orders: whether it takes orders and appointment requests, read and written by name there too
+  // (`takes`, `writeTakes`), which takes a workspace without it as taking nothing.
+  site: { offline: true, featuresOff: true, takes: true },
   // 20261232400000_installed_elsewhere_brand and 20261232500000_installed_elsewhere_licence_id: who makes a product used
   // elsewhere, and the customer's VIP or tenant ID for it — read and written by name in src/lib/customers/elsewhere.ts
   // (`elsewhereExtras`, `writableExtras`), which takes a workspace without them as entries with neither.

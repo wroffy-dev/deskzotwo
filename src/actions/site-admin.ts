@@ -12,7 +12,9 @@ import { checkSiteDoc, DOC_VERSION } from "@/lib/sites/studio/schema";
 import { featureRows, isFeatureKey, type FeatureRow } from "@/lib/sites/studio/features";
 import { sectionInstalled } from "@/lib/sites/studio/business-sections";
 import { installedBlockModules } from "@/lib/sites/live-blocks";
-import { cleanOffline, readSiteSwitches, writeFeaturesOff, writeOffline, type Offline } from "@/lib/sites/site-switches";
+import { cleanOffline, cleanTakes, readSiteSwitches, writeFeaturesOff, writeOffline, writeTakes, type Offline, type SiteTakes } from "@/lib/sites/site-switches";
+import { onlinePayReady } from "@/lib/sites/site-orders";
+import { liveStudio } from "@/lib/sites/studio/store";
 import { currentTenant } from "@/lib/tenancy/resolve";
 import type { ActionResult } from "@/actions/company";
 
@@ -54,6 +56,12 @@ export type SiteAdminView = {
   mayPublish: boolean;
   /** Whether the plan has Leads: without it an enquiry makes a contact only. */
   leadsOn: boolean;
+  /** Website › Settings' orders, appointment requests and online payment (src/lib/sites/site-orders.ts). */
+  takes: SiteTakes;
+  /** Why online payment can't be taken now; null when it can. */
+  payBlocked: string | null;
+  /** The published site still shows its design's sample details, so it takes nothing whatever is switched on. */
+  sampleData: boolean;
 };
 
 /** The website a page is about, with what this person may do to it. Null: no website by that name, or nothing allowed. */
@@ -64,7 +72,13 @@ export async function loadSiteAdmin(siteKey?: unknown): Promise<SiteAdminView | 
   if (!key) return null;
   const site = await db.site.findUnique({ where: { key }, select: { key: true, name: true, draft: true, liveRevisionId: true, searchHidden: true, enquiryOwnerUserId: true } });
   if (!site) return null;
-  const [tenant, leadsOn, switches] = await Promise.all([currentTenant(), moduleAvailableForTenant("leads"), readSiteSwitches(site.key)]);
+  const [tenant, leadsOn, switches, pay, live] = await Promise.all([
+    currentTenant(),
+    moduleAvailableForTenant("leads"),
+    readSiteSwitches(site.key),
+    onlinePayReady().catch(() => ({ ok: false as const, why: "Online payment couldn't be checked just now." })),
+    liveStudio(db, site.key).catch(() => null),
+  ]);
   const draft = site.draft as { v?: unknown; name?: unknown } | null;
   const siteName = typeof draft?.name === "string" && draft.name.trim() ? draft.name.trim() : "Your website";
   return {
@@ -80,6 +94,9 @@ export async function loadSiteAdmin(siteKey?: unknown): Promise<SiteAdminView | 
     mayEdit,
     mayPublish,
     leadsOn,
+    takes: switches.takes,
+    payBlocked: pay.ok ? null : pay.why,
+    sampleData: !!live?.data.sample,
   };
 }
 
@@ -109,7 +126,7 @@ export async function enquiryPeople(): Promise<{ id: string; name: string }[]> {
   return db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } });
 }
 
-export type SiteSettingsInput = { name: string; enquiryOwnerUserId: string | null; searchHidden: boolean; offline?: Offline | null };
+export type SiteSettingsInput = { name: string; enquiryOwnerUserId: string | null; searchHidden: boolean; offline?: Offline | null; takes?: SiteTakes };
 
 /** Website › Settings, saved whole. */
 export async function saveSiteSettings(siteKey: unknown, input: SiteSettingsInput): Promise<ActionResult<null>> {
@@ -133,12 +150,27 @@ export async function saveSiteSettings(siteKey: unknown, input: SiteSettingsInpu
     const refused = await writeOffline(key, offline);
     if (refused) return { ok: false, error: refused };
   }
+  // Orders and bookings (roadmap Phase 1): online payment only where it can be taken now.
+  const takesBefore = (await readSiteSwitches(key)).takes;
+  const takes = input && "takes" in input ? cleanTakes(input.takes) : takesBefore;
+  if (takes.onlinePay && !takesBefore.onlinePay) {
+    const pay = await onlinePayReady();
+    if (!pay.ok) return { ok: false, error: pay.why };
+  }
+  const takesChanged = JSON.stringify(takes) !== JSON.stringify(takesBefore);
+  if (takesChanged) {
+    const refused = await writeTakes(key, takes);
+    if (refused) return { ok: false, error: refused };
+  }
   await db.site.update({ where: { key }, data: { name: raw || null, enquiryOwnerUserId: ownerId, searchHidden }, select: { key: true } });
   const changed = [
     (before.name ?? "") !== raw ? `name ${raw ? `"${raw}"` : "cleared"}` : "",
     before.enquiryOwnerUserId !== ownerId ? (ownerId ? "enquiries to one person" : "enquiries by the assignment rules") : "",
     before.searchHidden !== searchHidden ? (searchHidden ? "hidden from search engines" : "shown to search engines") : "",
     offlineChanged ? (offline ? (offline.mode === "soon" ? "coming-soon screen on" : "maintenance screen on") : "open to visitors") : "",
+    takes.orders !== takesBefore.orders ? (takes.orders ? "takes orders" : "takes no orders") : "",
+    takes.onlinePay !== takesBefore.onlinePay ? (takes.onlinePay ? "online payment on" : "online payment off") : "",
+    takes.bookings !== takesBefore.bookings ? (takes.bookings ? "takes appointment requests" : "takes no appointment requests") : "",
   ].filter(Boolean);
   if (changed.length) await recordAudit({ userId: user.id, action: "UPDATE", entityType: "Site", entityId: key, entityLabel: `Website settings: ${changed.join(", ")}` });
   revalidatePath("/site");

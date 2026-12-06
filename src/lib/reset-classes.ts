@@ -145,6 +145,8 @@ export const SETUP_MODELS = {
   ],
   // The website's uploaded logos and pictures (owner, 6 Dec 2026 — src/lib/sites/pictures.ts): set-up, as the pages are.
   "Website pictures": ["SitePicture"],
+  // Sections kept to reuse on any of the workspace's websites (owner, 6 Dec 2026 — src/lib/sites/saved-sections.ts).
+  "Website saved sections": ["SiteSavedSection"],
   "Automations (the workflows, not their runs)": [
     // Service cycle plans and the items that start them; the cycles themselves are records (owner, 9 Nov 2026).
     "ServiceCycleTemplate", "ServiceCycleStep", "ItemServicePlan",
@@ -367,6 +369,9 @@ export const RECORD_MODELS = [
   "WalkInCustomer", "CustomerDeposit",
   // The team's notes on a website's draft and their replies (owner, 6 Dec 2026 — src/lib/sites/notes.ts), as chat is.
   "SiteNote",
+  // A website's orders and appointment requests (roadmap Phase 1, 6 Dec 2026 — src/lib/sites/site-orders.ts): with the
+  // customers and deposits they're on.
+  "SiteOrder", "SiteBooking",
 ] as const;
 
 /** Every setup model, flat. */

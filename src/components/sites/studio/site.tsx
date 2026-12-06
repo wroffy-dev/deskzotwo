@@ -10,6 +10,7 @@ import { link, type Ctx } from "@/components/sites/studio/ui";
 import { Picture } from "@/components/sites/studio/art";
 import { CookieBar, HeaderOffset, MotionWatcher, PopupShell } from "@/components/sites/studio/site-extras";
 import type { SiteLive } from "@/lib/sites/block-modules";
+import type { SiteTakes } from "@/lib/sites/offline";
 
 /**
  * A version-2 website, whole: header, the page's sections, footer, and the bag or the phone bar. The same component
@@ -70,6 +71,7 @@ export function StudioSite({
   business = null,
   preview = false,
   offline = null,
+  takes = null,
   className = "",
 }: {
   doc: SiteDoc;
@@ -87,6 +89,8 @@ export function StudioSite({
   preview?: boolean;
   /** Website › Settings' coming-soon or maintenance screen (owner, 6 Dec 2026): shown instead of every page. */
   offline?: { heading: string; text: string } | null;
+  /** The published site's orders, appointment requests and online payment, as Website › Settings has them. */
+  takes?: SiteTakes | null;
   className?: string;
 }) {
   const productPage = doc.pages.find((p) => p.kind === "product");
@@ -106,7 +110,7 @@ export function StudioSite({
       data-editing={editing ? "" : undefined}
     >
       {fontCss && <style>{fontCss}</style>}
-      <DemoProvider storeKey={storeKey} mode={mode} vertical={doc.vertical} base={base}>
+      <DemoProvider storeKey={storeKey} mode={mode} vertical={doc.vertical} base={base} takes={takes}>
         {!editing && (
           <a href="#studio-main" className="sr-only z-[60] rounded bg-[var(--c-text)] px-4 py-3 text-[var(--c-bg)] focus:not-sr-only focus:absolute focus:left-3 focus:top-3">
             Skip to the content

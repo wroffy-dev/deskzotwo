@@ -4,11 +4,30 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { CircleCheck, Info } from "lucide-react";
 
 /**
- * Form pieces the demo journeys share: a labelled field with its error tied to it, the note that says a demo is a
- * demo, and the confirmation it ends in. Nothing here sends anything anywhere.
+ * Form pieces the checkout, pickup and booking journeys share: a labelled field with its error tied to it, the note that
+ * says a demo is a demo, and the confirmation it ends in. Nothing here sends anything anywhere (./place.ts does).
  */
 
 export type Errors = Record<string, string>;
+
+/** "Send me updates": the visitor's say on whether the business may email or message them about this one order. */
+export function UpdatesConsent({ id, checked, onChange, children }: { id: string; checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label htmlFor={id} className="flex cursor-pointer items-start gap-3 text-sm">
+      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--s-accent)]" />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** A message for the visitor when sending failed, read out as it appears. */
+export function SendError({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="text-sm font-medium text-[var(--studio-error)]">
+      {children}
+    </p>
+  );
+}
 
 export function Field({
   id,
@@ -88,8 +107,8 @@ export function DemoNote({ children }: { children: ReactNode }) {
   );
 }
 
-/** Where a demo journey ends: a heading that takes focus, what was "done", and what was not. */
-export function Confirmation({ title, reference, children, notDone, actions }: { title: string; reference: string; children: ReactNode; notDone: string; actions: ReactNode }) {
+/** Where a journey ends: a heading that takes focus, what was done and, on a demo, what was not (`notDone`). */
+export function Confirmation({ title, reference, children, notDone, after, actions }: { title: string; reference: string; children: ReactNode; notDone?: string; after?: ReactNode; actions: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -107,7 +126,8 @@ export function Confirmation({ title, reference, children, notDone, actions }: {
         </p>
       </div>
       <div className="space-y-3 rounded-[var(--r)] bg-[var(--s-card)] p-5 text-left">{children}</div>
-      <DemoNote>{notDone}</DemoNote>
+      {notDone && <DemoNote>{notDone}</DemoNote>}
+      {after && <p className="text-sm text-[var(--s-muted)]">{after}</p>}
       <div className="flex flex-wrap justify-center gap-3">{actions}</div>
     </div>
   );

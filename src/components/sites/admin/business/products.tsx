@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useId, useState, useTransition } from "react";
+import { Link2, Plus, Trash2 } from "lucide-react";
+import { searchSiteItems, siteItemsByIds, type SiteItemOption } from "@/actions/site-orders";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { confirmAction } from "@/components/ui/confirm";
@@ -95,7 +96,13 @@ function ProductFields({ product: p, set, data, bakery, productBase }: { product
         <Textarea id={`${id}-desc`} rows={4} defaultValue={paragraphsText(p.description)} onChange={(e) => set({ description: paragraphsFrom(e.target.value).slice(0, 6).map((x) => x.slice(0, 600)) })} />
       </FieldRow>
       <div className="grid gap-4 sm:grid-cols-3">
-        <MoneyInput label="Price" value={p.price} onChange={(v) => set({ price: v ?? 0 })} help={p.options.some((o) => o.kind === "choice") ? "For the first choice; each choice can add to it." : undefined} />
+        <MoneyInput
+          label="Price"
+          value={p.price}
+          onChange={(v) => set({ price: v ?? 0 })}
+          disabled={!!p.itemId}
+          help={p.itemId ? "From the CRM item, with its GST." : p.options.some((o) => o.kind === "choice") ? "For the first choice; each choice can add to it." : undefined}
+        />
         <MoneyInput label="Earlier price" optional value={p.compareAt} onChange={(v) => set({ compareAt: v })} help="Shown struck through. Only if it really was this price." />
         <FieldRow label={bakery ? "Weight or pack" : "Size"} htmlFor={`${id}-size`} help={bakery ? "Like 500 g, or box of 6." : "Like 30 ml or 50 g."}>
           <Input id={`${id}-size`} value={p.size} maxLength={40} onChange={(e) => set({ size: e.target.value })} />
@@ -112,6 +119,7 @@ function ProductFields({ product: p, set, data, bakery, productBase }: { product
         </FieldRow>
         {bakery && <CountInput label="Notice it needs" suffix="hours" min={0} max={504} value={p.noticeHours} onChange={(v) => set({ noticeHours: v })} help="How long before pickup it must be ordered. 0 for none." />}
       </div>
+      <ItemLink product={p} set={set} />
       {data.collections.length > 0 && (
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium text-text">Categories</legend>
@@ -146,6 +154,120 @@ function ProductFields({ product: p, set, data, bakery, productBase }: { product
       <OptionsEditor options={p.options} onChange={(options) => set({ options })} bakery={bakery} />
       <DetailsEditor details={p.details} onChange={(details) => set({ details })} />
     </div>
+  );
+}
+
+/**
+ * The CRM item a product is (roadmap Phase 1, 6 Dec 2026 — src/lib/sites/item-prices.ts): linked, the published website
+ * sells it at the item's price with its GST, and shows it sold out when the item is switched off or sold out on the
+ * Digital menu. Its name, pictures, words and options stay the website's.
+ */
+function ItemLink({ product: p, set }: { product: Product; set: (patch: Partial<Product>) => void }) {
+  const id = useId();
+  const [linked, setLinked] = useState<SiteItemOption | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<SiteItemOption[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  useEffect(() => {
+    if (!p.itemId) return;
+    let current = true;
+    void siteItemsByIds([p.itemId]).then((r) => {
+      if (!current) return;
+      if (!r.ok) return setError(r.error);
+      setLinked(r.data[0] ?? null);
+      setMissing(!r.data[0]);
+    });
+    return () => {
+      current = false;
+    };
+  }, [p.itemId]);
+
+  const find = () =>
+    start(async () => {
+      setError(null);
+      const r = await searchSiteItems(query);
+      if (!r.ok) return setError(r.error);
+      setFound(r.data);
+    });
+
+  const link = (o: SiteItemOption) => {
+    setLinked(o);
+    setMissing(false);
+    setFound(null);
+    setQuery("");
+    // The price kept here follows the item's, so the owner's preview shows what the website will charge.
+    set({ itemId: o.id, price: o.paise });
+  };
+
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-line p-3">
+      <legend className="px-1 text-sm font-medium text-text">CRM item</legend>
+      {p.itemId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="min-w-0 text-text">
+            <Link2 className="mr-1.5 inline h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            {linked ? (
+              <>
+                <span className="font-mono text-xs">{linked.ref}</span> · {linked.name} · {rupees(linked.paise)} with GST
+                {!linked.buyable && <span className="text-warning"> · switched off or sold out, so shown sold out</span>}
+              </>
+            ) : missing ? (
+              <span className="text-warning">The linked item no longer exists, so the website shows this as sold out.</span>
+            ) : (
+              <span className="text-muted">Linked to a CRM item.</span>
+            )}
+          </p>
+          <button type="button" onClick={() => (set({ itemId: undefined }), setLinked(null), setMissing(false))} className="text-[13px] font-medium text-brand hover:underline">
+            Unlink
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-muted">Link it to an item in Items, so its price changes in one place: the website sells it at the item&apos;s price with GST.</p>
+          <form
+            className="flex max-w-md gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              find();
+            }}
+          >
+            <label htmlFor={`${id}-item`} className="sr-only">
+              Find an item by name or SKU
+            </label>
+            <Input id={`${id}-item`} value={query} placeholder="Find an item by name or SKU" maxLength={120} onChange={(e) => setQuery(e.target.value)} />
+            <button type="submit" disabled={pending || query.trim().length < 2} className="inline-flex h-9 shrink-0 items-center rounded-base border border-line-strong px-3 text-[13px] font-medium hover:bg-surface-sunken disabled:opacity-50">
+              {pending ? "Finding…" : "Find"}
+            </button>
+          </form>
+          {found && (
+            <ul className="max-w-md divide-y divide-line rounded-md border border-line text-sm" aria-label="Items found">
+              {found.length === 0 && <li className="p-2 text-muted">No active item has that name or SKU.</li>}
+              {found.map((o) => (
+                <li key={o.id} className="flex items-center justify-between gap-3 p-2">
+                  <span className="min-w-0">
+                    <span className="block truncate text-text">{o.name}</span>
+                    <span className="block text-xs text-muted">
+                      {o.ref} · {o.sku} · {rupees(o.paise)} with GST
+                    </span>
+                  </span>
+                  <button type="button" onClick={() => link(o)} className="shrink-0 text-[13px] font-medium text-brand hover:underline" aria-label={`Link ${o.name}`}>
+                    Link
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </fieldset>
   );
 }
 
