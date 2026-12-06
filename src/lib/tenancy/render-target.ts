@@ -15,7 +15,16 @@ import { tenantOrigin } from "@/lib/tenancy/resolve";
  *     machine anyway.
  */
 export async function renderTarget(path: string): Promise<{ url: string; hostRules: string | null }> {
-  const origin = new URL(await tenantOrigin());
+  return renderTargetAt(await tenantOrigin(), path);
+}
+
+/**
+ * The same for a page on any of this server's own addresses (`origin`, from configuration — never from a request's
+ * Host header, which would let a visitor send the server's browser elsewhere): the public site's design pictures
+ * (src/lib/sites/design-pictures.ts).
+ */
+export function renderTargetAt(originAddress: string, path: string): { url: string; hostRules: string | null } {
+  const origin = new URL(originAddress);
   const internal = process.env.INTERNAL_APP_URL?.trim();
   if (!internal) return { url: `${origin.origin}${path}`, hostRules: null };
   const target = new URL(internal);

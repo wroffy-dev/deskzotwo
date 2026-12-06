@@ -1,6 +1,8 @@
+import { DesignPicture } from "@/components/sites/gallery/design-picture";
 import { SiteView } from "@/components/sites/render";
 import { ScaledSite } from "@/components/sites/studio/preview/scaled";
 import { StudioSite, studioPage } from "@/components/sites/studio/site";
+import { picturesOn } from "@/lib/sites/design-pictures";
 import { offeredDesign, previewHref } from "@/lib/sites/gallery";
 import type { HubDesign } from "@/lib/sites/template-hub";
 import { pageAt } from "@/lib/sites/spec";
@@ -19,13 +21,33 @@ const SECTIONS_SHOWN = 3;
  * `page` draws another of its pages (its path, as "treatments"; the front page by default), as the industry pages do
  * to show what a design holds. A page the design doesn't have draws the stand-in.
  *
- * Its links point into the design's preview (`base`), a real page kept out of search: on deskzo.com the design's own
- * paths, such as /shop, are no page at all, and search engines follow the links in a picture as in any other HTML.
+ * Where this server has a browser, it is a picture of the page instead (`DesignPicture`, src/lib/sites/design-pictures.ts):
+ * drawn, the design's sample headings, words and links were part of every Sites page's HTML, read by search engines
+ * as the page's own. `sections` is then not needed: the picture is of the top of the whole page. `eager` loads the
+ * picture a page opens on at once. Drawn, its links point into the design's preview (`base`), a real page kept out of
+ * search: on deskzo.com the design's own paths, such as /shop, are no page at all.
  */
-export async function DesignShot({ design, label, phone = false, sections = SECTIONS_SHOWN, page = "" }: { design: HubDesign; label: string; phone?: boolean; sections?: number; page?: string }) {
+export async function DesignShot({
+  design,
+  label,
+  phone = false,
+  sections = SECTIONS_SHOWN,
+  page = "",
+  eager = false,
+}: {
+  design: HubDesign;
+  label: string;
+  phone?: boolean;
+  sections?: number;
+  page?: string;
+  eager?: boolean;
+}) {
   const width = phone ? 390 : 1280;
   const height = phone ? 740 : 800;
   const t = await offeredDesign(design.key).catch(() => null);
+  if (t && picturesOn() && (t.studio ? studioPage(t.studio.doc, t.studio.data, page) : !phone && pageAt(t.spec, page))) {
+    return <DesignPicture design={t} page={page} device={phone ? "phone" : "desktop"} height={height} label={label} eager={eager} />;
+  }
   if (t?.studio) {
     const at = studioPage(t.studio.doc, t.studio.data, page);
     if (at) {

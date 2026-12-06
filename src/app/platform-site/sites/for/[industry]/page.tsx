@@ -330,11 +330,11 @@ function DesignedView({ page: p, designs, shown }: { page: DesignedPage; designs
             </div>
             <div className="relative pb-8 lg:pb-10">
               <Window className="rounded-xl border border-line shadow-[0_40px_80px_-40px_rgb(22_25_29/0.45)]" bar="h-7">
-                <DesignShot design={lead} sections={2} label={`${lead.name}: the front page on a computer`} />
+                <DesignShot design={lead} sections={2} label={`${lead.name}: the front page on a computer`} eager />
               </Window>
               {lead.studio && (
                 <PhoneFrame className="absolute -right-1 bottom-0 w-[24%] min-w-20 sm:-right-3">
-                  <DesignShot design={lead} phone sections={1} label={`${lead.name}: the front page on a phone`} />
+                  <DesignShot design={lead} phone sections={1} label={`${lead.name}: the front page on a phone`} eager />
                 </PhoneFrame>
               )}
             </div>

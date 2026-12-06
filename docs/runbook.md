@@ -60,7 +60,9 @@ Set in the server's environment (pm2 ecosystem file or systemd unit), never in t
 | `ACCESS_LOG` | no | `on` or `off`; unset, on in production only (§14.1) |
 | `LOG_LOCAL_KEEP_DAYS` | no (1) | While logs are archived off-site (a store set in the console, or the storage box): days of the access log kept on this server, counting today — 1 keeps only today's, the file being written; a finished day goes as soon as every file of it is archived (§14.1). Without a store it does nothing |
 | `RECORDINGS_AZURE_CONTAINER_URL` + `RECORDINGS_AZURE_SAS`, or `RECORDINGS_DIR` | no | Where call recordings go (`src/lib/calls/recordings.ts`). With none set, the storage box (§4.2), each workspace's `workspaces/<id>/recordings/`; a server that already has one of these keeps it, so the recordings kept there are still found |
-| `PDF_BROWSER_PATH`, `PDF_BROWSER_NO_SANDBOX` | for PDFs | A Chromium for printing documents |
+| `PDF_BROWSER_PATH`, `PDF_BROWSER_NO_SANDBOX` | for PDFs | A Chromium for printing documents. It also takes the pictures of the website designs on the Sites pages |
+| `SITES_PICTURE_CACHE` | no (the OS temp folder) | Where the designs' pictures are kept (`src/lib/sites/design-pictures.ts`). Each is taken on its first visit, by the browser above; lost, they are taken again |
+| `SITES_DESIGN_PICTURES` | no | `off` draws the designs in the Sites pages instead of showing pictures of them, which puts their sample words in the pages' HTML. Without a browser they are drawn anyway |
 
 The gateways' keys (Stripe, Razorpay) are **not** environment settings: an owner enters them in the console, under Billing, where they are sealed and never shown back.
 

@@ -120,7 +120,7 @@ function EditorPicture({ design }: { design: Design }) {
           </div>
           <div className="relative p-3 sm:p-4">
             <div className="overflow-hidden rounded-lg ring-2 ring-brand ring-offset-2 ring-offset-surface">
-              <DesignShot design={design} sections={2} label={`${design.name} open in the editor`} />
+              <DesignShot design={design} sections={2} label={`${design.name} open in the editor`} eager />
             </div>
             <span aria-hidden="true" className="absolute left-5 top-1 rounded-md bg-brand px-2 py-0.5 text-[11px] font-semibold text-brand-contrast sm:left-6 sm:top-2">
               Editing the front page

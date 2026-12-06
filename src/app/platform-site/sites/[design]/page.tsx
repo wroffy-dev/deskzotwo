@@ -3,11 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Check, Eye, Hammer, Rocket, Sparkles } from "lucide-react";
 import { ButtonLink, Container } from "@/components/site/ui";
+import { DesignPicture } from "@/components/sites/gallery/design-picture";
 import { SiteView } from "@/components/sites/render";
 import { ScaledSite } from "@/components/sites/studio/preview/scaled";
 import { StudioSite, studioPage } from "@/components/sites/studio/site";
 import { studioAbilities } from "@/lib/sites/catalogue";
 import { configureHref } from "@/lib/sites/configurator";
+import { picturesOn } from "@/lib/sites/design-pictures";
 import { buildHref, designHref, offeredDesign, previewHref } from "@/lib/sites/gallery";
 import { pageAt } from "@/lib/sites/spec";
 
@@ -54,8 +56,10 @@ export default async function DesignDetails({ params }: { params: Promise<Params
   const firstProduct = studio?.data.products[0];
   const abilities = studio ? studioAbilities(studio.doc) : [];
   const premium = t.tier === "PREMIUM";
-  // The pictures' links point into the design's preview (`base`), a real page kept out of search: on deskzo.com the
-  // design's own paths, such as /shop, are no page at all, and search engines read the links in a picture too.
+  // Pictures of the front page where this server has a browser to take them (src/lib/sites/design-pictures.ts), so the
+  // design's sample words aren't this page's. Drawn instead, the links point into the design's preview (`base`), a
+  // real page kept out of search: on deskzo.com the design's own paths, such as /shop, are no page at all.
+  const pictures = picturesOn() && Boolean(home ?? v1Home);
   const site = (mode: "desktop" | "mobile") =>
     studio && home ? (
       <StudioSite doc={studio.doc} data={studio.data} at={home} mode="demo" base={previewHref(t.key)} storeKey={`deskzo-thumb:${t.key}:${mode}`} />
@@ -105,14 +109,22 @@ export default async function DesignDetails({ params }: { params: Promise<Params
                   <span className="h-2.5 w-2.5 rounded-full bg-line-strong" />
                   <span className="h-2.5 w-2.5 rounded-full bg-line-strong" />
                 </div>
-                <ScaledSite width={1280} height={800} label={`${t.name} on a desktop screen: its home page`}>
-                  {site("desktop")}
-                </ScaledSite>
+                {pictures ? (
+                  <DesignPicture design={t} device="desktop" label={`${t.name} on a desktop screen: its home page`} sizes="(min-width: 1024px) 55vw, 100vw" eager />
+                ) : (
+                  <ScaledSite width={1280} height={800} label={`${t.name} on a desktop screen: its home page`}>
+                    {site("desktop")}
+                  </ScaledSite>
+                )}
               </div>
               <div className="absolute -bottom-2 right-4 w-[26%] min-w-[110px] overflow-hidden rounded-[1.4rem] border-[6px] border-neutral-900 bg-white shadow-xl lg:-bottom-8 lg:-right-4">
-                <ScaledSite width={390} height={800} label={`${t.name} on a phone: its home page`}>
-                  {site("mobile")}
-                </ScaledSite>
+                {pictures ? (
+                  <DesignPicture design={t} device="phone" label={`${t.name} on a phone: its home page`} sizes="(min-width: 1024px) 180px, 26vw" eager />
+                ) : (
+                  <ScaledSite width={390} height={800} label={`${t.name} on a phone: its home page`}>
+                    {site("mobile")}
+                  </ScaledSite>
+                )}
               </div>
             </div>
           </div>
