@@ -8,7 +8,9 @@
 # Build arguments:
 #   PG_MAJOR          the PostgreSQL server's major version. pg_dump refuses a server newer than
 #                     itself, and backups run pg_dump, so match the database (default 16).
-#   BUILD_MEMORY_MB   Node's heap for `next build`; the type check needs more than the default.
+#   BUILD_MEMORY_MB   Node's heap for `next build`.
+#   SKIP_TYPECHECK    1 (the default): `next build` skips its type check, which outgrew the server's
+#                     memory; types are checked before merging (`npx tsc --noEmit`). 0 checks here too.
 
 ARG NODE_VERSION=24
 ARG PG_MAJOR=16
@@ -36,10 +38,11 @@ RUN npm ci --no-audit --no-fund
 # ─── Build ────────────────────────────────────────────────────────────────────────────────────────
 FROM deps AS builder
 ARG BUILD_MEMORY_MB=8192
+ARG SKIP_TYPECHECK=1
 COPY . .
 # All three Prisma clients, again: an install can prune a generated client.
 RUN npm run db:generate
-RUN NODE_OPTIONS="--max-old-space-size=${BUILD_MEMORY_MB}" npm run build \
+RUN DESKZO_SKIP_BUILD_TYPECHECK="${SKIP_TYPECHECK}" NODE_OPTIONS="--max-old-space-size=${BUILD_MEMORY_MB}" npm run build \
   && rm -rf .next/cache
 
 # ─── Runtime ──────────────────────────────────────────────────────────────────────────────────────
