@@ -185,6 +185,8 @@ import { CheckInCard } from "@/components/ai/check-in-card";
 import { planCardData } from "@/lib/research/plan-view";
 import { apolloSetup, latestCompanyLookup } from "@/lib/apollo/server";
 import { lushaSetup } from "@/lib/lusha/server";
+import { IntegrationBoundary } from "@/components/integrations/integration-boundary";
+import { orElse } from "@/lib/integrations/run";
 
 const CLOSED_STATUSES = ["WON", "LOST", "DISQUALIFIED"];
 
@@ -615,9 +617,13 @@ export async function CompanyDetail({
   // And Lusha (owner, 14 Nov 2026 — src/lib/lusha): the panel offers whichever the workspace connected.
   const enrichProviders =
     (activeTab === "details" || activeTab === "contacts") && (await hasEffectivePermission(userId, "companies.enrich"))
-      ? ([(await apolloSetup()).connected ? "apollo" : null, (await lushaSetup()).connected ? "lusha" : null].filter(Boolean) as ("apollo" | "lusha")[])
+      ? [
+          (await orElse("Apollo on a company", false, async () => (await apolloSetup()).connected)) ? ("apollo" as const) : null,
+          (await orElse("Lusha on a company", false, async () => (await lushaSetup()).connected)) ? ("lusha" as const) : null,
+        ].filter((p): p is "apollo" | "lusha" => p !== null)
       : [];
-  const apollo = enrichProviders.length && activeTab === "details" ? { last: await latestCompanyLookup(company.id) } : null;
+  // Each read of an integration here falls back rather than failing the page (owner, 4 Dec 2026).
+  const apollo = enrichProviders.length && activeTab === "details" ? { last: await orElse("enrichment's last lookup", null, () => latestCompanyLookup(company.id)) } : null;
   // Research from free public sources (owner, 18 Nov 2026 — src/lib/research), on Details: null where the website is masked.
   const research = activeTab === "details" ? await researchCardData(company.id, userId) : null;
   // Deskzo AI's "Research & plan" (owner, 18 Nov 2026): shown to whoever may make one, or once one has been made.
@@ -904,12 +910,14 @@ export async function CompanyDetail({
             {/* On a phone, the long tail behind one header each side (owner, 29 Nov 2026: eight screens long). */}
             <PhoneFold title="Research, history, revenue, website and more">
             {apollo && (
-              <ApolloPanel
-                companyId={company.id}
-                contacts={canSeeContacts ? company.contacts.filter((c) => !("leftAt" in c && c.leftAt)).map((c) => ({ id: c.id, name: c.name, email: c.email, phone: c.phone })) : []}
-                last={apollo.last ? { at: apollo.last.at, found: apollo.last.found, provider: apollo.last.provider } : null}
-                providers={enrichProviders}
-              />
+              <IntegrationBoundary name="Enrichment">
+                <ApolloPanel
+                  companyId={company.id}
+                  contacts={canSeeContacts ? company.contacts.filter((c) => !("leftAt" in c && c.leftAt)).map((c) => ({ id: c.id, name: c.name, email: c.email, phone: c.phone })) : []}
+                  last={apollo.last ? { at: apollo.last.at, found: apollo.last.found, provider: apollo.last.provider } : null}
+                  providers={enrichProviders}
+                />
+              </IntegrationBoundary>
             )}
             {research && <ResearchCard companyId={company.id} data={research} />}
             {planCard && (planCard.mayPlan || planCard.plan) && (

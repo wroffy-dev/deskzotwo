@@ -17,8 +17,9 @@ import { runPaymentReminders } from "@/lib/collect/reminders";
 import { runRecurringBilling } from "@/lib/recurring-billing/run";
 import { calendarChores } from "@/lib/calendar/chores";
 import { workTenant } from "@/lib/automate/engine";
-import { workApiHooks } from "@/lib/api/hooks/deliver";
 import { platformPausedForWorker } from "@/lib/automate/switches";
+import { runIntegration, valueOf, withinTime } from "@/lib/integrations/run";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 import { signatureChores } from "@/lib/signatures/sync";
 import { mailReadingChores } from "@/lib/mail-reading/server";
 import { sendOwedNotices } from "@/lib/privacy/notice";
@@ -29,11 +30,6 @@ import { purgeExpiredChat } from "@/lib/chat/retention";
 import { purgeOldDeskzoSends } from "@/lib/documents/deskzo-mail-allowance";
 import { emailReminders } from "@/lib/notifications/reminder-emails";
 import { releaseHeldEmails } from "@/lib/notifications/held-emails";
-import { telephonyChores } from "@/lib/telephony/sync";
-import { indiamartChores } from "@/lib/indiamart/server";
-import { chores99acres } from "@/lib/99acres/server";
-import { choresMagicbricks } from "@/lib/magicbricks/server";
-import { choresHousing } from "@/lib/housing/server";
 import { leadResponseChores } from "@/lib/leads/response";
 import { runRenewalLapses } from "@/lib/renewal-lapse";
 import { runRenewalTasks } from "@/lib/renewal-watch";
@@ -317,50 +313,40 @@ export async function runHeartbeat() {
    * it within seconds, beside Automate; here too, for wherever the worker isn't running. Each post is claimed, so the
    * two never send one twice. It asks for its own switch.
    */
-  await workApiHooks({ budgetMs: 20_000 }).catch((err) => console.error("webhook posts failed", err));
+  // Each integration below runs only when it's on — withdrawn by Deskzo, outside the plan, switched off or paused, its code
+  // isn't even loaded — and against a time limit, its failures caught and counted (src/lib/integrations/run.ts), so one
+  // that's down never holds up the rest of the beat.
+  await runIntegration("zapier", async () => (await import("@/lib/api/hooks/deliver")).workApiHooks({ budgetMs: 20_000 }), { timeoutMs: 40_000 });
   /**
    * Cloud calling (src/lib/telephony): the business's CallerDesk or Knowlarity call list read since the last beat — every
    * call kept for the line's figures, those to contacts logged on Calls, missed ones made callbacks. Only where
    * Calls is on; it asks for itself.
    */
-  const telephony = await telephonyChores({ budgetMs: 45_000 }).catch((err) => {
-    console.error("telephony sync failed", err);
-    return null;
-  });
+  const telephonyOn = (await integrationSwitchedOn("callerdesk")) || (await integrationSwitchedOn("knowlarity"));
+  // Each line keeps its own last error (src/lib/telephony/sync.ts): here only loaded when one is on, and time-limited.
+  const telephony = telephonyOn ? await withinTime("telephony sync", 75_000, async () => (await import("@/lib/telephony/sync")).telephonyChores({ budgetMs: 45_000 })) : null;
   /**
    * IndiaMART (src/lib/indiamart): the company's Lead Manager read for new buyer enquiries, every ten minutes —
    * IndiaMART allows one read in five. Only where Leads is on and IndiaMART connected and switched on; it asks for itself.
    */
-  const indiamart = await indiamartChores().catch((err) => {
-    console.error("indiamart read failed", err);
-    return null;
-  });
+  const indiamart = valueOf(await runIntegration("indiamart", async () => (await import("@/lib/indiamart/server")).indiamartChores(), { timeoutMs: 90_000 }));
   /**
    * 99acres (src/lib/99acres): the company's 99acres account read for new property enquiries, every fifteen minutes.
    * Only where Leads is on and 99acres connected and switched on; it asks for itself.
    */
-  const acres = await chores99acres().catch((err) => {
-    console.error("99acres read failed", err);
-    return null;
-  });
+  const acres = valueOf(await runIntegration("99acres", async () => (await import("@/lib/99acres/server")).chores99acres(), { timeoutMs: 90_000 }));
   /**
    * MagicBricks (src/lib/magicbricks): the company's MagicBricks account read with its Pull API key for new property
    * enquiries, every fifteen minutes. Only where Leads is on, a key is kept and MagicBricks is switched on; it asks for
    * itself. Pushed enquiries need no beat.
    */
-  const magicbricks = await choresMagicbricks().catch((err) => {
-    console.error("magicbricks read failed", err);
-    return null;
-  });
+  const magicbricks = valueOf(await runIntegration("magicbricks", async () => (await import("@/lib/magicbricks/server")).choresMagicbricks(), { timeoutMs: 90_000 }));
   /**
    * Housing.com (src/lib/housing): the company's Housing.com account read with its lead API for new property enquiries,
    * every fifteen minutes. Only where Leads is on, a key is kept and Housing.com is switched on; it asks for itself.
    * Pushed enquiries need no beat.
    */
-  const housing = await choresHousing().catch((err) => {
-    console.error("housing read failed", err);
-    return null;
-  });
+  const housing = valueOf(await runIntegration("housing", async () => (await import("@/lib/housing/server")).choresHousing(), { timeoutMs: 90_000 }));
   /**
    * Leads answered and leads left (src/lib/leads/response.ts): each new owner's first touch noted — the
    * performance share's answering time — and a lead untouched past its assignment rule's response hours moved

@@ -22,7 +22,7 @@ import { STILL_THERE } from "@/lib/contacts/left";
 import { unconfirmedAmong, withConfirmed } from "@/lib/contacts/unconfirmed";
 import { RECEIVABLE_DOC_TYPE } from "@/lib/trade-documents";
 import { sendUse } from "@/lib/whatsapp-uses/server";
-import { sendSmsUse } from "@/lib/msg91/server";
+import { smsCode } from "@/lib/sms/lazy";
 import { collectionConfig, msmeClaims, REMINDER_FIELDS, type CollectionConfig, type ReminderFieldKey, type ReminderStep } from "@/lib/collect/settings";
 import { payLinkFor } from "@/lib/collect/links";
 import { interestInputFor, msmeInterest } from "@/lib/collect/msme";
@@ -132,7 +132,9 @@ async function whatsappReminder(invoiceId: string, companyId: string, values: st
   const about = { companyId, contactId: contact.id, values, sentByUserId: sender.id, label: values[1] || "an invoice", tradeDocumentId: invoiceId };
   await Promise.all([
     sendUse({ key: "remind.payment", ...about }).catch((err) => console.error("payment reminder: WhatsApp failed", err)),
-    sendSmsUse({ key: "remind.payment", ...about }).catch((err) => console.error("payment reminder: SMS failed", err)),
+    smsCode()
+      .then((sms) => sms?.sendSmsUse({ key: "remind.payment", ...about }))
+      .catch((err) => console.error("payment reminder: SMS failed", err)),
   ]);
 }
 
