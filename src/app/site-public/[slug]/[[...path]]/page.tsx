@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { findLiveSite } from "@/lib/sites/live-site";
-import { siteLive } from "@/lib/sites/live-blocks";
+import { siteLive, studioPageLive } from "@/lib/sites/live-blocks";
 import { runAsTenant } from "@/lib/tenancy/resolve";
 import { pageAt } from "@/lib/sites/spec";
 import { productBySlug } from "@/lib/sites/studio/data";
@@ -36,7 +36,7 @@ const load = cache(async (slug: string, path: string[] | undefined) => {
     if (!at) return null;
     const product = at.productSlug ? productBySlug(site.data, at.productSlug) : null;
     if (at.productSlug && !product) return null;
-    return { kind: "studio" as const, site, page: at.page, product };
+    return { kind: "studio" as const, site, page: at.page, product, business: await runAsTenant(site.tenant, () => studioPageLive(at.page.sections)) };
   }
   const page = pageAt(site.spec, wanted);
   if (!page) return null;
@@ -64,7 +64,7 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   const found = await load(slug, path);
   if (!found) notFound();
   if (found.kind === "spec") return <SiteView spec={found.spec} page={found.page} live={found.blocks} />;
-  const { site, page, product } = found;
+  const { site, page, product, business } = found;
   const ld = studioJsonLd(site.doc, site.data, page, product, { origin: site.origin });
   return (
     <>
@@ -72,7 +72,7 @@ export default async function Page({ params }: { params: Promise<Params> }) {
         // Built from the published site only, and escaped so nothing in it can end the script tag.
         <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(o) }} />
       ))}
-      <StudioSite doc={site.doc} data={site.data} at={{ page, product }} mode="live" storeKey={`deskzo-site:${slug}`} />
+      <StudioSite doc={site.doc} data={site.data} at={{ page, product }} mode="live" storeKey={`deskzo-site:${slug}`} business={business} />
     </>
   );
 }

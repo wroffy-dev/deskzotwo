@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp, Copy, EyeOff, Eye, PenLine, Trash2 } from "lucide-react";
 import type { Product, SiteData } from "@/lib/sites/studio/data";
+import type { SiteLive } from "@/lib/sites/block-modules";
 import { sectionDef, type Device, type DocPage, type FieldDef, type SiteDoc } from "@/lib/sites/studio/schema";
 import { StudioSite } from "@/components/sites/studio/site";
 import { CANVAS_WIDTH, DEVICE_LABEL, NOTHING, type Selection } from "@/components/sites/studio/editor/state";
@@ -56,6 +57,7 @@ export function Canvas({
   onDropSection,
   marked = NONE,
   locked = false,
+  business = null,
 }: {
   doc: SiteDoc;
   data: SiteData;
@@ -76,6 +78,8 @@ export function Canvas({
   marked?: readonly string[];
   /** While a suggestion is shown nothing can be selected, moved or dropped: it isn't the draft. */
   locked?: boolean;
+  /** What the workspace's modules hold now, for its own sections. */
+  business?: SiteLive | null;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -109,8 +113,8 @@ export function Canvas({
 
   // The site itself is drawn again only when it changes, not when the pointer moves over it.
   const site = useMemo(
-    () => <StudioSite doc={doc} data={data} at={{ page, product }} mode="edit" editing storeKey="deskzo-editor" />,
-    [doc, data, page, product],
+    () => <StudioSite doc={doc} data={data} at={{ page, product }} mode="edit" editing storeKey="deskzo-editor" business={business} />,
+    [doc, data, page, product, business],
   );
 
   // Where the outlines go.

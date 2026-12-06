@@ -44,6 +44,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
   const data = initial.site.data;
   const readOnly = !initial.mayEdit;
   const pro = initial.edition === "pro";
+  const business = initial.business;
   const [pageId, setPageId] = useState(() => doc.pages.find((p) => p.slug === "home")?.id ?? doc.pages[0]!.id);
   const page = doc.pages.find((p) => p.id === pageId) ?? doc.pages[0]!;
   const [productSlug, setProductSlug] = useState(data.products[0]?.slug ?? "");
@@ -445,7 +446,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
           <div className="flex min-h-0 flex-1 flex-col">
             {shown === "elements" && (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <Library page={page} onAdd={(t) => add(t)} readOnly={readOnly} pro={pro} />
+                <Library page={page} onAdd={(t) => add(t)} readOnly={readOnly} pro={pro} installed={business.installed} />
                 <Shortcuts />
               </div>
             )}
@@ -528,6 +529,7 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
               onDelete={remove}
               onEdit={(id) => select({ section: id, field: null, chrome: null })}
               onDropSection={(t, i) => add(t, i)}
+              business={business}
             />
           </main>
         </div>

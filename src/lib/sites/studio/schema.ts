@@ -1,6 +1,7 @@
 import type { CmsIssue } from "@/lib/cms/types";
 import type { ValidationMode } from "@/lib/cms/validate";
 import { PAGE_SLUG, PAGE_SLUG_MAX_DEPTH, PAGE_SLUG_MAX_LENGTH } from "@/lib/cms/validate";
+import { BUSINESS_SECTIONS } from "@/lib/sites/studio/business-sections";
 
 /**
  * A Deskzo Sites website, version 2: the page and section schema the studio editor, the renderer and Deskzo AI all
@@ -259,7 +260,7 @@ export type SectionDef = {
   type: string;
   label: string;
   description: string;
-  group: "Intro" | "Basic" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action";
+  group: "Intro" | "Basic" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action" | "Your modules";
   fields: readonly FieldDef[];
   layouts: readonly { value: string; label: string }[];
   fresh: () => Record<string, unknown>;
@@ -906,6 +907,8 @@ export const SECTIONS = {
     layouts: LAYOUT(["cards", "Cards side by side"], ["list", "A list"]),
     fresh: () => ({ eyebrow: "", heading: "Prices", intro: "", plans: [{ name: "Basic", price: "", period: "", summary: "", features: "", action: null, featured: false }], note: "" }),
   },
+  /** Reservations and Digital menu, shown only where the module is installed (./business-sections.ts). */
+  ...BUSINESS_SECTIONS,
 } as const satisfies Record<string, SectionDef>;
 
 export type SectionType = keyof typeof SECTIONS;

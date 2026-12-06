@@ -2,7 +2,8 @@ import type { CSSProperties, ReactNode } from "react";
 import type { RichInline, RichNode, SiteAction, SiteBlock, SiteLink } from "@/components/site/blocks/types";
 import { anchorId, safeHref, safeSrc } from "@/components/site/links";
 import { navOf, type SitePage, type WebsiteSpec } from "@/lib/sites/spec";
-import { blockShown, DIET_LABEL, PAGE_ADDRESS, sectionsForBlock, type MenuDiet, type MenuSection, type SiteLive } from "@/lib/sites/block-modules";
+import { blockShown, PAGE_ADDRESS, sectionsForBlock, type SiteLive } from "@/lib/sites/block-modules";
+import { DietMark, SAMPLE_MENU } from "@/components/sites/menu-parts";
 
 /**
  * A customer's website, as visitors see it (Deskzo Sites). Server-rendered and plain on purpose: no
@@ -115,17 +116,6 @@ function LinkButton({ link, ctx }: { link: SiteLink | undefined; ctx: Ctx }) {
   return <Action action={{ kind: "link", label: link.label, href: link.href }} ctx={ctx} quiet />;
 }
 
-/** The square-and-dot mark Indian menus print: green for veg, red for non-veg, yellow for egg. */
-function DietMark({ diet }: { diet: MenuDiet }) {
-  const colour = diet === "VEG" ? "#15803d" : diet === "EGG" ? "#ca8a04" : "#b91c1c";
-  return (
-    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center border-2" style={{ borderColor: colour }} title={DIET_LABEL[diet]}>
-      <span className="h-1.5 w-1.5 rounded-full" style={{ background: colour }} aria-hidden="true" />
-      <span className="sr-only">{DIET_LABEL[diet]}</span>
-    </span>
-  );
-}
-
 /** A page of the workspace's own, on its CRM address, in a frame. */
 function Framed({ src, title, height }: { src: string; title: string; height: number }) {
   return <iframe src={src} title={title} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" className="mt-8 w-full rounded-2xl border border-neutral-200 bg-white" style={{ height }} />;
@@ -135,17 +125,6 @@ function Framed({ src, title, height }: { src: string; title: string; height: nu
 function Sample({ children }: { children: ReactNode }) {
   return <p className="mt-8 rounded-2xl border-2 border-dashed border-neutral-300 p-6 text-neutral-600">{children}</p>;
 }
-
-/** A design's preview has no menu of its own: two sample dishes show how one looks. */
-const SAMPLE_MENU: MenuSection[] = [
-  {
-    category: "Sample",
-    dishes: [
-      { name: "Your dishes show here", description: "From the items on your Digital menu, with their prices.", price: null, diet: "VEG", soldOut: false },
-      { name: "A sold-out dish", description: "Marked, or left out — you choose.", price: null, diet: "NON_VEG", soldOut: true },
-    ],
-  },
-];
 
 function Section({ children, id, tinted, ctx }: { children: ReactNode; id?: string; tinted?: boolean; ctx: Ctx }) {
   return (

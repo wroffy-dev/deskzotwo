@@ -8,9 +8,11 @@ import {
   BarChart3,
   BookOpen,
   CalendarCheck,
+  ChefHat,
   ChevronDown,
   ChevronRight,
   CircleHelp,
+  ConciergeBell,
   Copy,
   CreditCard,
   Eye,
@@ -61,6 +63,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { moveSection } from "@/lib/sites/studio/ops";
 import { freshSection, MAX_PAGES, newId, sectionDef, sectionTitle, SECTION_TYPES, slugProblem, type DocPage, type SectionDef, type SiteDoc } from "@/lib/sites/studio/schema";
+import { sectionInstalled } from "@/lib/sites/studio/business-sections";
 import type { Edit } from "@/components/sites/studio/editor/inspector";
 import { BASIC_PAGE_LIMIT, sectionIsPro } from "@/lib/sites/studio/editions";
 import type { Selection } from "@/components/sites/studio/editor/state";
@@ -251,7 +254,7 @@ function RowButton({ label, onClick, danger, children }: { label: string; onClic
   );
 }
 
-const GROUPS: SectionDef["group"][] = ["Intro", "Basic", "Shop", "Clinic", "Bakery", "Story", "Help", "Action"];
+const GROUPS: SectionDef["group"][] = ["Intro", "Basic", "Shop", "Clinic", "Bakery", "Story", "Help", "Action", "Your modules"];
 
 const SECTION_ICON: Record<string, LucideIcon> = {
   hero: PanelsTopLeft,
@@ -292,14 +295,17 @@ const SECTION_ICON: Record<string, LucideIcon> = {
   notice: Info,
   slider: GalleryHorizontalEnd,
   priceTable: Tags,
+  reservation: ConciergeBell,
+  digitalMenu: ChefHat,
 };
 export const sectionIcon = (type: string): LucideIcon => SECTION_ICON[type] ?? LayoutGrid;
 
-/** The library: every kind of section, in groups, to click (added after the selected one) or drag onto the canvas. */
-export function Library({ page, onAdd, readOnly, pro }: { page: DocPage; onAdd: (type: SectionDef["type"]) => void; readOnly: boolean; /** Pro sections can be added (src/lib/sites/studio/editions.ts). */ pro: boolean }) {
+/** The library: every kind of section, in groups, to click (added after the selected one) or drag onto the canvas. A
+ *  section of a module's (Reservations, Digital menu) only where that module is `installed`. */
+export function Library({ page, onAdd, readOnly, pro, installed = [] }: { page: DocPage; onAdd: (type: SectionDef["type"]) => void; readOnly: boolean; /** Pro sections can be added (src/lib/sites/studio/editions.ts). */ pro: boolean; /** The modules behind business sections that the workspace has. */ installed?: readonly string[] }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const defs = SECTION_TYPES.map((t) => ({ ...sectionDef(t), type: t })).filter((d) => (!d.only || d.only === page.kind) && (!q || `${d.label} ${d.description} ${d.group}`.toLowerCase().includes(q)));
+  const defs = SECTION_TYPES.map((t) => ({ ...sectionDef(t), type: t })).filter((d) => (!d.only || d.only === page.kind) && sectionInstalled(d.type, installed) && (!q || `${d.label} ${d.description} ${d.group}`.toLowerCase().includes(q)));
   return (
     <div className="space-y-4 p-3">
       <div className="relative">

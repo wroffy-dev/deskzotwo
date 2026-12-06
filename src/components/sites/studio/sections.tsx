@@ -12,6 +12,7 @@ import { Pickup } from "@/components/sites/studio/demo/pickup";
 import { EnquiryForm } from "@/components/sites/studio/demo/enquiry";
 import { Foot, Head, PAD, type Render } from "@/components/sites/studio/section-parts";
 import { ELEMENT_RENDER } from "@/components/sites/studio/elements";
+import { BUSINESS_RENDER } from "@/components/sites/studio/business";
 
 /**
  * Every section of a version-2 site, drawn from its props and style (src/lib/sites/studio/schema.ts SECTIONS) and the
@@ -999,6 +1000,7 @@ const RENDER: Record<SectionType, Render> = {
   enquiryForm,
   cta,
   ...ELEMENT_RENDER,
+  ...BUSINESS_RENDER,
 };
 
 /** The tone a section is drawn in when its style doesn't say: a call to action's band is the brand colour. */

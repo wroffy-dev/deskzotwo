@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
+import { notMigratedYet } from "@/lib/not-migrated";
 import { getModuleDefinition } from "@/lib/modules";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
 import { allowsLink } from "@/lib/forms/categories";
 import { liveMenu } from "@/lib/digital-menu/menu";
 import { tenantOrigin } from "@/lib/tenancy/resolve";
 import { PAGE_ADDRESS, SITE_BLOCK_MODULE, type SiteLive } from "@/lib/sites/block-modules";
+import { sectionModule } from "@/lib/sites/studio/business-sections";
 import type { SitePage } from "@/lib/sites/spec";
 
 /**
@@ -47,4 +49,40 @@ export async function siteLive(page: SitePage): Promise<SiteLive> {
     formSlugs.length && installed.has("forms") ? openForms(formSlugs) : Promise.resolve({}),
   ]);
   return { origin, installed: [...installed], menu, forms };
+}
+
+/** The active reservation pages, by address, with their titles: the ones a site may link to. */
+export async function openReservationPages(): Promise<Record<string, string>> {
+  try {
+    const rows = await db.reservationPage.findMany({ where: { active: true }, select: { slug: true, title: true }, orderBy: { title: "asc" }, take: 200 });
+    return Object.fromEntries(rows.map((r) => [r.slug, r.title]));
+  } catch (err) {
+    if (notMigratedYet(err)) return {};
+    throw err;
+  }
+}
+
+/**
+ * What a version-2 site's business sections (src/lib/sites/studio/business-sections.ts) draw on, now. The editor reads
+ * it all; the live site reads the menu only for a page with a menu section (`wantMenu`). Forms aren't here: the
+ * studio's own enquiry form reads its form itself.
+ */
+export async function studioLive(wantMenu: boolean): Promise<SiteLive> {
+  const installed = await installedBlockModules();
+  const [origin, menu, reservationPages] = await Promise.all([
+    tenantOrigin(),
+    wantMenu && installed.has("digital_menu") ? liveMenu(db) : Promise.resolve(null),
+    installed.has("reservations") ? openReservationPages() : Promise.resolve({}),
+  ]);
+  return { origin, installed: [...installed], menu, forms: {}, reservationPages };
+}
+
+/**
+ * What a studio page's business sections draw on, for the live site and the preview: null when the page shows none,
+ * so a page without them reads nothing more than before.
+ */
+export async function studioPageLive(sections: readonly { type: string; hidden?: boolean }[]): Promise<SiteLive | null> {
+  const shown = sections.filter((s) => !s.hidden && sectionModule(s.type));
+  if (!shown.length) return null;
+  return studioLive(shown.some((s) => s.type === "digitalMenu"));
 }

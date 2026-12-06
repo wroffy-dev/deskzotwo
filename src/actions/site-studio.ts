@@ -22,6 +22,8 @@ import { proposeSiteEdit, siteEditProvider, siteEditUnavailable, SiteEditRefusal
 import { checkSiteDoc } from "@/lib/sites/studio/schema";
 import { editionProblems, SITE_PRO_MODULE, type SiteEdition } from "@/lib/sites/studio/editions";
 import { currentTenant } from "@/lib/tenancy/resolve";
+import { studioLive } from "@/lib/sites/live-blocks";
+import type { SiteLive } from "@/lib/sites/block-modules";
 import { newSiteSlot, siteInPlan, websiteAllowance } from "@/lib/sites/workspace-sites";
 
 /**
@@ -64,6 +66,8 @@ export type StudioEditorData = {
   userName: string;
   /** Basic or Pro (src/lib/sites/studio/editions.ts): what the editor offers. */
   edition: SiteEdition;
+  /** What the workspace's modules hold now, for its own sections (src/lib/sites/studio/business-sections.ts). */
+  business: SiteLive;
 };
 
 /**
@@ -86,7 +90,7 @@ export async function loadStudioEditor(siteKey?: unknown): Promise<StudioEditorD
   const site = await readStudioSite(db, key);
   if (!site) return null;
   const [mayEdit, mayPublish, history] = [await can(user.id, "site.edit"), await can(user.id, "site.publish"), await studioHistory(db, 40, key)];
-  return { site, history, mayEdit, mayPublish, userName: user.name ?? "", edition: await siteEdition() };
+  return { site, history, mayEdit, mayPublish, userName: user.name ?? "", edition: await siteEdition(), business: await studioLive(true) };
 }
 
 /** The editor's History, newest first. */
