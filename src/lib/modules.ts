@@ -807,6 +807,8 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
       { href: "/site/business", label: "Business details", icon: Store, permission: ["site.edit", "site.publish"] },
       { href: "/site/enquiries", label: "Enquiries", icon: Inbox, permission: "site.publish" },
       { href: "/site/settings", label: "Settings", icon: SlidersHorizontal, permission: "site.publish" },
+      // What the editor offers, with where each is used, to switch off what isn't (owner, 6 Dec 2026).
+      { href: "/site/features", label: "Features", icon: Layers, permission: "site.publish" },
     ],
   },
   {

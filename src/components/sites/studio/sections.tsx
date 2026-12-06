@@ -13,6 +13,9 @@ import { EnquiryForm } from "@/components/sites/studio/demo/enquiry";
 import { Foot, Head, PAD, type Render } from "@/components/sites/studio/section-parts";
 import { ELEMENT_RENDER } from "@/components/sites/studio/elements";
 import { BUSINESS_RENDER } from "@/components/sites/studio/business";
+import { MORE_RENDER } from "@/components/sites/studio/more-elements";
+import { bgVideoSrc, ShapeEdge } from "@/components/sites/studio/effects";
+import { BgVideo } from "@/components/sites/studio/site-extras";
 
 /**
  * Every section of a version-2 site, drawn from its props and style (src/lib/sites/studio/schema.ts SECTIONS) and the
@@ -1001,6 +1004,7 @@ const RENDER: Record<SectionType, Render> = {
   cta,
   ...ELEMENT_RENDER,
   ...BUSINESS_RENDER,
+  ...MORE_RENDER,
 };
 
 /** The tone a section is drawn in when its style doesn't say: a call to action's band is the brand colour. */
@@ -1019,12 +1023,20 @@ const OVERLAY_OPACITY: Record<Overlay, number> = { none: 0, light: 0.25, medium:
  * section, cropped to cover it, darkened by the overlay so the words over it stay readable. Decorative: what it shows
  * isn't said to screen readers.
  */
-function Backdrop({ style, first }: { style: SectionStyle; first: boolean }) {
-  if (!style.bgImage) return null;
+/**
+ * What is behind a section's words: its picture (moving slower than the page, if asked), its video over the picture
+ * where one plays, and the darkening over both.
+ */
+function Backdrop({ style, first, video }: { style: SectionStyle; first: boolean; video: string | null }) {
   const opacity = OVERLAY_OPACITY[style.overlay ?? "medium"];
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      <Picture image={style.bgImage} className="h-full w-full" eager={first} decorative />
+      {style.bgImage && (
+        <div className={`h-full w-full ${style.parallax ? "studio-parallax" : ""}`}>
+          <Picture image={style.bgImage} className="h-full w-full" eager={first} decorative />
+        </div>
+      )}
+      {video && <BgVideo src={video} title="Background video" />}
       {opacity > 0 && <div className="absolute inset-0" style={{ background: `rgba(0, 0, 0, ${opacity})` }} />}
     </div>
   );
@@ -1034,18 +1046,31 @@ export function SectionView({ c, s, first }: { c: Ctx; s: Section; first: boolea
   if (s.hidden && !c.editing) return null;
   const render = RENDER[s.type];
   if (!render) return null;
-  const backdrop = !!s.style.bgImage;
+  const video = s.style.bgVideo ? bgVideoSrc(s.style.bgVideo) : null;
+  const backdrop = !!s.style.bgImage || !!video;
+  const { shapeTop, shapeBottom, shapeTone } = s.style;
+  // Sections come into view on the site, never in the editor, where every section stays put to be worked on.
+  const motion = c.editing ? undefined : s.style.motion;
+  const layered = backdrop || !!shapeTop || !!shapeBottom || !!motion;
   return (
     <section
       id={s.id}
       data-sid={c.editing ? s.id : undefined}
       data-type={c.editing ? s.type : undefined}
       aria-label={c.editing ? sectionDef(s.type).label : undefined}
-      className={`studio-tone relative ${backdrop ? "isolate" : ""} ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
+      className={`studio-tone relative ${layered ? "isolate" : ""} ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
       style={toneVars(c.doc, s.style, fallbackTone(s))}
     >
-      {backdrop && <Backdrop style={s.style} first={first} />}
-      {backdrop ? <div className="relative">{render(c, s, first)}</div> : render(c, s, first)}
+      {backdrop && <Backdrop style={s.style} first={first} video={video} />}
+      {shapeTop && <ShapeEdge shape={shapeTop} edge="top" tone={shapeTone} />}
+      {shapeBottom && <ShapeEdge shape={shapeBottom} edge="bottom" tone={shapeTone} />}
+      {layered ? (
+        <div className="relative" data-motion={motion}>
+          {render(c, s, first)}
+        </div>
+      ) : (
+        render(c, s, first)
+      )}
       {c.editing && (s.hidden || (s.hideOn ?? []).length > 0) && (
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex gap-1.5">
           {s.hidden && <span className="rounded bg-black/75 px-2 py-1 text-xs font-medium text-white">Hidden everywhere</span>}

@@ -13,13 +13,26 @@ import {
   DEVICES,
   FONT_KEYS,
   FONT_LABELS,
+  GRADIENTS,
   HEADING_SIZES,
   LOGO_SIZES,
+  MAX_FOOTER_SOCIAL,
+  MAX_POPUPS,
+  MOTIONS,
   OVERLAYS,
+  POPUP_DELAYS,
+  SHAPES,
+  SOCIAL_LABELS,
+  SOCIAL_NETWORKS,
   SPACES,
   TONES,
   WIDTHS,
+  COOKIE_TEXT,
+  NOT_FOUND_DEFAULT,
+  newId,
   sectionDef,
+  type FieldDef,
+  type Popup,
   type Device,
   type ResponsiveStyle,
   type Section,
@@ -29,6 +42,7 @@ import {
 } from "@/lib/sites/studio/schema";
 import { Field, PicturePicker, type FieldEnv } from "@/components/sites/studio/editor/fields";
 import { DEVICE_LABEL, type Selection } from "@/components/sites/studio/editor/state";
+import { offers } from "@/lib/sites/studio/features";
 
 /** Where a Pro control would be on Basic: what it is, and where the plans are. */
 function ProLock({ what, href }: { what: string; href: string }) {
@@ -62,6 +76,9 @@ const ALIGN_LABEL: Record<(typeof ALIGNS)[number], string> = { start: "Left", ce
 const HEADING_LABEL: Record<(typeof HEADING_SIZES)[number], string> = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
 const OVERLAY_LABEL: Record<(typeof OVERLAYS)[number], string> = { none: "None", light: "Light", medium: "Medium", strong: "Strong" };
 const LOGO_SIZE_LABEL: Record<(typeof LOGO_SIZES)[number], string> = { s: "Small", m: "Medium", l: "Large" };
+const GRADIENT_LABEL: Record<(typeof GRADIENTS)[number], string> = { down: "Down", across: "Across", corner: "Corner to corner" };
+const SHAPE_LABEL: Record<(typeof SHAPES)[number], string> = { wave: "Wave", curve: "Curve", slant: "Slant", triangle: "Point", zigzag: "Zigzag", mountains: "Peaks" };
+const MOTION_LABEL: Record<(typeof MOTIONS)[number], string> = { fade: "Fade in", rise: "Rise", zoom: "Zoom in", left: "From the left", right: "From the right" };
 const DEVICE_ICON = { desktop: Monitor, tablet: Tablet, mobile: Smartphone } as const;
 
 // ─── Contrast ────────────────────────────────────────────────────────────────────────────────────────────
@@ -202,7 +219,7 @@ function withResponsive(style: SectionStyle, device: Device, key: keyof Responsi
 type Tab = "content" | "style" | "advanced";
 const TAB_LABEL: Record<Tab, string> = { content: "Content", style: "Style", advanced: "Advanced" };
 
-export function SectionPanel({ section, doc, data, device, setDevice, selection, edit, pro, proHref }: { section: Section; doc: SiteDoc; data: SiteData; device: Device; setDevice: (d: Device) => void; selection: Selection; edit: Edit; /** Pro's controls are open (src/lib/sites/studio/editions.ts). */ pro: boolean; proHref: string }) {
+export function SectionPanel({ section, doc, data, device, setDevice, selection, edit, pro, proHref, off = [] }: { section: Section; doc: SiteDoc; data: SiteData; device: Device; setDevice: (d: Device) => void; selection: Selection; edit: Edit; /** Pro's controls are open (src/lib/sites/studio/editions.ts). */ pro: boolean; proHref: string; /** What Website › Features switched off (src/lib/sites/studio/features.ts). */ off?: readonly string[] }) {
   const def = sectionDef(section.type);
   const [tab, setTab] = useState<Tab>("content");
   const panel = useRef<HTMLDivElement>(null);
@@ -320,18 +337,87 @@ export function SectionPanel({ section, doc, data, device, setDevice, selection,
                 <ProLock what="A section's own background and text colours." href={proHref} />
               )}
               {(st.bg || st.fg) && <ContrastNote fg={st.fg ?? (st.tone === "inverse" || st.tone === "accent" ? doc.tokens.colors.bg : doc.tokens.colors.text)} bg={st.bg ?? tones[st.tone ?? "base"]} what="Text on this background" />}
+              {offers(off, "gradient", !!st.bg2) &&
+                (pro ? (
+                  <>
+                    <ColorInput label="Fade to a second colour" value={st.bg2} onChange={(v) => setStyle((s) => ({ ...s, bg2: v }))} onClear={() => setStyle((s) => ({ ...s, bg2: undefined, gradient: undefined }))} />
+                    {st.bg2 && <Segmented label="Fades" value={st.gradient ?? "down"} options={GRADIENTS.map((g) => ({ value: g, label: GRADIENT_LABEL[g] }))} onChange={(v) => setStyle((s) => ({ ...s, gradient: v === "down" ? undefined : v }))} />}
+                  </>
+                ) : (
+                  <ProLock what="A background fading from one colour to another." href={proHref} />
+                ))}
+              {offers(off, "bgPicture", !!st.bgImage) && (
               <PicturePicker
                 label="Background picture"
                 value={st.bgImage ?? null}
                 path={`${section.id}.style.bgImage`}
                 describe={false}
                 help="Fills the section behind its words. Busy pictures read best with a stronger overlay."
-                onChange={(v) => setStyle((s) => (v ? { ...s, bgImage: { ...v, alt: "" } } : { ...s, bgImage: undefined, overlay: undefined }))}
+                onChange={(v) => setStyle((s) => (v ? { ...s, bgImage: { ...v, alt: "" } } : { ...s, bgImage: undefined, overlay: s.bgVideo ? s.overlay : undefined, parallax: undefined }))}
               />
-              {st.bgImage && (
-                <Segmented label="Darken the picture" value={st.overlay ?? "medium"} options={OVERLAYS.map((o) => ({ value: o, label: OVERLAY_LABEL[o] }))} onChange={(v) => setStyle((s) => ({ ...s, overlay: v ?? "medium" }))} />
+              )}
+              {offers(off, "bgVideo", !!st.bgVideo) && (
+                <div className="space-y-1.5">
+                  <label htmlFor={`${tabsId}-bgv`} className="text-[13px] font-medium text-text">
+                    Background video
+                  </label>
+                  <Input id={`${tabsId}-bgv`} value={st.bgVideo ?? ""} maxLength={300} placeholder="https://www.youtube.com/watch?v=…" onChange={(e) => setStyle((s) => ({ ...s, bgVideo: e.target.value || undefined }))} />
+                  <p className="text-xs text-muted">A YouTube or Vimeo address. It plays silently behind the words from a tablet up; phones, and people who asked for less motion, see the background picture instead.</p>
+                </div>
+              )}
+              {(st.bgImage || st.bgVideo) && (
+                <Segmented label="Darken the background" value={st.overlay ?? "medium"} options={OVERLAYS.map((o) => ({ value: o, label: OVERLAY_LABEL[o] }))} onChange={(v) => setStyle((s) => ({ ...s, overlay: v ?? "medium" }))} />
+              )}
+              {st.bgImage && offers(off, "parallax", !!st.parallax) && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[13px] font-medium text-text">Picture scrolls slower than the page</span>
+                  <Switch size="sm" checked={st.parallax === true} aria-label="Background picture scrolls slower than the page" onChange={(v) => setStyle((s) => ({ ...s, parallax: v ? true : undefined }))} />
+                </div>
               )}
             </Group>
+            {(offers(off, "shapes", !!(st.shapeTop || st.shapeBottom)) || offers(off, "motion", !!st.motion)) && (
+              <Group title="Effects">
+                {offers(off, "shapes", !!(st.shapeTop || st.shapeBottom)) && (
+                  <>
+                    {(["shapeTop", "shapeBottom"] as const).map((k) => (
+                      <div key={k} className="space-y-1.5">
+                        <label htmlFor={`${tabsId}-${k}`} className="text-[13px] font-medium text-text">
+                          {k === "shapeTop" ? "Shape along the top" : "Shape along the bottom"}
+                        </label>
+                        <Select id={`${tabsId}-${k}`} value={st[k] ?? ""} onChange={(e) => setStyle((s) => ({ ...s, [k]: (e.target.value || undefined) as SectionStyle["shapeTop"] }))}>
+                          <option value="">None</option>
+                          {SHAPES.map((sh) => (
+                            <option key={sh} value={sh}>
+                              {SHAPE_LABEL[sh]}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    ))}
+                    {(st.shapeTop || st.shapeBottom) && (
+                      <Segmented label="Shape colour" value={st.shapeTone ?? "base"} options={TONES.map((t) => ({ value: t, label: TONE_LABEL[t] }))} onChange={(v) => setStyle((s) => ({ ...s, shapeTone: v === "base" ? undefined : v }))} />
+                    )}
+                    {(st.shapeTop || st.shapeBottom) && <p className="text-xs text-muted">Pick the colour of the section next to it, so the shape runs into it.</p>}
+                  </>
+                )}
+                {offers(off, "motion", !!st.motion) && (
+                  <div className="space-y-1.5">
+                    <label htmlFor={`${tabsId}-motion`} className="text-[13px] font-medium text-text">
+                      Coming into view
+                    </label>
+                    <Select id={`${tabsId}-motion`} value={st.motion ?? ""} onChange={(e) => setStyle((s) => ({ ...s, motion: (e.target.value || undefined) as SectionStyle["motion"] }))}>
+                      <option value="">No animation</option>
+                      {MOTIONS.map((m) => (
+                        <option key={m} value={m}>
+                          {MOTION_LABEL[m]}
+                        </option>
+                      ))}
+                    </Select>
+                    <p className="text-xs text-muted">Plays once as visitors scroll to it, in the preview and on the site, never for people who asked for less motion. The editor keeps it still.</p>
+                  </div>
+                )}
+              </Group>
+            )}
             <Group title="Size and type">
               <Segmented label="Width" value={st.width} options={WIDTHS.map((w) => ({ value: w, label: WIDTH_LABEL[w] }))} inherit="As designed" onChange={(v) => setStyle((s) => ({ ...s, width: v }))} />
               {pro ? (
@@ -434,7 +520,7 @@ const SCALE = [
   { value: "l", label: "Larger" },
 ] as const;
 
-export function SitePanel({ doc, data, selection, edit }: { doc: SiteDoc; data: SiteData; selection: Selection; edit: Edit }) {
+export function SitePanel({ doc, data, selection, edit, off = [] }: { doc: SiteDoc; data: SiteData; selection: Selection; edit: Edit; /** What Website › Features switched off. */ off?: readonly string[] }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const t = doc.tokens;
@@ -576,8 +662,176 @@ export function SitePanel({ doc, data, selection, edit }: { doc: SiteDoc; data: 
             <span className="text-[13px] font-medium text-text">Show opening hours</span>
             <Switch size="sm" checked={footer.showHours} aria-label="Show opening hours in the footer" onChange={(v) => setFooter({ showHours: v })} />
           </div>
+          {offers(off, "footerSocial", (footer.social ?? []).length > 0) && (
+            <Field def={SOCIAL_FIELD} value={footer.social ?? []} path="chrome.footer.social" env={env} onChange={(v, key) => setFooter({ social: (Array.isArray(v) ? v : []) as NonNullable<SiteDoc["chrome"]["footer"]["social"]> }, key)} />
+          )}
         </Group>
       </div>
+      {offers(off, "chatButton", !!doc.chrome.chat) && <ChatGroup doc={doc} edit={edit} />}
+      {offers(off, "popups", (doc.popups ?? []).length > 0) && (
+        <div data-edit-field="popups">
+          <Group title="Popups" closed={!doc.popups?.length}>
+            <p className="text-xs text-muted">Boxes that open over the page. They open in the preview every time, to be checked; visitors see each as often as you choose.</p>
+            <Field def={popupField(doc)} value={doc.popups ?? []} path="popups" env={env} onChange={(v, key) => edit((d) => ({ ...d, popups: withIds(Array.isArray(v) ? v : []) }), key)} />
+          </Group>
+        </div>
+      )}
+      {offers(off, "cookieNotice", !!doc.cookies) && (
+        <div data-edit-field="cookies">
+          <Group title="Cookie notice" closed={!doc.cookies}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] font-medium text-text">Show a cookie notice</span>
+              <Switch size="sm" checked={!!doc.cookies} aria-label="Show a cookie notice" onChange={(v) => edit((d) => ({ ...d, cookies: v ? { text: "", policy: "" } : undefined }))} />
+            </div>
+            {doc.cookies && (
+              <>
+                <Field def={{ key: "text", label: "What it says", kind: "text", max: 300, multiline: true, help: `Left empty: “${COOKIE_TEXT}”` }} value={doc.cookies.text} path="cookies.text" env={env} onChange={(v, key) => edit((d) => ({ ...d, cookies: { ...(d.cookies ?? { text: "", policy: "" }), text: String(v ?? "") } }), key)} />
+                <Field def={{ key: "policy", label: "Link to read more (optional)", kind: "text", max: 300, check: "href", help: "A page of this site, like /privacy, or a full address." }} value={doc.cookies.policy} path="cookies.policy" env={env} onChange={(v, key) => edit((d) => ({ ...d, cookies: { ...(d.cookies ?? { text: "", policy: "" }), policy: String(v ?? "") } }), key)} />
+              </>
+            )}
+            <p className="text-xs text-muted">Deskzo websites set no tracking cookies. Show one if you add something that does, or if you&apos;d like visitors to know.</p>
+          </Group>
+        </div>
+      )}
+      {offers(off, "notFoundPage", !!doc.notFound) && (
+        <div data-edit-field="notFound">
+          <Group title="Page not found (404)" closed>
+            <Field def={{ key: "heading", label: "Heading", kind: "text", max: 100, help: `Left empty: “${NOT_FOUND_DEFAULT.heading}”` }} value={doc.notFound?.heading ?? ""} path="notFound.heading" env={env} onChange={(v, key) => edit((d) => ({ ...d, notFound: tidyNotFound({ ...(d.notFound ?? { heading: "", text: "" }), heading: String(v ?? "") }) }), key)} />
+            <Field def={{ key: "text", label: "Words", kind: "text", max: 300, multiline: true, help: `Left empty: “${NOT_FOUND_DEFAULT.text}”` }} value={doc.notFound?.text ?? ""} path="notFound.text" env={env} onChange={(v, key) => edit((d) => ({ ...d, notFound: tidyNotFound({ ...(d.notFound ?? { heading: "", text: "" }), text: String(v ?? "") }) }), key)} />
+            <p className="text-xs text-muted">Shown with your header and footer, and a button to the front page. To see it, open the preview at an address the site doesn&apos;t have.</p>
+          </Group>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Site-wide extras (owner, 6 Dec 2026) ────────────────────────────────────────────────────────────────
+
+const SOCIAL_FIELD: FieldDef = {
+  key: "social",
+  label: "Social links",
+  kind: "list",
+  itemLabel: "Link",
+  maxItems: MAX_FOOTER_SOCIAL,
+  fields: [
+    { key: "network", label: "Where", kind: "select", options: SOCIAL_NETWORKS.map((n) => ({ value: n, label: SOCIAL_LABELS[n] })) },
+    { key: "href", label: "Address", kind: "text", max: 300, check: "href", help: "The full address, like https://instagram.com/yourshop. Email: mailto:you@shop.in. Phone: tel:+919800000000." },
+  ],
+};
+
+const DELAY_LABEL: Record<(typeof POPUP_DELAYS)[number], string> = { "0": "At once", "3": "3 seconds", "5": "5 seconds", "10": "10 seconds", "20": "20 seconds", "30": "30 seconds" };
+
+/** A popup's fields; "Where" lists the site's own pages. The first option of each is what a new popup starts with. */
+function popupField(doc: SiteDoc): FieldDef {
+  return {
+    key: "popups",
+    label: "Popups",
+    kind: "list",
+    itemLabel: "Popup",
+    maxItems: MAX_POPUPS,
+    fields: [
+      { key: "on", label: "Switched on", kind: "toggle" },
+      { key: "heading", label: "Heading", kind: "text", max: 100 },
+      { key: "text", label: "Words", kind: "text", max: 400, multiline: true },
+      { key: "image", label: "Picture (optional)", kind: "image" },
+      { key: "action", label: "Button (optional)", kind: "action" },
+      {
+        key: "when",
+        label: "Opens",
+        kind: "select",
+        options: [
+          { value: "delay", label: "After a few seconds" },
+          { value: "scroll", label: "Half way down the page" },
+          { value: "exit", label: "As they go to leave (phones: half way down)" },
+        ],
+      },
+      { key: "delay", label: "After", kind: "select", options: (["5", "3", "10", "20", "30", "0"] as const).map((d) => ({ value: d, label: DELAY_LABEL[d] })) },
+      {
+        key: "where",
+        label: "Shows on",
+        kind: "select",
+        options: [
+          { value: "all", label: "Every page" },
+          { value: "home", label: "The front page" },
+          ...doc.pages.filter((p) => p.kind === "standard" && p.slug !== "home").map((p) => ({ value: p.id, label: p.title || p.slug })),
+        ],
+      },
+      {
+        key: "repeat",
+        label: "How often",
+        kind: "select",
+        options: [
+          { value: "once", label: "Once for each visitor" },
+          { value: "visit", label: "Once a visit" },
+          { value: "always", label: "On every page they open" },
+        ],
+      },
+      {
+        key: "look",
+        label: "Looks like",
+        kind: "select",
+        options: [
+          { value: "centre", label: "A box in the middle" },
+          { value: "corner", label: "A card in the corner" },
+          { value: "bar", label: "A bar along the bottom" },
+        ],
+      },
+    ],
+  };
+}
+
+/** A popup added in the list gets its id, and starts switched on (the list starts every switch off). */
+function withIds(items: unknown[]): Popup[] {
+  return items.map((it) => {
+    const p = (it && typeof it === "object" ? it : {}) as Partial<Popup>;
+    return p.id ? (p as Popup) : ({ ...p, id: newId("pop"), on: true } as Popup);
+  });
+}
+
+const tidyNotFound = (n: { heading: string; text: string }) => (n.heading.trim() || n.text.trim() ? n : undefined);
+
+/** The chat button: WhatsApp or a call, the number, and for WhatsApp the first message, written for the visitor. */
+function ChatGroup({ doc, edit }: { doc: SiteDoc; edit: Edit }) {
+  const id = useId();
+  const chat = doc.chrome.chat;
+  const setChat = (next: SiteDoc["chrome"]["chat"], key?: string) => edit((d) => ({ ...d, chrome: { ...d.chrome, chat: next } }), key);
+  return (
+    <div data-edit-field="chrome.chat">
+      <Group title="WhatsApp or call button" closed={!chat}>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[13px] font-medium text-text">Show the button</span>
+          <Switch size="sm" checked={!!chat} aria-label="Show a WhatsApp or call button on every page" onChange={(v) => setChat(v ? { kind: "whatsapp", number: "", message: "" } : undefined)} />
+        </div>
+        {chat && (
+          <>
+            <Segmented
+              label="It opens"
+              value={chat.kind}
+              options={[
+                { value: "whatsapp", label: "WhatsApp" },
+                { value: "call", label: "A call" },
+              ]}
+              onChange={(v) => setChat({ ...chat, kind: v ?? "whatsapp" })}
+            />
+            <div className="space-y-1.5">
+              <label htmlFor={`${id}-num`} className="text-[13px] font-medium text-text">
+                Phone number, with the country code
+              </label>
+              <Input id={`${id}-num`} type="tel" inputMode="tel" value={chat.number} maxLength={24} placeholder="+91 98000 00000" onChange={(e) => setChat({ ...chat, number: e.target.value }, "chat-number")} />
+            </div>
+            {chat.kind === "whatsapp" && (
+              <div className="space-y-1.5">
+                <label htmlFor={`${id}-msg`} className="text-[13px] font-medium text-text">
+                  First message, written for the visitor (optional)
+                </label>
+                <Input id={`${id}-msg`} value={chat.message} maxLength={200} placeholder="Hello, I'd like to know…" onChange={(e) => setChat({ ...chat, message: e.target.value }, "chat-message")} />
+              </div>
+            )}
+            <p className="text-xs text-muted">A round button in the bottom corner of every page.</p>
+          </>
+        )}
+      </Group>
     </div>
   );
 }

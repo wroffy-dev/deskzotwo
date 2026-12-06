@@ -1,7 +1,7 @@
 # Deskzo Sites editor against Elementor (6 Dec 2026)
 
 The owner asked for everything Elementor has that the website editor (version 2, `src/components/sites/studio`) lacks,
-starting with the logo and pictures. This is the list, in the order it is being built. Elementor's own lists are from
+starting with the logo and pictures. This is the list, and what has been built from it. Elementor's own lists are from
 elementor.com/pro (widgets by plan) and /features, read 6 Dec 2026; its settings and style controls are as its editor
 has them.
 
@@ -51,18 +51,73 @@ checked by `npm run check:site-elements`):
 Deskzo AI writes their words but never their facts: the video, the map's place, social pages, numbers, testimonials,
 bars and prices are entered by people (`src/lib/sites/studio/ai.ts` PEOPLE_ONLY).
 
-## Then: Elementor Pro elements and site settings
+## Built: Elementor Pro elements
 
-- Social links in the footer and a floating WhatsApp / call button (next).
-- Price list · Countdown · Flip box · Call to action with picture · Animated headline · Hotspots ·
-  Share buttons · Blockquote · Table of contents · Video playlist · Media carousel · Reviews carousel.
-- Motion effects: entrance animations per section, scrolling effects, sticky elements.
-- Background: gradient, video, slideshow; shape dividers between sections; borders and shadows on cards.
-- Global fonts: more Google fonts, custom font upload; global colours beyond seven.
-- Popup builder with display conditions.
-- Copy and paste a section's style; save a section to reuse; a section templates library.
-- Maintenance / coming-soon mode; custom 404 page; cookie notice.
-- Collaborative notes on the canvas.
+A "More" group in the library, on Basic plans as well as Pro (`src/lib/sites/studio/more-sections.ts`, drawn by
+`src/components/sites/studio/more-elements.tsx` and `more-widgets.tsx`):
+
+| Elementor | Ours |
+| --- | --- |
+| Countdown | Countdown: days, hours, minutes and seconds to a date and time in India's time, then a message |
+| Flip box | Flip boxes: a title on the front, words and a button on the back; turned by pointer or keyboard, both sides on touch screens |
+| Animated headline | Animated heading: the last words change every few seconds; screen readers hear one sentence |
+| Hotspots | Picture with points: numbered points that open a label and a few words, listed under the picture too |
+| Share buttons | Share buttons: WhatsApp, Facebook, X, LinkedIn, email, copy the link; plain links, no scripts from those sites |
+| Table of contents | Table of contents: the page's section headings as links |
+| Price list | Price list: name, dots, price, a line and a picture; one column or two |
+| Video playlist | Video playlist: up to 12 YouTube or Vimeo videos in one player, the list beside or under it |
+
+## Built: section effects
+
+Under a section's Style tab (`src/components/sites/studio/effects.tsx`, `site-extras.tsx`, `studio.css`):
+
+| Elementor | Ours |
+| --- | --- |
+| Background: gradient | Fade to a second colour, down, across or corner to corner. Pro, as a section's own colours are |
+| Background: video | Background video: YouTube (privacy-enhanced) or Vimeo, silent and looping, from a tablet up; phones and people who asked for less motion see the background picture |
+| Shape dividers | Shape along the top or bottom: wave, curve, slant, point, zigzag, peaks, in the neighbouring section's tone |
+| Motion effects: entrance animation | Coming into view: fade, rise, zoom, from the left or right; once, never in the editor, never for people who asked for less motion |
+| Scrolling effects | Scrolling effect: the background picture moves slower than the page, in browsers with scroll-driven animations; elsewhere it stays still |
+
+## Built: site-wide
+
+| Elementor | Ours |
+| --- | --- |
+| Social icons in the footer | Footer social links, up to 12, as small marks |
+| Floating buttons (Pro) | A WhatsApp or call button in the corner of every page; it waits above the phone bar and the cookie notice |
+| Popup builder, display conditions | Popups: up to five; after a delay, half way down, or as the visitor goes to leave (half way down on phones); every page, the front page or one page; once per visitor, once a visit or on every page; a box in the middle, a card in the corner or a bar along the bottom. They open every time in the owner's preview, never in the editor |
+| Maintenance mode | Website › Settings › Open to visitors: Open, Coming soon or Down for maintenance. Every address shows the screen with the logo and how to reach the business, and search engines are asked to leave the site out meanwhile |
+| Custom 404 | The site's own 404 page, with its header and footer, its heading and words, and a button to the front page |
+| Cookie notice (plugins) | A cookie notice along the bottom, with a link to read more, until the visitor says OK. Deskzo websites set no tracking cookies, so it is off unless the owner wants it |
+| Global fonts | Eight more Google fonts: Playfair Display, Lora, Merriweather, Montserrat, Poppins, Inter, Nunito and Hind (Poppins and Hind with Hindi) |
+
+## Website › Features
+
+The owner asked for a way to switch off what a website doesn't need, seeing what is used and what isn't. Website ›
+Features (`/site/features`, `site.publish`) lists every kind of section and every site-wide feature and effect, each as
+"In use", with the pages, or "Not used", and a switch. Filters show in use, not used or switched off, and "Switch off
+everything not used" does that in one go. What is switched off leaves the editor's library and panels; what is already
+on a page stays there until it is taken away in the editor, and the page says so. Kept per website in
+`sites."featuresOff"` (`src/lib/sites/studio/features.ts`, `src/lib/sites/site-switches.ts`).
+
+All of the above is checked by `npm run check:site-elements`.
+
+## Already covered by sections we had
+
+- Call to action with a picture: Call to action, "Beside a picture"; and any section can have a background picture.
+- Blockquote: "A note in your words".
+- Media carousel: Slideshow. Reviews carousel: Testimonials, "A row that scrolls".
+
+## Not built yet
+
+- Sticky sections. The header can already stay on screen.
+- Background slideshow, and borders and shadows on cards as settings.
+- Custom font upload: fonts are served by Next's font loader when the site is built. An uploaded font needs serving
+  from the media store and a licence the business holds, so it waits for a request.
+- Global colours beyond seven: the seven are roles (page, panels, text, quiet text, brand, text on brand, lines) that
+  every section reads. More would be a palette for sections to pick from, which is a larger change.
+- Copy and paste a section's style; save a section to reuse; a library of section designs.
+- Notes on the canvas for the team: they need comments tied to sections and people, with notifications.
 
 ## Not planned, and why
 

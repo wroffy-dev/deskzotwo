@@ -145,12 +145,12 @@ async function pure() {
   ok("under CRM, with an icon of its own", navHeadingOf("Website") === "CRM" && navGroupIcon("Website") !== navGroupIcon("Marketing"));
   const both = buildNavigation({ openModules: ["site", "marketing"], permissions: ["site.edit", "site.publish", "marketing.manage"], country: "IN" });
   const web = both.find((s) => s.group === "Website");
-  ok("a publisher sees Overview, Enquiries and Settings, in that order", JSON.stringify(web?.items.map((i) => `${i.label} ${i.href}`)) === JSON.stringify(["Overview /site", "Enquiries /site/enquiries", "Settings /site/settings"]), web);
+  ok("a publisher sees Overview, Business details, Enquiries, Settings and Features, in that order", JSON.stringify(web?.items.map((i) => `${i.label} ${i.href}`)) === JSON.stringify(["Overview /site", "Business details /site/business", "Enquiries /site/enquiries", "Settings /site/settings", "Features /site/features"]), web);
   ok("…and Marketing has no website link", !both.find((s) => s.group === "Marketing")?.items.some((i) => i.href.startsWith("/site")));
   const order = both.map((s) => s.group);
   ok("it comes after Marketing", order.indexOf("Website") === order.indexOf("Marketing") + 1, order);
   const editor = buildNavigation({ openModules: ["site"], permissions: ["site.edit"], country: "IN" });
-  ok("somebody who only edits sees the Overview", JSON.stringify(editor.find((s) => s.group === "Website")?.items.map((i) => i.href)) === JSON.stringify(["/site"]));
+  ok("somebody who only edits sees the Overview and Business details", JSON.stringify(editor.find((s) => s.group === "Website")?.items.map((i) => i.href)) === JSON.stringify(["/site", "/site/business"]));
   ok("somebody with neither sees no Website", !buildNavigation({ openModules: ["site"], permissions: [], country: "IN" }).some((s) => s.group === "Website"));
 
   section("What the form sends");

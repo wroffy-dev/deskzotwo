@@ -36,7 +36,7 @@ type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
 type View = "elements" | "edit" | "site" | "pages" | "history" | "ai";
 const SAVE_AFTER_MS = 1200;
 
-export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData; plansHref: string }) {
+export function StudioEditor({ initial, plansHref, featuresOff = [] }: { initial: StudioEditorData; plansHref: string; /** What Website › Features switched off: not offered here. */ featuresOff?: string[] }) {
   const [state, dispatch] = useReducer(editorReducer, initial.site.doc, initialState);
   // Which of the workspace's websites this is (src/lib/sites/keys.ts): every save, publish and History call names it.
   const siteKey = initial.site.key;
@@ -80,7 +80,9 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
   const flush = useCallback(async (label?: string): Promise<boolean> => {
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = null;
-    if (inflight.current) await inflight.current;
+    // One save at a time: two that waited on the same save would otherwise both send the version it started from,
+    // and the second be refused as "changed elsewhere".
+    while (inflight.current) await inflight.current;
     const current = latest.current;
     const json = JSON.stringify(current);
     if (json === savedJson.current && !label) return true;
@@ -446,12 +448,12 @@ export function StudioEditor({ initial, plansHref }: { initial: StudioEditorData
           <div className="flex min-h-0 flex-1 flex-col">
             {shown === "elements" && (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <Library page={page} onAdd={(t) => add(t)} readOnly={readOnly} pro={pro} installed={business.installed} />
+                <Library page={page} onAdd={(t) => add(t)} readOnly={readOnly} pro={pro} installed={business.installed} off={featuresOff} featuresHref={`/site/features${siteQuery(siteKey)}`} />
                 <Shortcuts />
               </div>
             )}
-            {shown === "edit" && selectedSection && <SectionPanel key={selectedSection.id} section={selectedSection} doc={doc} data={data} device={device} setDevice={setDevice} selection={canvasSelection} edit={edit} pro={pro} proHref={plansHref} />}
-            {shown === "site" && <SitePanel doc={doc} data={data} selection={canvasSelection} edit={edit} />}
+            {shown === "edit" && selectedSection && <SectionPanel key={selectedSection.id} section={selectedSection} doc={doc} data={data} device={device} setDevice={setDevice} selection={canvasSelection} edit={edit} pro={pro} proHref={plansHref} off={featuresOff} />}
+            {shown === "site" && <SitePanel doc={doc} data={data} selection={canvasSelection} edit={edit} off={featuresOff} />}
             {shown === "pages" && (
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <Pages

@@ -69,6 +69,11 @@ const PEOPLE_ONLY: ReadonlyMap<string, string> = new Map([
   ["reviews", "testimonials are customers' own words, entered by people"],
   ["bars", "how full a bar is is a fact people enter"],
   ["plans", "prices and what they include are entered by people"],
+  // The More group (./more-sections.ts): a countdown's date, a price list's prices, a playlist's videos, where points sit on a picture.
+  ["endsAt", "the date and time a countdown ends is set by people"],
+  ["entries", "prices are entered by people"],
+  ["videos", "which videos play is chosen by people"],
+  ["spots", "where each point sits on the picture is set by people"],
 ]);
 /** A section's own style Deskzo AI may set. The per-screen settings (spacing, alignment, heading size) stay as they are. */
 export const AI_STYLE_KEYS = ["tone", "bg", "fg", "width", "layout", "headingFont"] as const;

@@ -173,7 +173,7 @@ const map: Render = (c, s) => {
  */
 const SOCIAL_MARK: Record<SocialNetwork, string> = { instagram: "IG", facebook: "f", youtube: "YT", x: "X", linkedin: "in", whatsapp: "WA", pinterest: "P", threads: "@", google: "G", website: "", email: "", phone: "" };
 
-function SocialMark({ network, className = "" }: { network: SocialNetwork; className?: string }) {
+export function SocialMark({ network, className = "" }: { network: SocialNetwork; className?: string }) {
   if (network === "website") return <Globe className={`h-[1.1em] w-[1.1em] ${className}`} aria-hidden="true" />;
   if (network === "email") return <Mail className={`h-[1.1em] w-[1.1em] ${className}`} aria-hidden="true" />;
   if (network === "phone") return <Phone className={`h-[1.1em] w-[1.1em] ${className}`} aria-hidden="true" />;

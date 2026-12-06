@@ -15,9 +15,11 @@ import {
   ConciergeBell,
   Copy,
   CreditCard,
+  Crosshair,
   Eye,
   EyeOff,
   FileText,
+  FlipHorizontal2,
   Footprints,
   GalleryHorizontal,
   GripVertical,
@@ -32,6 +34,7 @@ import {
   LayoutPanelTop,
   ListChecks,
   ListOrdered,
+  ListVideo,
   MapIcon,
   MapPin,
   Megaphone,
@@ -44,17 +47,22 @@ import {
   PenLine,
   Plus,
   Quote,
+  ReceiptText,
   RectangleHorizontal,
   Search,
   SeparatorHorizontal,
+  Share,
   Share2,
   ShoppingBag,
   ShoppingBasket,
   Sparkles,
   SquarePlay,
   Stethoscope,
+  TableOfContents,
   Tags,
+  Timer,
   Trash2,
+  Type,
   Users,
   UtensilsCrossed,
   type LucideIcon,
@@ -254,7 +262,7 @@ function RowButton({ label, onClick, danger, children }: { label: string; onClic
   );
 }
 
-const GROUPS: SectionDef["group"][] = ["Intro", "Basic", "Shop", "Clinic", "Bakery", "Story", "Help", "Action", "Your modules"];
+const GROUPS: SectionDef["group"][] = ["Intro", "Basic", "More", "Shop", "Clinic", "Bakery", "Story", "Help", "Action", "Your modules"];
 
 const SECTION_ICON: Record<string, LucideIcon> = {
   hero: PanelsTopLeft,
@@ -297,15 +305,26 @@ const SECTION_ICON: Record<string, LucideIcon> = {
   priceTable: Tags,
   reservation: ConciergeBell,
   digitalMenu: ChefHat,
+  countdown: Timer,
+  flipBoxes: FlipHorizontal2,
+  animatedHeadline: Type,
+  hotspots: Crosshair,
+  shareButtons: Share,
+  toc: TableOfContents,
+  priceList: ReceiptText,
+  videoPlaylist: ListVideo,
 };
 export const sectionIcon = (type: string): LucideIcon => SECTION_ICON[type] ?? LayoutGrid;
 
 /** The library: every kind of section, in groups, to click (added after the selected one) or drag onto the canvas. A
- *  section of a module's (Reservations, Digital menu) only where that module is `installed`. */
-export function Library({ page, onAdd, readOnly, pro, installed = [] }: { page: DocPage; onAdd: (type: SectionDef["type"]) => void; readOnly: boolean; /** Pro sections can be added (src/lib/sites/studio/editions.ts). */ pro: boolean; /** The modules behind business sections that the workspace has. */ installed?: readonly string[] }) {
+ *  section of a module's (Reservations, Digital menu) only where that module is `installed`; none that Website ›
+ *  Features switched `off` (src/lib/sites/studio/features.ts), with a line saying so. */
+export function Library({ page, onAdd, readOnly, pro, installed = [], off = [], featuresHref }: { page: DocPage; onAdd: (type: SectionDef["type"]) => void; readOnly: boolean; /** Pro sections can be added (src/lib/sites/studio/editions.ts). */ pro: boolean; /** The modules behind business sections that the workspace has. */ installed?: readonly string[]; off?: readonly string[]; featuresHref?: string }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const defs = SECTION_TYPES.map((t) => ({ ...sectionDef(t), type: t })).filter((d) => (!d.only || d.only === page.kind) && sectionInstalled(d.type, installed) && (!q || `${d.label} ${d.description} ${d.group}`.toLowerCase().includes(q)));
+  const offered = SECTION_TYPES.map((t) => ({ ...sectionDef(t), type: t })).filter((d) => (!d.only || d.only === page.kind) && sectionInstalled(d.type, installed));
+  const hidden = offered.filter((d) => off.includes(d.type)).length;
+  const defs = offered.filter((d) => !off.includes(d.type) && (!q || `${d.label} ${d.description} ${d.group}`.toLowerCase().includes(q)));
   return (
     <div className="space-y-4 p-3">
       <div className="relative">
@@ -353,6 +372,16 @@ export function Library({ page, onAdd, readOnly, pro, installed = [] }: { page: 
         );
       })}
       {defs.length === 0 && <p className="text-[13px] text-muted">No section matches “{query}”.</p>}
+      {hidden > 0 && (
+        <p className="border-t border-line pt-3 text-[11px] leading-snug text-muted">
+          {hidden === 1 ? "1 kind of section is" : `${hidden} kinds of section are`} switched off.{" "}
+          {featuresHref && (
+            <a href={featuresHref} className="font-medium text-brand hover:underline">
+              Website › Features
+            </a>
+          )}
+        </p>
+      )}
     </div>
   );
 }

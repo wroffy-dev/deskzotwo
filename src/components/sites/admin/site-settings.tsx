@@ -6,13 +6,15 @@ import { ExternalLink } from "lucide-react";
 import { saveSiteSettings, type SiteAdminView } from "@/actions/site-admin";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { OFFLINE_WORDS, type OfflineMode } from "@/lib/sites/offline";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 
 /**
  * Website › Settings (owner, 6 Dec 2026 — src/actions/site-admin.ts): what the website is called here, where it lives,
- * who its enquiries go to, and whether search engines may show it. Saved together.
+ * who its enquiries go to, whether search engines may show it, and whether it is open to visitors or shows a coming-soon
+ * or maintenance screen instead (as Elementor's maintenance mode, owner 6 Dec 2026). Saved together.
  */
 export function SiteSettings({ site, people }: { site: SiteAdminView; people: { id: string; name: string }[] }) {
   const router = useRouter();
@@ -20,13 +22,18 @@ export function SiteSettings({ site, people }: { site: SiteAdminView; people: { 
   const [name, setName] = useState(site.name ?? "");
   const [owner, setOwner] = useState(site.enquiryOwnerUserId ?? "");
   const [shown, setShown] = useState(!site.searchHidden);
+  const [mode, setMode] = useState<"open" | OfflineMode>(site.offline?.mode ?? "open");
+  const [heading, setHeading] = useState(site.offline?.heading ?? "");
+  const [words, setWords] = useState(site.offline?.text ?? "");
   const [error, setError] = useState<string | null>(null);
-  const changed = name.trim() !== (site.name ?? "") || owner !== (site.enquiryOwnerUserId ?? "") || shown === site.searchHidden;
+  const offline = mode === "open" ? null : { mode, heading: heading.trim(), text: words.trim() };
+  const offlineChanged = JSON.stringify(offline) !== JSON.stringify(site.offline);
+  const changed = name.trim() !== (site.name ?? "") || owner !== (site.enquiryOwnerUserId ?? "") || shown === site.searchHidden || offlineChanged;
 
   const save = () =>
     start(async () => {
       setError(null);
-      const r = await saveSiteSettings(site.key, { name: name.trim(), enquiryOwnerUserId: owner || null, searchHidden: !shown });
+      const r = await saveSiteSettings(site.key, { name: name.trim(), enquiryOwnerUserId: owner || null, searchHidden: !shown, ...(site.studio ? { offline } : {}) });
       if (!r.ok) return setError(r.error);
       toast.success("Website settings saved.");
       router.refresh();
@@ -100,6 +107,47 @@ export function SiteSettings({ site, people }: { site: SiteAdminView; people: { 
           </div>
         </CardContent>
       </Card>
+
+      {site.studio && (
+        <Card>
+          <CardHeader className="text-sm font-medium text-text">Open to visitors</CardHeader>
+          <CardContent className="space-y-3 text-sm text-muted">
+            <fieldset className="space-y-2" disabled={pending}>
+              <legend className="sr-only">What visitors see</legend>
+              {(
+                [
+                  ["open", "Open", "Visitors see the published website."],
+                  ["soon", "Coming soon", "Every address shows a coming-soon screen with your logo and how to reach you. Good while the website is being made."],
+                  ["maintenance", "Down for maintenance", "Every address shows a short note that the website is being worked on and is back soon."],
+                ] as const
+              ).map(([value, label, help]) => (
+                <label key={value} className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-brand has-[:checked]:bg-brand/5">
+                  <input type="radio" name="site-offline" value={value} checked={mode === value} onChange={() => setMode(value)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]" />
+                  <span className="space-y-0.5">
+                    <span className="block font-medium text-text">{label}</span>
+                    <span className="block text-xs">{help}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            {mode !== "open" && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="site-offline-heading">Heading</Label>
+                  <Input id="site-offline-heading" value={heading} maxLength={100} placeholder={OFFLINE_WORDS[mode].heading} disabled={pending} onChange={(e) => setHeading(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="site-offline-text">Words</Label>
+                  <Textarea id="site-offline-text" value={words} maxLength={400} rows={3} placeholder={OFFLINE_WORDS[mode].text} disabled={pending} onChange={(e) => setWords(e.target.value)} />
+                </div>
+                <p className="text-xs">
+                  While this is on, search engines are asked to leave the website out. You still see the whole website in the editor&apos;s preview, and publishing goes on as before.
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-danger">

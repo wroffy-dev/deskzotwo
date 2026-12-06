@@ -2,6 +2,7 @@ import type { CmsIssue } from "@/lib/cms/types";
 import type { ValidationMode } from "@/lib/cms/validate";
 import { PAGE_SLUG, PAGE_SLUG_MAX_DEPTH, PAGE_SLUG_MAX_LENGTH } from "@/lib/cms/validate";
 import { BUSINESS_SECTIONS } from "@/lib/sites/studio/business-sections";
+import { MORE_SECTIONS } from "@/lib/sites/studio/more-sections";
 
 /**
  * A Deskzo Sites website, version 2: the page and section schema the studio editor, the renderer and Deskzo AI all
@@ -27,7 +28,8 @@ export const DOC_VERSION = 2 as const;
 
 // ─── Tokens ───────────────────────────────────────────────────────────────────────────────────────────────
 
-export const FONT_KEYS = ["cormorant", "jost", "jakarta", "fraunces", "dmsans", "system", "georgia"] as const;
+/** More Google fonts (owner, 6 Dec 2026, as Elementor's): Hind and Poppins also have Devanagari, for Hindi. */
+export const FONT_KEYS = ["cormorant", "jost", "jakarta", "fraunces", "dmsans", "playfair", "lora", "merriweather", "montserrat", "poppins", "inter", "nunito", "hind", "system", "georgia"] as const;
 export type FontKey = (typeof FONT_KEYS)[number];
 export const FONT_LABELS: Record<FontKey, string> = {
   cormorant: "Cormorant (high-contrast serif)",
@@ -35,6 +37,14 @@ export const FONT_LABELS: Record<FontKey, string> = {
   jakarta: "Plus Jakarta Sans (clear sans)",
   fraunces: "Fraunces (soft serif)",
   dmsans: "DM Sans (friendly sans)",
+  playfair: "Playfair Display (elegant serif)",
+  lora: "Lora (bookish serif)",
+  merriweather: "Merriweather (sturdy serif)",
+  montserrat: "Montserrat (wide sans)",
+  poppins: "Poppins (round sans, with Hindi)",
+  inter: "Inter (plain sans)",
+  nunito: "Nunito (soft sans)",
+  hind: "Hind (sans, with Hindi)",
   system: "The device's own sans",
   georgia: "Georgia (classic serif)",
 };
@@ -178,6 +188,16 @@ export type HeadingSize = (typeof HEADING_SIZES)[number];
 export const OVERLAYS = ["none", "light", "medium", "strong"] as const;
 export type Overlay = (typeof OVERLAYS)[number];
 
+/** Which way a two-colour background fades. */
+export const GRADIENTS = ["down", "across", "corner"] as const;
+export type Gradient = (typeof GRADIENTS)[number];
+/** A shape along a section's top or bottom edge (Elementor's shape dividers). */
+export const SHAPES = ["wave", "curve", "slant", "triangle", "zigzag", "mountains"] as const;
+export type Shape = (typeof SHAPES)[number];
+/** How a section comes into view the first time (Elementor's entrance animations). */
+export const MOTIONS = ["fade", "rise", "zoom", "left", "right"] as const;
+export type Motion = (typeof MOTIONS)[number];
+
 /** What may differ on a smaller screen: set for tablet or mobile, it wins there. */
 export type ResponsiveStyle = { padTop?: Space; padBottom?: Space; align?: Align; headingSize?: HeadingSize };
 
@@ -193,6 +213,20 @@ export type SectionStyle = ResponsiveStyle & {
   /** A picture behind the whole section (owner, 6 Dec 2026), darkened by `overlay` (default "medium"). */
   bgImage?: ImageRef;
   overlay?: Overlay;
+  /**
+   * Effects (owner, 6 Dec 2026, as Elementor's): a second colour the background fades to (`gradient` its direction;
+   * Pro, as a section's own colours are); a YouTube or Vimeo video playing silently behind the section, the background
+   * picture standing in for it on phones and for people who asked for less motion; a shape along the top or bottom edge
+   * in one of the site's tones; how the section first comes into view; the background picture scrolling slower.
+   */
+  bg2?: string;
+  gradient?: Gradient;
+  bgVideo?: string;
+  shapeTop?: Shape;
+  shapeBottom?: Shape;
+  shapeTone?: Tone;
+  motion?: Motion;
+  parallax?: true;
   tablet?: ResponsiveStyle;
   mobile?: ResponsiveStyle;
 };
@@ -233,8 +267,62 @@ export type LogoSize = (typeof LOGO_SIZES)[number];
  */
 export type SiteChrome = {
   header: { style: HeaderStyle; announcement: string; showAnnouncement: boolean; action: Action | null; sticky: boolean; logo?: ImageRef | null; logoSize?: LogoSize; showName?: boolean };
-  footer: { blurb: string; note: string; showHours: boolean; showLogo?: boolean };
+  footer: { blurb: string; note: string; showHours: boolean; showLogo?: boolean; social?: SocialLink[] };
+  chat?: ChatButton;
 };
+
+/** One of the footer's links to the business elsewhere (owner, 6 Dec 2026, as Elementor's social icons in a footer). */
+export type SocialLink = { network: SocialNetwork; href: string };
+export const MAX_FOOTER_SOCIAL = 12;
+
+/**
+ * A button in the corner of every page (owner, 6 Dec 2026, as Elementor's floating buttons): WhatsApp opens a chat
+ * with the number, the first message written for the visitor; Call rings it. The number as typed, digits checked on
+ * publishing.
+ */
+export type ChatButton = { kind: "whatsapp" | "call"; number: string; message: string };
+export const CHAT_KINDS = ["whatsapp", "call"] as const;
+
+/** A phone number's digits, with the country's code: 7 to 15 of them, or null. */
+export function phoneDigits(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const digits = raw.replace(/[\s().-]/g, "").replace(/^\+/, "");
+  return /^\d{7,15}$/.test(digits) ? digits : null;
+}
+
+/** The notice about what the site keeps on a visitor's device, at the bottom of the page until they say OK. */
+export type CookieNotice = { text: string; policy: string };
+export const COOKIE_TEXT = "This website keeps a few things on your device so it works, like what is in your bag. Nothing here tracks you.";
+
+/** What a visitor sees at an address the site doesn't have. */
+export type NotFoundPage = { heading: string; text: string };
+export const NOT_FOUND_DEFAULT: NotFoundPage = { heading: "This page isn't here", text: "The address may have changed. Try the front page, or the menu above." };
+
+/**
+ * A box that opens over the page (owner, 6 Dec 2026, as Elementor's popups with display conditions): after a few
+ * seconds, half way down the page, or as the visitor goes to leave; on every page, the front page or one page; once
+ * for each visitor, once a visit or every time. `look`: a box in the middle, a card in a corner, or a bar along the
+ * bottom. Never in the editor or a design's picture; in the owner's preview it opens every time, to be seen.
+ */
+export const POPUP_WHEN = ["delay", "scroll", "exit"] as const;
+export const POPUP_DELAYS = ["0", "3", "5", "10", "20", "30"] as const;
+export const POPUP_REPEAT = ["once", "visit", "always"] as const;
+export const POPUP_LOOKS = ["centre", "corner", "bar"] as const;
+export type Popup = {
+  id: string;
+  on: boolean;
+  heading: string;
+  text: string;
+  image: ImageRef | null;
+  action: Action | null;
+  when: (typeof POPUP_WHEN)[number];
+  delay: (typeof POPUP_DELAYS)[number];
+  /** "all", "home", or a page's id. */
+  where: string;
+  repeat: (typeof POPUP_REPEAT)[number];
+  look: (typeof POPUP_LOOKS)[number];
+};
+export const MAX_POPUPS = 5;
 
 /** What the site does for its visitors: a shop (bag and delivery), a clinic (appointments), a bakery (orders to collect). */
 export type Vertical = "store" | "clinic" | "bakery";
@@ -248,6 +336,11 @@ export type SiteDoc = {
   chrome: SiteChrome;
   /** The site's icon in browser tabs and on phones' home screens: an uploaded picture, square at best. */
   icon?: ImageRef | null;
+  /** Shown while set (./schema.ts CookieNotice). */
+  cookies?: CookieNotice;
+  /** Its own words for a missing page; Deskzo's otherwise. */
+  notFound?: NotFoundPage;
+  popups?: Popup[];
   pages: DocPage[];
 };
 
@@ -263,7 +356,7 @@ export type SectionDef = {
   type: string;
   label: string;
   description: string;
-  group: "Intro" | "Basic" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action" | "Your modules";
+  group: "Intro" | "Basic" | "More" | "Shop" | "Clinic" | "Bakery" | "Story" | "Help" | "Action" | "Your modules";
   fields: readonly FieldDef[];
   layouts: readonly { value: string; label: string }[];
   fresh: () => Record<string, unknown>;
@@ -912,6 +1005,8 @@ export const SECTIONS = {
   },
   /** Reservations and Digital menu, shown only where the module is installed (./business-sections.ts). */
   ...BUSINESS_SECTIONS,
+  /** Elementor Pro's elements (./more-sections.ts). */
+  ...MORE_SECTIONS,
 } as const satisfies Record<string, SectionDef>;
 
 export type SectionType = keyof typeof SECTIONS;
@@ -1067,7 +1162,22 @@ export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   const bgImage = cleanImage(o.bgImage);
   const overlay = oneOf(o.overlay, OVERLAYS);
   if (bgImage) out.bgImage = { ...bgImage, alt: "" };
-  if (bgImage && overlay) out.overlay = overlay;
+  if ((bgImage || str(o.bgVideo, 300)) && overlay) out.overlay = overlay;
+  if (typeof o.bg2 === "string" && HEX.test(o.bg2.toLowerCase())) out.bg2 = o.bg2.toLowerCase();
+  const gradient = oneOf(o.gradient, GRADIENTS);
+  if (out.bg2 && gradient && gradient !== "down") out.gradient = gradient;
+  // Kept as typed while it is a draft; publishing asks for a YouTube or Vimeo address (checkSiteDoc).
+  const bgVideo = str(o.bgVideo, 300);
+  if (bgVideo) out.bgVideo = bgVideo;
+  const shapeTop = oneOf(o.shapeTop, SHAPES);
+  const shapeBottom = oneOf(o.shapeBottom, SHAPES);
+  const shapeTone = oneOf(o.shapeTone, TONES);
+  if (shapeTop) out.shapeTop = shapeTop;
+  if (shapeBottom) out.shapeBottom = shapeBottom;
+  if ((shapeTop || shapeBottom) && shapeTone && shapeTone !== "base") out.shapeTone = shapeTone;
+  const motion = oneOf(o.motion, MOTIONS);
+  if (motion) out.motion = motion;
+  if (o.parallax === true && bgImage) out.parallax = true;
   const tablet = cleanResponsive(o.tablet);
   const mobile = cleanResponsive(o.mobile);
   if (Object.keys(tablet).length) out.tablet = tablet;
@@ -1095,7 +1205,7 @@ export function cleanTokens(raw: unknown, issues: CmsIssue[]): Tokens {
   };
 }
 
-function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
+function cleanChrome(raw: unknown, vertical: Vertical, mode: ValidationMode, issues: CmsIssue[]): SiteChrome {
   const o = isObj(raw) ? raw : {};
   const h = isObj(o.header) ? o.header : {};
   const ft = isObj(o.footer) ? o.footer : {};
@@ -1103,6 +1213,8 @@ function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
   const fallback: HeaderStyle = vertical === "store" ? "editorial" : vertical === "clinic" ? "clinic" : "bakery";
   const logo = logoImage(h.logo);
   const logoSize = oneOf(h.logoSize, LOGO_SIZES);
+  const social = cleanSocial(ft.social, mode, issues);
+  const chat = cleanChat(o.chat, mode, issues);
   return {
     header: {
       style: oneOf(h.style, ["editorial", "clinic", "bakery"] as const) ?? fallback,
@@ -1114,8 +1226,37 @@ function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
       ...(logo && logoSize && logoSize !== "m" ? { logoSize } : {}),
       ...(logo && h.showName === false ? { showName: false } : {}),
     },
-    footer: { blurb: str(ft.blurb, 300), note: str(ft.note, 200), showHours: ft.showHours !== false, ...(logo && ft.showLogo === true ? { showLogo: true } : {}) },
+    footer: {
+      blurb: str(ft.blurb, 300),
+      note: str(ft.note, 200),
+      showHours: ft.showHours !== false,
+      ...(logo && ft.showLogo === true ? { showLogo: true } : {}),
+      ...(social.length ? { social } : {}),
+    },
+    ...(chat ? { chat } : {}),
   };
+}
+
+/** The footer's social links: each a network and an address, kept as typed in a draft, checked on publishing. */
+function cleanSocial(raw: unknown, mode: ValidationMode, issues: CmsIssue[]): SocialLink[] {
+  const out: SocialLink[] = [];
+  (Array.isArray(raw) ? raw : []).slice(0, MAX_FOOTER_SOCIAL).forEach((r, i) => {
+    const o = isObj(r) ? r : {};
+    const network = oneOf(o.network, SOCIAL_NETWORKS) ?? "website";
+    const href = str(o.href, 300);
+    if (mode === "publish" && !cleanHref(href)) issues.push({ path: `chrome.footer.social.${i}.href`, message: `The footer's ${SOCIAL_LABELS[network]} link can't be used. Give a full address, like https://…, mailto: or tel:.` });
+    out.push({ network, href });
+  });
+  return out;
+}
+
+function cleanChat(raw: unknown, mode: ValidationMode, issues: CmsIssue[]): ChatButton | null {
+  if (!isObj(raw)) return null;
+  const kind = oneOf(raw.kind, CHAT_KINDS);
+  if (!kind) return null;
+  const number = str(raw.number, 24);
+  if (mode === "publish" && !phoneDigits(number)) issues.push({ path: "chrome.chat.number", message: "The chat button needs a phone number with its country code, like +91 98000 00000." });
+  return { kind, number, message: kind === "whatsapp" ? str(raw.message, 200) : "" };
 }
 
 /** A logo or site icon: never cropped (no focus), and its words are the site's name wherever it is drawn. */
@@ -1151,7 +1292,7 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
   if (!name && mode === "publish") issues.push({ path: "name", message: "Give the site a name." });
   const vertical = oneOf(o.vertical, VERTICALS) ?? "store";
   const tokens = cleanTokens(o.tokens, issues);
-  const chrome = cleanChrome(o.chrome, vertical);
+  const chrome = cleanChrome(o.chrome, vertical, mode, issues);
   // The site icon is one of the business's own pictures: a drawing or another site's file would be a stranger's icon.
   const iconRaw = logoImage(o.icon);
   const icon = iconRaw?.media ? iconRaw : null;
@@ -1199,7 +1340,9 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
         singles.add(s.type);
       }
       const hideOn = Array.isArray(s.hideOn) ? [...new Set(s.hideOn.filter((d): d is Device => oneOf(d, DEVICES) !== undefined))] : [];
-      sections.push({ id: sid, type: s.type, props: cleanProps(s.type, s.props, mode, `${spath}.props`, issues, sid), style: cleanStyle(s.type, s.style), ...(s.hidden === true ? { hidden: true } : {}), ...(hideOn.length ? { hideOn } : {}) });
+      const style = cleanStyle(s.type, s.style);
+      if (mode === "publish" && style.bgVideo && !videoEmbed(style.bgVideo)) issues.push({ path: `${spath}.style.bgVideo`, message: "The background video isn't a YouTube or Vimeo video address. Copy it from the video's page.", blockId: sid });
+      sections.push({ id: sid, type: s.type, props: cleanProps(s.type, s.props, mode, `${spath}.props`, issues, sid), style, ...(s.hidden === true ? { hidden: true } : {}), ...(hideOn.length ? { hideOn } : {}) });
     });
     if (kind === "product" && !sections.some((s) => s.type === "productDetail")) issues.push({ path: `${path}.sections`, message: "The product page needs its product details section." });
     pages.push({ id, slug, title, inNav: p.inNav === true, kind, seo: { title: str(seoRaw.title, 70), description: str(seoRaw.description, 200) }, sections });
@@ -1207,8 +1350,56 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
   if (!slugs.has("home")) issues.push({ path: "pages", message: "A website needs a front page (home)." });
   if (pages.filter((p) => p.kind === "product").length > 1) issues.push({ path: "pages", message: "A site has one product page design." });
 
-  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, ...(icon ? { icon } : {}), pages };
+  const cookies = cleanCookies(o.cookies, mode, issues);
+  const notFound = cleanNotFound(o.notFound);
+  const popups = cleanPopups(o.popups, pages, mode, issues);
+  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, ...(icon ? { icon } : {}), ...(cookies ? { cookies } : {}), ...(notFound ? { notFound } : {}), ...(popups.length ? { popups } : {}), pages };
   return issues.length ? { ok: false, value, issues } : { ok: true, value, issues };
+}
+
+function cleanCookies(raw: unknown, mode: ValidationMode, issues: CmsIssue[]): CookieNotice | null {
+  if (!isObj(raw)) return null;
+  const policy = str(raw.policy, 300);
+  if (mode === "publish" && policy && !cleanHref(policy)) issues.push({ path: "cookies.policy", message: "The cookie notice's link can't be used. Give a page of this site, like /privacy, or a full address." });
+  return { text: str(raw.text, 300), policy };
+}
+
+function cleanNotFound(raw: unknown): NotFoundPage | null {
+  if (!isObj(raw)) return null;
+  const heading = str(raw.heading, 100);
+  const text = str(raw.text, 300);
+  return heading || text ? { heading, text } : null;
+}
+
+function cleanPopups(raw: unknown, pages: DocPage[], mode: ValidationMode, issues: CmsIssue[]): Popup[] {
+  const list = Array.isArray(raw) ? raw : [];
+  if (list.length > MAX_POPUPS) issues.push({ path: "popups", message: `A site has at most ${MAX_POPUPS} popups.` });
+  const ids = new Set<string>();
+  return list.slice(0, MAX_POPUPS).map((r, i) => {
+    const o = isObj(r) ? r : {};
+    let id = typeof o.id === "string" && ID.test(o.id) ? o.id : `popup-${i + 1}`;
+    while (ids.has(id)) id = `${id}-x`;
+    ids.add(id);
+    const on = o.on !== false;
+    const heading = str(o.heading, 100);
+    const where = typeof o.where === "string" && (o.where === "all" || o.where === "home" || pages.some((p) => p.id === o.where)) ? o.where : "all";
+    const action = isObj(o.action) && str(o.action.label, 40) && cleanHref(o.action.href) ? { label: str(o.action.label, 40), href: cleanHref(o.action.href)! } : null;
+    const image = cleanImage(o.image);
+    if (mode === "publish" && on && !heading) issues.push({ path: `popups.${i}.heading`, message: `Popup ${i + 1} needs a heading, or switch it off.` });
+    return {
+      id,
+      on,
+      heading,
+      text: str(o.text, 400),
+      image: image ? { ...image, alt: image.alt || "" } : null,
+      action,
+      when: oneOf(o.when, POPUP_WHEN) ?? "delay",
+      delay: oneOf(typeof o.delay === "number" ? String(o.delay) : o.delay, POPUP_DELAYS) ?? "5",
+      where,
+      repeat: oneOf(o.repeat, POPUP_REPEAT) ?? "once",
+      look: oneOf(o.look, POPUP_LOOKS) ?? "centre",
+    };
+  });
 }
 
 // ─── Reading ───────────────────────────────────────────────────────────────────────────────────────────────
