@@ -26,6 +26,9 @@ change this list first, then the pages.
   and their starting price, the team with their days, contact details, opening hours. Saved once, shown wherever
   the pages show them. Up to 200 products (each with a picture and up to 6 more, and up to 6 choices), 100 services and 50 people.
   A product is marked in stock or sold out by hand; nothing counts stock.
+- Every product needs a price above ₹0: there's no "price on request". A service takes 5 minutes to 8 hours and may
+  have no starting price ("priced at the visit"); the Treatments and services section shows the time for each.
+- A team member has their role, about them, qualifications, languages, picture and days; the Team section shows them.
 - Contact details include a WhatsApp number, shown on the website.
 - With the Reservations module: a Reservations section, a button to the workspace's reservation page or that page
   itself on the website. That page books tables, rooms, chairs and courts, by time slot or by the night, and guests

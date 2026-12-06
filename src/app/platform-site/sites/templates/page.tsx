@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = {
   title: "Website templates for your business",
   description: "Browse every Deskzo Sites template by industry: complete websites for clinics, salons, cafés and more. Preview any of them, build yours for free and publish when it's ready.",
+  alternates: { canonical: "/sites/templates" },
 };
 
 /** Designs a row shows for an industry before "See all". */

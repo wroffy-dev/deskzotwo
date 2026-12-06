@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = {
   title: "Deskzo Sites: websites for clinics, salons and small businesses",
   description: "Pick a website design made for your kind of business, make it yours and publish it. Enquiries from your website land in your Deskzo workspace.",
+  alternates: { canonical: "/sites" },
 };
 
 type Design = HubDesign;

@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = {
   title: "Deskzo Sites plans and prices",
   description: "Compare Deskzo Sites plans: what each includes, what you pay first and what it renews at.",
+  alternates: { canonical: "/sites/plans" },
 };
 
 const money = (amount: number, currency: string) => formatMoney(amount, currency).replace(/\.00$/, "");

@@ -14,6 +14,7 @@ import { templateHub } from "@/lib/sites/template-hub";
 export const metadata: Metadata = {
   title: "Websites for every kind of business in India",
   description: "Website designs and guides for clinics, shops, bakeries, kitchens, hotels, garages and more. Build it free, hosted in India.",
+  alternates: { canonical: "/sites/for" },
 };
 
 function Group({ title, intro, pages }: { title: string; intro: string; pages: IndustryPage[] }) {

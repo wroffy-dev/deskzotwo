@@ -110,7 +110,7 @@ async function load(slug: string): Promise<Loaded | null> {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const found = await load((await params).industry);
-  return found ? { title: found.page.title, description: found.page.description } : {};
+  return found ? { title: found.page.title, description: found.page.description, alternates: { canonical: `/sites/for/${found.page.slug}` } } : {};
 }
 
 /** "Two designs to start from, one of them free." — from the designs on sale now. */
