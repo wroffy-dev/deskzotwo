@@ -85,8 +85,9 @@ export type Action = { label: string; href: string };
 export type FieldDef =
   /** `check`: on publishing, a link must be one a site may hold (`cleanHref`), a video a YouTube or Vimeo address (`videoEmbed`). */
   | { key: string; label: string; kind: "text"; max: number; required?: boolean; multiline?: boolean; help?: string; check?: "href" | "video" }
-  /** `itemLabel`: what one row is called ("category"), for the add button and the rows' names; a paragraph when absent. */
-  | { key: string; label: string; kind: "lines"; max: number; maxItems: number; help?: string; itemLabel?: string }
+  /** `itemLabel`: what one row is called ("category"), for the add button and the rows' names; a paragraph when absent.
+   *  `oneLine`: each row is a one-line box (a name), not a paragraph's. */
+  | { key: string; label: string; kind: "lines"; max: number; maxItems: number; help?: string; itemLabel?: string; oneLine?: true }
   | { key: string; label: string; kind: "image"; required?: boolean }
   | { key: string; label: string; kind: "action"; required?: boolean }
   | { key: string; label: string; kind: "select"; options: readonly { value: string; label: string }[] }

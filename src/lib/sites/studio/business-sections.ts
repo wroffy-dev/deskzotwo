@@ -50,7 +50,7 @@ export const BUSINESS_SECTIONS = {
       eyebrow,
       heading,
       intro,
-      { key: "categories", label: "Only these categories, in this order", kind: "lines", itemLabel: "category", max: 80, maxItems: 30, help: "Named as in Digital menu. Leave it empty for the whole menu." },
+      { key: "categories", label: "Only these categories, in this order", kind: "lines", itemLabel: "category", oneLine: true, max: 80, maxItems: 30, help: "Named as in Digital menu. Leave it empty for the whole menu." },
       { key: "hidePrices", label: "Leave prices off", kind: "toggle" },
       { key: "hideSoldOut", label: "Leave out sold-out dishes", kind: "toggle" },
       { key: "note", label: "Small print", kind: "text", max: 240 },
