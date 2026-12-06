@@ -80,7 +80,7 @@ export default async function BuildFromDesign({ params, searchParams }: { params
               Your workspace address
             </label>
             <div className="flex items-center rounded-lg border border-line-strong bg-bg focus-within:outline focus-within:outline-2 focus-within:outline-[var(--focus)]">
-              <input id="workspace" name="workspace" required pattern="[a-z0-9-]{1,42}" autoComplete="off" spellCheck={false} className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-text outline-none" aria-describedby="workspace-help" />
+              <input id="workspace" name="workspace" required pattern="\s*[A-Za-z0-9](?:[A-Za-z0-9\-]{0,40}[A-Za-z0-9])?(?:\..*)?\s*" title="Your workspace's address: letters, digits and hyphens, like acme" autoComplete="off" spellCheck={false} className="min-h-11 min-w-0 flex-1 bg-transparent px-3 text-text outline-none" aria-describedby="workspace-help" />
               <span className="pr-3 text-sm text-muted">{suffix}</span>
             </div>
             <p id="workspace-help" className="text-sm text-muted">
