@@ -507,6 +507,7 @@
     "check:text-clean": "tsx scripts/check-text-clean.ts",
     "check:html-safety": "tsx scripts/check-html-safety.ts",
     "check:leads-raised": "tsx scripts/check-leads-raised.ts",
+    "check:lead-sources": "tsx scripts/check-lead-sources.ts",
     "check:automate-products": "tsx scripts/check-automate-products.ts",
     "check:automate-drafting": "tsx scripts/check-automate-drafting.ts",
     "eval:automate-drafting": "tsx scripts/eval-automate-drafting.ts",

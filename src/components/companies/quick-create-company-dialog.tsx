@@ -51,12 +51,18 @@ export function QuickCreateCompanyDialog({
   industries,
   canAddContact = true,
   initialContactPhone = "",
+  relationshipType = "CLIENT",
   onClose,
   onCreated,
 }: {
   open: boolean;
   initialName: string;
   industries: IndustryOption[];
+  /**
+   * What it makes: a customer, as the lead form always has, or a vendor — the asset form's "Bought from" (owner, 6 Dec
+   * 2026). A vendor asks its own required fields and is matched against other vendors' names.
+   */
+  relationshipType?: "CLIENT" | "VENDOR";
   /** `contacts.view` — without it the company is created with nobody on it. */
   canAddContact?: boolean;
   /** The person's number already in, for a lead made from a call (src/lib/telephony). */
@@ -65,6 +71,9 @@ export function QuickCreateCompanyDialog({
   onCreated: (company: QuickCreatedCompany) => void;
 }) {
   const w = useWording();
+  const vendor = relationshipType === "VENDOR";
+  // How the account was found: LinkedIn is where a customer usually is; a vendor is just "Other".
+  const startSource = vendor ? "OTHER" : "LINKEDIN";
   const [serverError, setServerError] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   /**
@@ -95,7 +104,7 @@ export function QuickCreateCompanyDialog({
     formState: { errors, isSubmitting },
   } = useForm<FormValues, unknown, CreateCompanyInput>({
     resolver: zodResolver(createCompanySchema),
-    defaultValues: { name: initialName, source: "LINKEDIN", location: { label: "Head Office", country: workspacePack().countryName, gstTreatment: "UNREGISTERED" } },
+    defaultValues: { name: initialName, relationshipType, source: startSource, location: { label: "Head Office", country: workspacePack().countryName, gstTreatment: "UNREGISTERED" } },
   });
 
   // Reset the form each time the dialog opens — adjusted during render (per React's
@@ -107,14 +116,14 @@ export function QuickCreateCompanyDialog({
       setContact({ ...EMPTY_CONTACT, phone: initialContactPhone });
       setCustom(required?.values ?? {});
       setCustomErrors({});
-      reset({ name: initialName, source: "LINKEDIN", location: { label: "Head Office", country: workspacePack().countryName, gstTreatment: "UNREGISTERED" } });
+      reset({ name: initialName, relationshipType, source: startSource, location: { label: "Head Office", country: workspacePack().countryName, gstTreatment: "UNREGISTERED" } });
     }
   }
 
   useEffect(() => {
     if (!open || required) return;
     let live = true;
-    companyFieldSetup().then(
+    companyFieldSetup(vendor ? "VENDOR" : "COMPANY").then(
       (setup) => {
         if (!live) return;
         const fields = setup.fields.filter((f) => f.required);
@@ -130,7 +139,7 @@ export function QuickCreateCompanyDialog({
     return () => {
       live = false;
     };
-  }, [open, required]);
+  }, [open, required, vendor]);
 
   async function onSubmit(values: CreateCompanyInput) {
     setServerError(null);
@@ -146,6 +155,7 @@ export function QuickCreateCompanyDialog({
     }
     const result = await createCompany({
       ...values,
+      relationshipType,
       customFields: custom,
       contacts: named
         ? [{ name: named, designationName: contact.designationName, email: contact.email.trim(), phone: contact.phone.trim(), isPrimary: true }]
@@ -160,7 +170,7 @@ export function QuickCreateCompanyDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title={slot(w, "Create new company", "company", "Create new {one:lower}")}>
+    <Dialog open={open} onClose={onClose} title={vendor ? slot(w, "Create new vendor", "vendor", "Create new {one:lower}") : slot(w, "Create new company", "company", "Create new {one:lower}")}>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
         {serverError && <p className="rounded-md bg-danger-bg px-3 py-2 text-sm text-danger">{serverError}</p>}
 
@@ -171,7 +181,7 @@ export function QuickCreateCompanyDialog({
           {/* The picker that opened this only knows this person's accounts. The same name held by
               somebody else is a duplicate the save will refuse — said here, before the rest is filled. */}
           {/* A vendor of that name made a customer too is picked as if it were made here (src/lib/companies/roles.ts). */}
-          <ExistingCompanyMatches name={String(watch("name") ?? "")} adding="CLIENT" onUseExisting={(company) => onCreated(company)} />
+          <ExistingCompanyMatches name={String(watch("name") ?? "")} adding={relationshipType} onUseExisting={(company) => onCreated(company)} />
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -268,7 +278,9 @@ export function QuickCreateCompanyDialog({
                 <PhoneInput id="qc-contact-phone" value={contact.phone} onChange={(v) => setContactField("phone")({ target: { value: v } })} autoComplete="off" />
               </div>
             </div>
-            <p className="text-[11px] text-subtle">Saved as the company&apos;s primary contact, and picked for this lead.</p>
+            <p className="text-[11px] text-subtle">
+              {vendor ? "Saved as the vendor's primary contact." : "Saved as the company's primary contact, and picked for this lead."}
+            </p>
           </fieldset>
         )}
 
@@ -281,7 +293,7 @@ export function QuickCreateCompanyDialog({
             Cancel
           </Button>
           <Button type="submit" size="sm" disabled={isSubmitting}>
-            {isSubmitting ? "Creating…" : slot(w, "Create company", "company", "Create {one:lower}")}
+            {isSubmitting ? "Creating…" : vendor ? slot(w, "Create vendor", "vendor", "Create {one:lower}") : slot(w, "Create company", "company", "Create {one:lower}")}
           </Button>
         </div>
       </form>

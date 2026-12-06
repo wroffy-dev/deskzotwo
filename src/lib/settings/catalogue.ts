@@ -679,6 +679,16 @@ export const SETTINGS: SettingsSection[] = [
             module: ["leads", "orders"],
           },
           {
+            // Owner, 6 Dec 2026: "lead source list should be editable so more sources can be added from settings" (src/lib/leads/source-options.ts).
+            key: "lead-sources",
+            label: "Lead sources",
+            description: "Where leads come from — Website, Referral, Outbound call… — renamed, reordered or switched off, and your own added: a trade show, an ad campaign.",
+            href: "/settings/lead-sources",
+            icon: ListPlus,
+            permission: "settings.manage",
+            module: "leads",
+          },
+          {
             // Owner, 28 Nov 2026: what counts in a lead's score, what it learned from won and lost leads, and whether it works (src/lib/leads/score.ts).
             key: "lead-scoring",
             label: "Lead scoring",

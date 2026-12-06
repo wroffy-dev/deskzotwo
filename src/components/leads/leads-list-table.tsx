@@ -76,6 +76,8 @@ type LeadRow = {
   /** 0–100, or null for a closed lead — see src/lib/leads/score.ts. */
   score: number | null;
   source: LeadSource;
+  /** Its source as the workspace's list calls it (Settings › Lead sources, src/lib/leads/source-options.ts), masked as `source` is. */
+  sourceName?: string | null;
   sourceDetail: string | null;
 };
 
@@ -380,7 +382,7 @@ export function LeadsListTable({
                   )}
                   {cols.show("source") && (
                     <td data-col="source" className="px-4 py-2.5 text-muted" title={lead.sourceDetail ?? undefined}>
-                      {leadSourceLabel(lead.source)}
+                      {lead.sourceName ?? leadSourceLabel(lead.source)}
                     </td>
                   )}
                   {cols.show("owner") && (

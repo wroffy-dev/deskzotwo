@@ -9,6 +9,7 @@ import { leadStages, newLeadStage } from "@/lib/pipeline/server";
 import { pipelineById } from "@/lib/pipeline/rules";
 import { leadCapacityError, markLeadWrite } from "@/lib/leads/limits";
 import { intakeOwner, notifyOverflow, overflowReason } from "@/lib/leads/intake-owner";
+import { leadSourcesReady } from "@/lib/leads/source-options";
 
 /**
  * Connected pipelines (owner, 14 Oct 2026 — Bigin's "connected pipelines"): a lead won in a pipeline that
@@ -66,6 +67,8 @@ async function carryOn(leadId: string, actorId: string) {
   if (already) return already;
 
   const owner = lead.ownerUserId ? await db.user.findUnique({ where: { id: lead.ownerUserId }, select: { active: true } }) : null;
+  // The source from the workspace's list it was given (Settings › Lead sources) goes on with it — read by name, where there is one.
+  const sourceOptionId = (await leadSourcesReady()) ? ((await db.lead.findUnique({ where: { id: lead.id }, select: { sourceOptionId: true } }))?.sourceOptionId ?? null) : null;
   const entry = await newLeadStage(new Date(), next.id);
   const made = await db.$transaction(async (tx) => {
     await markLeadWrite(tx, "carryOn");
@@ -84,6 +87,7 @@ async function carryOn(leadId: string, actorId: string) {
         sourcedByUserId: lead.sourcedByUserId,
         createdByUserId: actorId,
         source: lead.source,
+        ...(sourceOptionId ? { sourceOptionId } : {}),
         sourceDetail: lead.sourceDetail,
         customFields: lead.customFields ?? {},
         fromLeadId: lead.id,

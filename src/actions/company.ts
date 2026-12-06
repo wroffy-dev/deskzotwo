@@ -553,9 +553,10 @@ export async function updateCompanyCustomFields(companyId: string, input: unknow
  * The workspace's own company fields for the quick-create dialog on the lead form, whose page knows
  * nothing of companies — it asks only the required ones, the rest are filled in on the company's page.
  */
-export async function companyFieldSetup(): Promise<Awaited<ReturnType<typeof formSetup>>> {
+export async function companyFieldSetup(kind?: "COMPANY" | "VENDOR"): Promise<Awaited<ReturnType<typeof formSetup>>> {
   const user = await requireUser();
-  return formSetup("COMPANY", user.id);
+  // A vendor's own fields for a vendor made from a picker (the asset form's "Bought from"); a company's otherwise.
+  return formSetup(kind === "VENDOR" ? "VENDOR" : "COMPANY", user.id);
 }
 
 /**

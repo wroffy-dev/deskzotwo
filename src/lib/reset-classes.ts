@@ -53,6 +53,9 @@ export const SETUP_MODELS = {
     // Whether leads show their stage path (28 Nov 2026): the workspace's choice.
     "LeadStagePath",
     "OrderStep", "LeadAssignmentRule", "LeadCaptureKey", "ForecastStageWeight", "SalesCelebrationSettings",
+    // Where leads come from (Settings › Lead sources, src/lib/leads/source-options.ts; its starter rows: data-reset.ts), as
+    // the assignment rules are. A lead given one is a record, and goes.
+    "LeadSourceOption",
     "ActivityAwardSettings", "Target", "IncentiveScheme", "IncentiveSlab", "ProjectType",
     "ProjectTemplateMilestone", "BookingPage", "BookingPageForm",
     // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the tables, rooms and courts, and the public pages that offer

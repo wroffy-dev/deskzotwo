@@ -25,7 +25,7 @@ import { QuickCreateCompanyDialog, type QuickCreatedCompany } from "@/components
 import { NewContactDialog, type CreatedContact } from "@/components/companies/new-contact-dialog";
 import { ItemCombobox } from "@/components/items/item-combobox";
 import { PersonCombobox, type PersonOption } from "@/components/ui/person-combobox";
-import { LEAD_SOURCE_LABELS, LEAD_SOURCE_VALUES } from "@/lib/leads/source";
+import { BUILT_IN_SOURCE_PICKS, startingSourceId, type LeadSourcePick } from "@/lib/leads/source";
 import { leadPath } from "@/lib/record-links";
 import { useWording } from "@/components/terms/wording-provider";
 import { slot } from "@/lib/terms/dictionary";
@@ -63,6 +63,7 @@ export function NewLeadForm({
   initialPipelineId,
   fromCall,
   prefill,
+  sources = BUILT_IN_SOURCE_PICKS,
 }: {
   companies: CompanyComboOption[];
   /** `companies` is not the whole book: two typed characters search the server. */
@@ -89,6 +90,8 @@ export function NewLeadForm({
   fromCall?: { phone: string; detail: string };
   /** A lead to win a renewal elsewhere (owner, 2 Nov 2026 — src/lib/customers/elsewhere.ts): its words, date and product in. */
   prefill?: { title: string; description: string; expectedCloseDate: string; requirements: { itemId: string; quantity: number; notes: string; renewalDate: string }[] };
+  /** The workspace's lead sources switched on, in order (Settings › Lead sources — src/lib/leads/source-options.ts). */
+  sources?: LeadSourcePick[];
 }) {
   const router = useRouter();
   const w = useWording();
@@ -136,6 +139,8 @@ export function NewLeadForm({
       description: prefill?.description ?? "",
       expectedCloseDate: prefill?.expectedCloseDate ?? "",
       source: fromCall ? "CALLING" : "OTHER",
+      // The workspace's own source for that channel; the server takes the channel from the source chosen.
+      sourceOptionId: startingSourceId(sources, fromCall ? "CALLING" : "OTHER"),
       sourceDetail: fromCall?.detail ?? "",
       ownerUserId: "",
       pipelineId: initialPipelineId ?? "",
@@ -335,10 +340,10 @@ export function NewLeadForm({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="source">Source</Label>
-              <Select id="source" {...register("source")}>
-                {LEAD_SOURCE_VALUES.map((s) => (
-                  <option key={s} value={s}>
-                    {LEAD_SOURCE_LABELS[s]}
+              <Select id="source" {...register("sourceOptionId")}>
+                {sources.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
                   </option>
                 ))}
               </Select>

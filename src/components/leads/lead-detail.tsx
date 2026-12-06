@@ -604,7 +604,8 @@ export async function LeadDetail({ id }: { id: string }) {
               <div className="flex items-baseline justify-between gap-x-3">
                 <span className="shrink-0 text-muted">Source</span>
                 <span className="min-w-0 text-right text-text">
-                  {leadSourceLabel(lead.source)}
+                  {/* As the workspace's list calls it (Settings › Lead sources), else its channel's name. */}
+                  {lead.sourceName ?? leadSourceLabel(lead.source)}
                   {/* A page address can be long and unbroken: it wraps inside the card instead of running out of it. */}
                   {lead.sourceDetail && <span className="block break-all text-[11px] text-subtle">{lead.sourceDetail}</span>}
                 </span>

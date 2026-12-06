@@ -1942,6 +1942,11 @@ model Lead {
 
   /// Where the enquiry came from. Distinct from Company.source, which is how the *account* was found.
   source         LeadSource      @default(OTHER)
+  /// The source from the workspace's own list (Settings › Lead sources, owner 6 Dec 2026 — src/lib/leads/source-options.ts),
+  /// `source` being the channel it counts as. Null on a lead made before the list, or by the API: it reads as its channel's.
+  /// Read and written by name (NOT_YET_EVERYWHERE, src/lib/tenancy/clients.ts).
+  sourceOptionId String?
+  sourceOption   LeadSourceOption? @relation(fields: [sourceOptionId], references: [id], onDelete: SetNull)
   /// The particulars — which website and page, which campaign, who referred them.
   sourceDetail   String?
   /// 0–100, from `scoreLead` (src/lib/leads/score.ts). Stored so the list can sort by it; refreshed
@@ -1996,6 +2001,7 @@ model Lead {
   @@index([createdAt])
   @@index([score])
   @@index([source])
+  @@index([sourceOptionId])
   @@map("leads")
 }
 
@@ -17971,6 +17977,26 @@ enum LeadSource {
   OTHER
   /// Raised by the support team while helping a customer (owner, 1 Nov 2026).
   SUPPORT
+}
+
+/// The lead sources a workspace offers (owner, 6 Dec 2026: "lead source list should be editable so more sources can be
+/// added from settings" — src/lib/leads/source-options.ts). It starts as Deskzo's own, one per `LeadSource`, with fixed ids
+/// `lsrc_<channel>`; those may be renamed, reordered and switched off, never deleted. A source the workspace adds counts as
+/// one of the channels — scoring, assignment rules and the reports go by the channel — and is deleted while no lead has it.
+model LeadSourceOption {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  /// The channel it counts as. A built-in one's is its own.
+  kind      LeadSource
+  builtIn   Boolean    @default(false)
+  /// Switched off: not offered on a new lead; the leads that have it keep it.
+  hidden    Boolean    @default(false)
+  sortOrder Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  leads     Lead[]
+
+  @@map("lead_source_options")
 }
 
 /// A website's credential for the lead capture API (POST /api/v1/leads).

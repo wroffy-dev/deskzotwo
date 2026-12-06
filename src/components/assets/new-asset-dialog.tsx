@@ -9,7 +9,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
-import { CompanyCombobox } from "@/components/ui/company-combobox";
+import { CompanyCombobox, type CompanyComboOption } from "@/components/ui/company-combobox";
+import { QuickCreateCompanyDialog } from "@/components/companies/quick-create-company-dialog";
 import { searchCompanyOptions } from "@/actions/company-options";
 import { assetKindLabels, isPhysical, mayBeCapitalised, ownershipLabels } from "@/lib/assets/lifecycle";
 
@@ -20,6 +21,11 @@ type Options = {
   fixedAssets: { id: string; tag: string; name: string }[];
   /** The workspace's asset types in order (src/lib/assets/types.ts); Deskzo's eleven when not given. */
   types?: { id: string; name: string; kind: AssetKind }[];
+  /**
+   * A vendor added from "Bought from" (owner, 6 Dec 2026): what the quick-create dialog asks, for whoever may add a vendor
+   * (`assetFormOptions`). Without it the picker only finds vendors already there, as before.
+   */
+  vendorCreate?: { industries: { id: string; name: string }[]; canAddContact: boolean } | null;
 };
 
 const OWNERSHIPS: AssetOwnership[] = ["INTERNAL", "DEPLOYED", "CLIENT_OWNED"];
@@ -55,6 +61,10 @@ export function NewAssetDialog({
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // "+ Create new company" in Bought from: the name typed, while its dialog is open; then the vendor it made, so the
+  // picker can name it (a search picker knows only what it was sent or found).
+  const [newVendorName, setNewVendorName] = useState<string | null>(null);
+  const [vendorMade, setVendorMade] = useState<CompanyComboOption | null>(null);
   // Held with the company it was loaded for, so the list can be *derived* during render rather than
   // cleared from inside an effect — which also stops a previous company's sites flashing up while
   // the new ones are still loading.
@@ -312,11 +322,14 @@ export function NewAssetDialog({
               <Label htmlFor="vendor">Bought from</Label>
               {/* Vendors only (owner, 18 Nov 2026) — searched, never the customer book. */}
               <CompanyCombobox
-                companies={[]}
+                id="vendor"
+                noun="vendor"
+                companies={vendorMade ? [vendorMade] : []}
                 value={form.vendorCompanyId}
                 onSelect={(c) => setForm((f) => ({ ...f, vendorCompanyId: c?.id ?? "" }))}
                 search={(q) => searchCompanyOptions(q, { side: "vendor" })}
-                placeholder="Search the vendor…"
+                onCreateNew={options.vendorCreate ? (q) => setNewVendorName(q) : undefined}
+                placeholder={options.vendorCreate ? "Search the vendor, or type a new one…" : "Search the vendor…"}
               />
             </div>
             <div className="space-y-1.5">
@@ -368,6 +381,22 @@ export function NewAssetDialog({
           </div>
         </div>
       </Dialog>
+
+      {options.vendorCreate && (
+        <QuickCreateCompanyDialog
+          open={newVendorName !== null}
+          initialName={newVendorName ?? ""}
+          industries={options.vendorCreate.industries}
+          canAddContact={options.vendorCreate.canAddContact}
+          relationshipType="VENDOR"
+          onClose={() => setNewVendorName(null)}
+          onCreated={(company) => {
+            setVendorMade({ id: company.id, name: company.name });
+            setForm((f) => ({ ...f, vendorCompanyId: company.id }));
+            setNewVendorName(null);
+          }}
+        />
+      )}
     </>
   );
 }
