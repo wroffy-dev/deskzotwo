@@ -3,7 +3,9 @@
 import { useId, useState } from "react";
 import {
   AlignLeft,
+  Award,
   BadgeCheck,
+  BarChart3,
   BookOpen,
   CalendarCheck,
   ChevronDown,
@@ -17,13 +19,21 @@ import {
   Footprints,
   GalleryHorizontal,
   GripVertical,
+  GalleryHorizontalEnd,
+  Hash,
   Heading,
   Home,
+  ImageIcon,
   Images,
+  Info,
   LayoutGrid,
+  LayoutPanelTop,
+  ListChecks,
   ListOrdered,
+  MapIcon,
   MapPin,
   Megaphone,
+  MessageSquareQuote,
   MessageSquareText,
   Package,
   PanelBottom,
@@ -32,11 +42,16 @@ import {
   PenLine,
   Plus,
   Quote,
+  RectangleHorizontal,
   Search,
+  SeparatorHorizontal,
+  Share2,
   ShoppingBag,
   ShoppingBasket,
   Sparkles,
+  SquarePlay,
   Stethoscope,
+  Tags,
   Trash2,
   Users,
   UtensilsCrossed,
@@ -236,7 +251,7 @@ function RowButton({ label, onClick, danger, children }: { label: string; onClic
   );
 }
 
-const GROUPS: SectionDef["group"][] = ["Intro", "Shop", "Clinic", "Bakery", "Story", "Help", "Action"];
+const GROUPS: SectionDef["group"][] = ["Intro", "Basic", "Shop", "Clinic", "Bakery", "Story", "Help", "Action"];
 
 const SECTION_ICON: Record<string, LucideIcon> = {
   hero: PanelsTopLeft,
@@ -262,6 +277,21 @@ const SECTION_ICON: Record<string, LucideIcon> = {
   faq: CircleHelp,
   enquiryForm: MessageSquareText,
   cta: Megaphone,
+  picture: ImageIcon,
+  video: SquarePlay,
+  map: MapIcon,
+  socialLinks: Share2,
+  buttons: RectangleHorizontal,
+  divider: SeparatorHorizontal,
+  stats: Hash,
+  testimonials: MessageSquareQuote,
+  iconList: ListChecks,
+  logos: Award,
+  tabs: LayoutPanelTop,
+  progress: BarChart3,
+  notice: Info,
+  slider: GalleryHorizontalEnd,
+  priceTable: Tags,
 };
 export const sectionIcon = (type: string): LucideIcon => SECTION_ICON[type] ?? LayoutGrid;
 
