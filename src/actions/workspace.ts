@@ -319,8 +319,12 @@ export async function getWorkbook(id: string) {
 
 export async function listWorkbooks() {
   const user = await requireModuleAccess("workspace");
+  // Whoever manages every list sees every list, a private one too, whoever built it (owner, 6 Dec 2026: "super admin
+  // must have view of all smart lists created by any user"). A super admin always holds the permission. The same rule
+  // already opens such a list (src/lib/smart-lists/access.ts); without this it was never listed.
+  const manageAny = await hasEffectivePermission(user.id, "workspace.manageAny");
   const rows = await db.workbook.findMany({
-    where: { OR: [{ shared: true }, { ownerUserId: user.id }] },
+    where: manageAny ? {} : { OR: [{ shared: true }, { ownerUserId: user.id }] },
     orderBy: [{ lastOpenedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
     select: {
       id: true,
@@ -342,7 +346,6 @@ export async function listWorkbooks() {
 
   // Only lists this person may see — a list open to chosen people only isn't listed for anybody else (Smart Lists phase 4).
   const rights = await rightsForMany(user.id, rows);
-  const manageAny = await hasEffectivePermission(user.id, "workspace.manageAny");
   return toPlain(
     rows.filter((w) => rights.get(w.id)?.view).map((w) => ({
       ...w,

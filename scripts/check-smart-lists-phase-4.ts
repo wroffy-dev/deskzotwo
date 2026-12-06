@@ -139,6 +139,26 @@ async function main() {
     const done = await optionId(status, "Done");
     const wb = await db.workbook.findUniqueOrThrow({ where: { id: jobs }, select: { id: true, shared: true, ownerUserId: true } });
 
+    section("Every list, for whoever manages every list");
+    // Owner, 6 Dec 2026: "super admin must have view of all smart lists created by any user - even if shared by user or not".
+    const privateList = async (name: string) => {
+      const r = await rows.createOwnRowList({ name: `Zz P4 ${run} ${name}`, shared: false });
+      if (!r.ok) throw new Error(r.error);
+      workbooks.push(r.data.id);
+      return r.data.id;
+    };
+    as(other);
+    const theirsPrivate = await privateList("theirs, private");
+    as(admin);
+    const adminsPrivate = await privateList("the admin's, private");
+    const seenByAdmin = (await workspace.listWorkbooks()).find((w) => w.id === theirsPrivate);
+    ok("a super admin sees somebody else's private list on Smart Lists, marked private, with who built it", !!seenByAdmin && !seenByAdmin.shared && !seenByAdmin.mine && seenByAdmin.owner.id === other.id, seenByAdmin ?? "not listed");
+    ok("  and opens it", !!(await workspace.getWorkbook(theirsPrivate)));
+    as(other);
+    const seenByOther = await workspace.listWorkbooks();
+    as(admin);
+    ok("somebody who can't manage every list sees their own private list, not the admin's", seenByOther.some((w) => w.id === theirsPrivate) && !seenByOther.some((w) => w.id === adminsPrivate));
+
     section("Who may see and fill in a list");
     const r0 = await access.rightsFor(other.id, wb);
     ok("a shared list with no rule: everybody opens and fills it in; only its builder changes its shape", r0.view && r0.fill && !r0.shape && (await access.rightsFor(admin.id, wb)).shape, r0);
