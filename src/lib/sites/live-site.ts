@@ -1,8 +1,9 @@
 import { headers } from "next/headers";
 import { cache } from "react";
 import { db } from "@/lib/db";
-import { moduleEntitled } from "@/lib/entitlements";
-import { liveSpec } from "@/lib/sites/content";
+import { moduleEntitled, websitesAllowed } from "@/lib/entitlements";
+import { listSites, liveSpec, siteWithinPlan } from "@/lib/sites/content";
+import { PRIMARY_SITE_KEY } from "@/lib/sites/keys";
 import { classifySiteHost } from "@/lib/sites/host";
 import { liveStudio } from "@/lib/sites/studio/store";
 import { requestHost } from "@/lib/tenancy/host";
@@ -13,6 +14,13 @@ import { runAsTenant } from "@/lib/tenancy/resolve";
  * The published website a request on a site's host is for (src/app/site-public/): only on that workspace's own site
  * host, only for a running workspace whose plan has the "site" module, and only what was published. A site made in
  * the studio editor (version 2) comes back as its document and the business's data; an older one as its spec.
+ *
+ * Which of the workspace's websites comes from the host (src/lib/sites/host.ts): the first on <workspace>.<SITES_DOMAIN>,
+ * another on <name>.<workspace>.<SITES_DOMAIN> — and that one only while the plan's number of websites includes it
+ * (src/lib/sites/content.ts `siteWithinPlan`).
+ *
+ * With either comes the workspace (`tenant`), for what a page reads as the workspace when it is drawn: a business's own
+ * blocks and sections (src/lib/sites/live-blocks.ts). Server-side only: never handed to the page's client parts.
  */
 
 /** The site's own address, as visitors and search engines see it. */
@@ -29,9 +37,11 @@ export const findLiveSite = cache(async (slug: string) => {
   const tenant = await tenantBySlug(slug);
   if (!tenant || tenant.status !== "ACTIVE" || tenant.moving) return null;
   if (!moduleEntitled(tenant.entitlements, tenant.country, "site")) return null;
+  const key = site.siteKey;
+  if (key !== PRIMARY_SITE_KEY && !siteWithinPlan(await runAsTenant(tenant, () => listSites(db)), key, websitesAllowed(tenant.entitlements))) return null;
   const origin = siteOrigin(host, h.get("x-forwarded-proto"));
-  const studio = await runAsTenant(tenant, () => liveStudio(db));
-  if (studio) return { kind: "studio" as const, origin, ...studio };
-  const live = await runAsTenant(tenant, () => liveSpec(db));
-  return live ? { kind: "spec" as const, origin, spec: live.spec } : null;
+  const studio = await runAsTenant(tenant, () => liveStudio(db, key));
+  if (studio) return { kind: "studio" as const, origin, tenant, ...studio };
+  const live = await runAsTenant(tenant, () => liveSpec(db, key));
+  return live ? { kind: "spec" as const, origin, tenant, spec: live.spec } : null;
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Input, Label, Textarea } from "@/components/ui/input";
+import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -10,9 +10,15 @@ import { Button } from "@/components/ui/button";
  *
  * Keys it never shows: ids and anchors (kept as they are), and the few fields that choose a kind rather
  * than hold words ("kind", "type", "tone", "variant", "mediaSide", "columns").
+ *
+ * Yes-or-no fields are ticks. A field named in `choices` is a list to pick from (how a booking shows, which form) —
+ * with what it holds now kept as a choice, so a value the list no longer has isn't lost by opening the form.
  */
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+/** Fields to pick from a list rather than type, by key. */
+export type FieldChoices = Record<string, readonly { value: string; label: string }[]>;
 
 const HIDDEN = new Set(["id", "anchor", "kind", "type", "tone", "variant", "mediaSide", "columns", "level", "ordered", "strong", "em"]);
 const LONG = new Set(["body", "subheading", "intro", "text", "answer", "note", "quote", "content"]);
@@ -35,6 +41,17 @@ const LABELS: Record<string, string> = {
   action: "Button",
   items: "Items",
   alt: "Describe the picture",
+  // A business's own blocks (booking, menu, plans, enquiry form).
+  page: "Reservation page (its address, after /reserve/)",
+  display: "Shown as",
+  form: "Form",
+  categories: "Only these categories, in this order (empty: every one)",
+  hidePrices: "Leave prices off",
+  hideSoldOut: "Leave out sold-out dishes",
+  price: "Price",
+  period: "Per (a month, 3 months, the course)",
+  features: "What's included",
+  highlight: "Make this one stand out",
 };
 
 function labelFor(key: string): string {
@@ -43,13 +60,65 @@ function labelFor(key: string): string {
 
 function blankLike(sample: Json): Json {
   if (typeof sample === "string") return "";
+  // A new plan doesn't stand out because the one before it does.
+  if (typeof sample === "boolean") return false;
   if (Array.isArray(sample)) return [];
   if (sample && typeof sample === "object") return Object.fromEntries(Object.entries(sample).map(([k, v]) => [k, HIDDEN.has(k) ? v : blankLike(v)]));
   return sample;
 }
 
-export function FieldEditor({ value, onChange, path, disabled }: { value: Json; onChange: (next: Json) => void; path: string; disabled?: boolean }) {
+const isRecord = (v: Json | undefined): v is { [key: string]: Json } => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A block's fields with the ones its checks dropped put back, blank, from what a new one starts with (`starter`). The
+ * checks keep no empty text, empty list or unticked box (src/lib/cms/validate.ts), and this editor only offers the
+ * fields a block holds — so a plan saved without a period, a button or "stand out" would lose those boxes for good.
+ * A list of things (a block's plans) gets the starter's first one under each of its own. What the block holds always
+ * wins, and fields the starter doesn't name stay, after the starter's.
+ */
+export function withStarter(starter: Json | undefined, value: Json): Json {
+  if (starter === undefined) return value;
+  if (Array.isArray(starter) && Array.isArray(value)) {
+    const item = starter[0];
+    return isRecord(item) ? value.map((v) => withStarter(item, v)) : value;
+  }
+  if (isRecord(starter) && isRecord(value)) {
+    const out: { [key: string]: Json } = {};
+    for (const [k, s] of Object.entries(starter)) out[k] = k in value ? withStarter(s, value[k]!) : s;
+    for (const [k, v] of Object.entries(value)) if (!(k in out)) out[k] = v;
+    return out;
+  }
+  return value;
+}
+
+export function FieldEditor({ value, onChange, path, disabled, choices }: { value: Json; onChange: (next: Json) => void; path: string; disabled?: boolean; choices?: FieldChoices }) {
   const key = path.split(".").pop() ?? "";
+  if (typeof value === "boolean") {
+    const id = `f-${path}`;
+    return (
+      <label htmlFor={id} className="flex items-center gap-2 text-sm text-text">
+        <input id={id} type="checkbox" className="h-4 w-4" checked={value} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+        {labelFor(key)}
+      </label>
+    );
+  }
+  if (typeof value === "string" && choices?.[key]) {
+    const id = `f-${path}`;
+    const options = choices[key]!;
+    return (
+      <div className="space-y-1">
+        <Label htmlFor={id}>{labelFor(key)}</Label>
+        <Select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+          {!options.some((o) => o.value === value) && <option value={value}>{value ? `${value} (not available)` : "Choose…"}</option>}
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
+      </div>
+    );
+  }
   if (typeof value === "string") {
     const id = `f-${path}`;
     return (
@@ -78,7 +147,7 @@ export function FieldEditor({ value, onChange, path, disabled }: { value: Json; 
         <legend className="px-1 text-xs font-medium text-muted">{labelFor(key)}</legend>
         {value.map((item, i) => (
           <div key={i} className="space-y-2 rounded-md bg-surface-sunken p-2">
-            <FieldEditor value={item} path={`${path}.${i}`} disabled={disabled} onChange={(next) => onChange(value.map((v, j) => (j === i ? next : v)))} />
+            <FieldEditor value={item} path={`${path}.${i}`} disabled={disabled} choices={choices} onChange={(next) => onChange(value.map((v, j) => (j === i ? next : v)))} />
             <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(value.filter((_, j) => j !== i))}>
               Remove
             </Button>
@@ -97,7 +166,7 @@ export function FieldEditor({ value, onChange, path, disabled }: { value: Json; 
     if (!entries.length) return null;
     const nested = path.includes(".");
     const body = entries.map(([k, v]) => (
-      <FieldEditor key={k} value={v} path={`${path}.${k}`} disabled={disabled} onChange={(next) => onChange({ ...value, [k]: next })} />
+      <FieldEditor key={k} value={v} path={`${path}.${k}`} disabled={disabled} choices={choices} onChange={(next) => onChange({ ...value, [k]: next })} />
     ));
     return nested && !/\.\d+$/.test(path) ? (
       <fieldset className="space-y-2 rounded-md border border-line p-3">

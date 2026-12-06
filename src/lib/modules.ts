@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Repeat, LifeBuoy, ClipboardPen, Trophy, DoorOpen, CalendarClock as CalendarClockIcon, MessagesSquare, ClipboardCheck, KeyRound, FolderKanban, BarChart4, StickyNote, MessageCircle, Building2, CalendarDays, Fingerprint, LocateFixed, IdCard, Plane, Target, UserRound, Package, PackageCheck, CalendarClock, Banknote, Users, Ticket, Truck, CheckSquare, Handshake, ShoppingCart, HandCoins, Store, FileText, FileCheck2, Receipt, ReceiptText, FileMinus2, FilePlus2, ClipboardList, MapPin, Wallet, Scale, BookOpen, NotebookPen, ListTree, TrendingUp, Landmark, PhoneCall, Globe, LayoutList, BadgeCheck, UserPlus, PartyPopper, Waves, Boxes, FileSpreadsheet, Percent, Lock, Laptop, Gauge, MessageSquareQuote, Star, Megaphone, Route, ShieldBan, MailCheck, ScanSearch, Inbox, BellRing, Tags, ShieldCheck, Mail, Send, ListPlus, Combine, CalendarRange, Layers, Hourglass, ListChecks, PiggyBank, Coins, WalletCards, PenLine, MailPlus, CalendarCheck, Workflow, History as RunHistory, LayoutTemplate, Cable, FolderOpen, Warehouse, Ruler, PackagePlus, ArrowLeftRight, ChartColumn, SlidersHorizontal, BookText, Library, TableProperties, NotebookTabs, MessageSquareMore } from "lucide-react";
+import { Repeat, LifeBuoy, ClipboardPen, Trophy, DoorOpen, CalendarClock as CalendarClockIcon, MessagesSquare, ClipboardCheck, KeyRound, FolderKanban, BarChart4, StickyNote, MessageCircle, Building2, CalendarDays, Fingerprint, LocateFixed, IdCard, Plane, Target, UserRound, Package, PackageCheck, CalendarClock, Banknote, Users, Ticket, Truck, CheckSquare, Handshake, ShoppingCart, HandCoins, Store, FileText, FileCheck2, Receipt, ReceiptText, FileMinus2, FilePlus2, ClipboardList, MapPin, Wallet, Scale, BookOpen, NotebookPen, ListTree, TrendingUp, Landmark, PhoneCall, Globe, LayoutList, BadgeCheck, UserPlus, PartyPopper, Waves, Boxes, FileSpreadsheet, Percent, Lock, Laptop, Gauge, MessageSquareQuote, Star, Megaphone, Route, ShieldBan, MailCheck, ScanSearch, Inbox, BellRing, Tags, ShieldCheck, Mail, Send, ListPlus, Combine, CalendarRange, Layers, Hourglass, ListChecks, PiggyBank, Coins, WalletCards, PenLine, MailPlus, CalendarCheck, Workflow, History as RunHistory, LayoutTemplate, Cable, FolderOpen, Warehouse, Ruler, PackagePlus, ArrowLeftRight, ChartColumn, SlidersHorizontal, BookText, Library, TableProperties, NotebookTabs, MessageSquareMore, Gift, TicketPercent, UtensilsCrossed } from "lucide-react";
 import type { PermissionKey } from "@/lib/permissions";
 import type { TermKey } from "@/lib/terms/dictionary";
 import { challanWords } from "@/lib/country-pack";
@@ -125,7 +125,31 @@ export type ModuleDefinition = {
    * it, and no other country's is yet. Left out elsewhere whatever the plan says.
    */
   countries?: readonly string[];
+  /**
+   * Off until the company installs it from Settings › Marketplace (owner, 5 Dec 2026 — src/lib/marketplace): a
+   * workspace that never asked for it sees nothing of it, whatever its plan says. For the industry modules (a
+   * restaurant's tables, a gym's memberships) that a software reseller on Deskzo One has no use for. Without it, a
+   * module nobody has switched off is on, as every module before the marketplace was — so no workspace loses one.
+   */
+  offUntilInstalled?: boolean;
+  /**
+   * Not in a plan of every module (owner, 5 Dec 2026 — the paid industry modules aren't part of Deskzo One): only a plan
+   * that lists it, an add-on or staff giving it brings it. An internal plan, and the installation's own workspace, still
+   * have it — they have everything there is.
+   */
+  soldSeparately?: boolean;
 };
+
+/**
+ * Whether a module is switched on, from the company's own switches (`system_modules`, key → enabled): a core
+ * module always; one with a row, as the row says; one without, on — unless it waits to be installed
+ * (`offUntilInstalled`). The one reading of a missing row, for every place that reads the switches.
+ */
+export function switchedOnFrom(key: string, switches: ReadonlyMap<string, boolean>): boolean {
+  const def = getModuleDefinition(key);
+  if (def?.core) return true;
+  return switches.get(key) ?? !def?.offUntilInstalled;
+}
 
 /**
  * Pieces of a module that only make sense in some countries: the government's e-invoice and e-way
@@ -209,6 +233,19 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
       // ledger only in India (src/actions/accounts-settings.ts).
       { href: "/items/settings", label: "Accounts settings", icon: SlidersHorizontal, section: "Settings", permission: "accounts.configure" },
     ],
+  },
+  {
+    // Digital menu (owner, 5 Dec 2026 — Phase 0 D, src/lib/digital-menu): free in every plan — "a view-only QR digital
+    // menu" in the suggested free and paid split — but off until a workspace installs it, so a B2B one never sees it.
+    key: "digital_menu",
+    label: "Digital menu",
+    description:
+      "A view-only menu of your own items, by category, with veg, non-veg or egg, prices, and what's sold out right now — shown on your website's menu section. Ordering at the table comes with Menu & ordering.",
+    navGroup: "Front desk",
+    navItems: [{ href: "/menu", label: "Menu", icon: UtensilsCrossed }],
+    requires: ["items"],
+    inEveryPlan: true,
+    offUntilInstalled: true,
   },
   {
     key: "orders",
@@ -504,6 +541,26 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     ],
   },
   {
+    /**
+     * Reservations (owner, 5 Dec 2026 — Phase 0 B, src/lib/reservations): tables, rooms, chairs and courts, booked by time
+     * slot or by the night, on a public page or by the desk. An industry module: free in every plan (the suggested split,
+     * a proposal) but off until a workspace installs it from Settings › Marketplace, so a B2B workspace never sees it.
+     */
+    key: "reservations",
+    label: "Reservations",
+    description:
+      "Tables, rooms, chairs and courts booked by time slot or by the night: a public page guests reserve on and change or cancel from, a day view by table for the desk, seating, no-shows and a waitlist, reminders, deposits, and the covers you served each day.",
+    navGroup: "Front desk",
+    viewPermission: "reservations.view",
+    inEveryPlan: true,
+    offUntilInstalled: true,
+    navItems: [
+      { href: "/reservations", label: "Reservations", icon: CalendarDays, permission: "reservations.view" },
+      { href: "/reservations/list", label: "All reservations", icon: ListChecks, permission: "reservations.view" },
+      { href: "/reservations/setup", label: "Tables & pages", icon: SlidersHorizontal, permission: "reservations.setup" },
+    ],
+  },
+  {
     key: "engagement",
     label: "Speak Up & Forms",
     description:
@@ -685,6 +742,28 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     ],
   },
   {
+    /**
+     * Loyalty & offers (Phase 0 C, 5 Dec 2026 — src/lib/loyalty): points on paid bills redeemed on the next, coupons and
+     * rewards with limits, birthday and anniversary codes through Automate, and referrals — for a café, a salon, a shop.
+     * Waits to be installed from Settings › Marketplace, and comes only with a plan that lists it or its add-on: a reseller
+     * on Deskzo One sees nothing of it. The loyalty *tiers* (Settings › Customer loyalty) are Companies' and stay as they are.
+     */
+    key: "loyalty",
+    requires: ["sales_documents"],
+    label: "Loyalty & offers",
+    description:
+      "Points on every paid bill, redeemed as money off the next; coupons and rewards with dates and limits on uses; birthday and anniversary offers sent through Automate; and points for referring a friend. Walk-in customers and companies alike.",
+    navGroup: "Marketing",
+    viewPermission: "loyalty.view",
+    offUntilInstalled: true,
+    soldSeparately: true,
+    navItems: [
+      { href: "/loyalty", label: "Loyalty", icon: Gift, permission: "loyalty.view" },
+      { href: "/loyalty/offers", label: "Coupons & rewards", icon: TicketPercent, permission: "loyalty.view" },
+      { href: "/loyalty/settings", label: "Loyalty settings", icon: SlidersHorizontal, permission: "loyalty.manage" },
+    ],
+  },
+  {
     key: "wins",
     label: "Sales Wins",
     description:
@@ -715,11 +794,12 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   {
     // Deskzo Sites (owner, 4 Dec 2026 — docs/notes/sites-plan-review.md, src/lib/sites): the business's own
     // website, made from a design in the catalogue, edited here and published to its own address.
+    // A section of its own, not under Marketing (owner, 6 Dec 2026): the website's admin grows there.
     key: "site",
     label: "Website",
     description:
       "Your business's website, made from a design for your industry: edit its pages, words and colours, see it on a phone, publish it, and go back to an earlier version whenever you need to.",
-    navGroup: "Marketing",
+    navGroup: "Website",
     navItems: [{ href: "/site", label: "Website", icon: Globe, permission: ["site.edit", "site.publish"] }],
   },
   {
@@ -868,6 +948,8 @@ export const NAV_GROUP_ORDER = [
   "Sales",
   "Prospecting",
   "Marketing",
+  // The business's own website (owner, 6 Dec 2026), after Marketing rather than inside it.
+  "Website",
   "Support",
   "Renewals",
   "Partners",

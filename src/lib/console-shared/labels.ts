@@ -998,6 +998,7 @@ export function auditSummary(action: string, detail: unknown, clock: Clock): str
         `seats ${limitText(d.seats)}`,
         `AI credits ${limitText(d.copilotTokens)}`,
         "customDomains" in d ? `custom domains ${limitText(d.customDomains)}` : null,
+        "websites" in d ? `websites ${limitText(d.websites)}` : null,
         "storageMb" in d ? `storage ${typeof d.storageMb === "number" ? storageAmount(d.storageMb) : "from plans"}` : null,
       ]);
     case "tenant.storage-measure":

@@ -189,6 +189,8 @@ export const ROLE_PRESETS: RolePreset[] = [
     // Not assets.manage (owner, 9 Oct 2026): it includes seeing licence keys, so it is the lead's.
     permissions: [...ACCOUNT_VIEWS, ...EVERY_PROFILE, "meetings.schedule",
       "visitors.view",
+      "reservations.view",
+      "reservations.manage",
       "vault.use","tickets.create", "assets.viewAll", "feedback.request", "contacts.viewRestricted", "companies.viewAll", "inbox.view"],
   },
   {
@@ -226,6 +228,9 @@ export const ROLE_PRESETS: RolePreset[] = [
       // The lead calls a customer about any ticket, not only their own (owner, 3 Dec 2026).
       "tickets.callAny",
       "visitors.view",
+      // The front desk's reservations (owner, 5 Dec 2026): taking them and seating guests.
+      "reservations.view",
+      "reservations.manage",
       "companies.viewAll",
       "tickets.create",
       "tasks.delete",
@@ -558,6 +563,10 @@ export const ROLE_PRESETS: RolePreset[] = [
       "companies.changeRole",
       "pipeline.manage",
       "booking.manage",
+      // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the desk's work and the tables and pages behind it.
+      "reservations.view",
+      "reservations.manage",
+      "reservations.setup",
       // The website (Deskzo Sites, owner 4 Dec 2026): editing it and putting it live.
       "site.edit",
       "site.publish",
@@ -587,6 +596,10 @@ export const ROLE_PRESETS: RolePreset[] = [
       "marketing.viewAll",
       "forms.create",
       "forms.manageAll",
+      // Loyalty & offers (Phase 0 C): the programme's rates, coupons and rewards are a marketing manager's.
+      "loyalty.view",
+      "loyalty.redeem",
+      "loyalty.manage",
       "feedback.request",
       "feedback.viewAll",
       "contacts.viewRestricted",

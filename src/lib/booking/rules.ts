@@ -86,7 +86,11 @@ export function checkBookingPage(input: BookingPageInput): string | null {
 }
 
 export type Busy = { start: Date; end: Date };
-export type SlotRules = { hours: WeekHours; durationMinutes: number; bufferMinutes: number; minNoticeHours: number; daysAhead: number };
+/**
+ * `stepMinutes`: how often a slot may start — left out, every half hour or every duration when shorter, as booking pages
+ * always have. Reservations (src/lib/reservations/rules.ts) set their own: a table every 15 minutes.
+ */
+export type SlotRules = { hours: WeekHours; durationMinutes: number; bufferMinutes: number; minNoticeHours: number; daysAhead: number; stepMinutes?: number };
 
 const MINUTE = 60_000;
 
@@ -110,7 +114,7 @@ export function openSlots(rules: SlotRules, busy: Busy[], clock: Clock, now: Dat
     const weekday = (p.weekday === 0 ? "7" : String(p.weekday)) as keyof WeekHours;
     for (const [from, to] of rules.hours[weekday] ?? []) {
       const end = clock.at(p.year, p.month, p.day, Number(to.slice(0, 2)), Number(to.slice(3, 5))).getTime();
-      for (let m = minutesOf(from); ; m += stepOf(rules.durationMinutes)) {
+      for (let m = minutesOf(from); ; m += rules.stepMinutes ?? stepOf(rules.durationMinutes)) {
         const start = clock.at(p.year, p.month, p.day, Math.floor(m / 60), m % 60).getTime();
         if (start + duration > end) break;
         if (start < earliest) continue;

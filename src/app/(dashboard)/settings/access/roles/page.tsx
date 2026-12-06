@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { listRolesForScreen } from "@/actions/role";
 import { getPermissionMatrix } from "@/actions/permission";
+import { permissionsWaitingInstall } from "@/lib/staff/not-installed";
 import { currentUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { can } from "@/lib/authz/resolve";
@@ -23,7 +24,7 @@ export default async function AccessControlRolesPage() {
   const viewer = await currentUser();
   if (!viewer || !(await can(viewer.id, "permissions.view"))) notFound();
 
-  const [mayManage, viewerRow, roleRows, people, superAdmins, matrix, lastChange] = await Promise.all([
+  const [mayManage, viewerRow, roleRows, people, superAdmins, matrix, lastChange, waiting] = await Promise.all([
     can(viewer.id, "permissions.manage"),
     db.user.findUnique({ where: { id: viewer.id }, select: { isSuperAdmin: true } }),
     listRolesForScreen(),
@@ -33,6 +34,7 @@ export default async function AccessControlRolesPage() {
     getPermissionMatrix(),
     // When each role was last changed: its newest row in the permission history.
     db.permissionChange.groupBy({ by: ["subjectRole"], where: { subjectType: "ROLE", subjectRole: { not: null } }, _max: { createdAt: true } }),
+    permissionsWaitingInstall(),
   ]);
 
   const newest = lastChange.flatMap((c) => (c.subjectRole && c._max.createdAt ? [{ subjectRole: c.subjectRole, createdAt: c._max.createdAt }] : []));
@@ -44,8 +46,9 @@ export default async function AccessControlRolesPage() {
   const holders = new Map<string, { id: string; name: string }[]>();
   for (const p of people) holders.set(p.role, [...(holders.get(p.role) ?? []), { id: p.id, name: p.name }]);
 
-  // What a role grants, the menu sections apart: they decide the menu, not what can be done.
-  const permissions = matrix.filter((p) => !isSectionKey(p.key));
+  // What a role grants, the menu sections apart: they decide the menu, not what can be done — and not a module this
+  // workspace hasn't installed from the Marketplace (src/lib/staff/not-installed.ts).
+  const permissions = matrix.filter((p) => !isSectionKey(p.key) && !waiting.has(p.key));
   const moduleOf = new Map(
     permissions.map((p) => {
       const def = getPermissionDefinition(p.key);

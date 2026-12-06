@@ -50,6 +50,8 @@ export const ADD_ON_PLAN_KEYS: Record<AddOnKey, string> = {
   inbox: "addon-customer-inbox",
   connect: "addon-connect",
   storage: "addon-storage",
+  // Loyalty & offers (Phase 0 C): priced by staff in the console's price book, as every plan is once made.
+  loyalty: "addon-loyalty",
 };
 
 /**
@@ -96,7 +98,7 @@ export function signupPlanKey(choice: { invitePlan: string | null; productPlan: 
 
 
 /** A plan as the catalogue makes it: every field given. */
-export type CataloguePlan = Required<Omit<PlanInput, "customDomains" | "storageMb">> & { storageMb?: number | null };
+export type CataloguePlan = Required<Omit<PlanInput, "customDomains" | "websites" | "storageMb">> & { storageMb?: number | null };
 
 /** The plans the catalogue makes, in the order they are listed for sale. */
 export function productCatalogue(): CataloguePlan[] {

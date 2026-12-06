@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
 import { listRolesForScreen } from "@/actions/role";
 import { getPermissionMatrix } from "@/actions/permission";
+import { permissionsWaitingInstall } from "@/lib/staff/not-installed";
 import { roleAccessLevels } from "@/actions/access-levels";
 import { currentUser } from "@/lib/session";
 import { db } from "@/lib/db";
@@ -47,7 +48,9 @@ export default async function RoleWizardPage({ searchParams }: { searchParams: P
     );
   }
 
-  const [roleRows, matrix] = await Promise.all([listRolesForScreen(), getPermissionMatrix()]);
+  // A module this workspace hasn't installed from the Marketplace has no permissions here (src/lib/staff/not-installed.ts).
+  const [roleRows, everything, waiting] = await Promise.all([listRolesForScreen(), getPermissionMatrix(), permissionsWaitingInstall()]);
+  const matrix = everything.filter((p) => !waiting.has(p.key));
   const roles = roleRows.ok ? roleRows.data : [];
   const roleName = new Map(roles.map((r) => [r.key, r.name]));
   const labels = Object.fromEntries(matrix.map((p) => [p.key, p.label]));

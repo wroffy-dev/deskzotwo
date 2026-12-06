@@ -75,6 +75,12 @@ export type PlanInput = {
    */
   customDomains?: number | null;
   /**
+   * Websites (Deskzo Sites) for each unit (null: no limit on an edition or internal plan). Left out: a plan being
+   * changed keeps its own, and a new one starts with 1 for an edition, none for an add-on or bundle, no limit for an
+   * internal plan.
+   */
+  websites?: number | null;
+  /**
    * Storage for the workspace's files, in MB, for each unit (src/lib/platform/entitlements.ts `storageFrom`; null: no
    * limit on an edition or internal plan, nothing from an add-on or bundle). Left out: a plan being changed keeps its
    * own, and a new one starts with none set — no limit on an edition.
@@ -164,6 +170,8 @@ export type CheckedPlan = {
     copilotTokens: number | null;
     /** Undefined: not given — see `savedCustomDomains`. */
     customDomains?: number | null;
+    /** Undefined: not given — see `savedWebsites`. */
+    websites?: number | null;
     /** Undefined: not given — the plan keeps its own (a new one has none). */
     storageMb?: number | null;
     /** As given — or, left out, the plan's own (`existing` in `checkPlanInput`). */
@@ -182,6 +190,16 @@ export function savedCustomDomains(data: Pick<CheckedPlan["data"], "kind" | "cus
   if (data.customDomains !== undefined) return data.customDomains;
   if (existing) return existing.customDomains;
   return data.kind === "INTERNAL" ? null : 0;
+}
+
+/**
+ * The websites a plan is saved with: as given; or, left out, what the plan has now — and for a new plan the one
+ * every edition includes, none for an add-on or bundle, or no limit when it is internal.
+ */
+export function savedWebsites(data: Pick<CheckedPlan["data"], "kind" | "websites">, existing: { websites: number | null } | null): number | null {
+  if (data.websites !== undefined) return data.websites;
+  if (existing) return existing.websites;
+  return data.kind === "INTERNAL" ? null : data.kind === "EDITION" ? 1 : 0;
 }
 
 /** A plan's key as the save reads it. */
@@ -224,6 +242,7 @@ export function checkPlanInput(input: PlanInput, existing?: { productKey: string
   const seats = limitOf(input.seats, "Seats");
   const copilotTokens = limitOf(input.copilotTokens, "AI credits");
   const customDomains = input.customDomains === undefined ? undefined : limitOf(input.customDomains, "Custom domains");
+  const websites = input.websites === undefined ? undefined : limitOf(input.websites, "Websites");
   const storageMb = input.storageMb === undefined ? undefined : limitOf(input.storageMb, "Storage");
   const automation = input.automation === undefined ? undefined : automationLimitsOf(input.automation);
   const isDefault = !!input.isDefault;
@@ -238,6 +257,7 @@ export function checkPlanInput(input: PlanInput, existing?: { productKey: string
     seats,
     copilotTokens,
     ...(customDomains === undefined ? {} : { customDomains }),
+    ...(websites === undefined ? {} : { websites }),
     ...(storageMb === undefined ? {} : { storageMb }),
     productKey,
     isDefault,
@@ -257,20 +277,21 @@ export async function savePlan(input: PlanInput, actor: string): Promise<{ id: s
   const plan = await controlDb().$transaction(async (tx) => {
     const existing = await tx.plan.findUnique({
       where: { key },
-      select: { id: true, kind: true, customDomains: true, automationWorkflows: true, automationSteps: true, automationHistoryDays: true, automationConnectors: true },
+      select: { id: true, kind: true, customDomains: true, websites: true, automationWorkflows: true, automationSteps: true, automationHistoryDays: true, automationConnectors: true },
     });
     if (existing?.kind === "INTERNAL" && input.kind !== "INTERNAL") throw new PlanRefused(PLAN_REFUSALS.internalStaysInternal);
     if (isDefault) await tx.plan.updateMany({ where: { isDefault: true, NOT: { key } }, data: { isDefault: false } });
     const customDomains = savedCustomDomains(data, existing);
+    const websites = savedWebsites(data, existing);
     const automation = savedAutomation(input.kind, given, existing);
-    const row = { ...data, customDomains, ...automationColumns(automation) };
+    const row = { ...data, customDomains, websites, ...automationColumns(automation) };
     const saved = await tx.plan.upsert({ where: { key }, create: { key, ...row }, update: row, select: { id: true } });
     await tx.planModule.deleteMany({ where: { planId: saved.id } });
     if (!allModules && modules.length) await tx.planModule.createMany({ data: modules.map((moduleKey) => ({ planId: saved.id, moduleKey })) });
     await audit(
       actor,
       existing ? "plan.update" : "plan.create",
-      { key, name, kind: input.kind, productKey, modules: allModules ? "all" : modules, countries, seats, copilotTokens, customDomains, ...(data.storageMb === undefined ? {} : { storageMb: data.storageMb }), automation, isDefault },
+      { key, name, kind: input.kind, productKey, modules: allModules ? "all" : modules, countries, seats, copilotTokens, customDomains, websites, ...(data.storageMb === undefined ? {} : { storageMb: data.storageMb }), automation, isDefault },
       undefined,
       tx,
     );
@@ -504,26 +525,28 @@ export const automationOverrideColumns = (limits: AutomationLimits) => ({
 });
 
 /**
- * Seats, AI credits, custom domains, storage and Automate's limits for one workspace, in place of what its
- * plans add up to (null: the plans). `customDomains`, `storageMb` or `automation` left out (undefined) keeps the
- * override it has.
+ * Seats, AI credits, custom domains, websites, storage and Automate's limits for one workspace, in place of what its
+ * plans add up to (null: the plans). `customDomains`, `websites`, `storageMb` or `automation` left out (undefined)
+ * keeps the override it has.
  */
 export async function setLimitOverrides(
   tenantId: string,
-  input: { seats: unknown; copilotTokens: unknown; customDomains?: unknown; storageMb?: unknown; automation?: { [K in keyof AutomationLimits]?: unknown } },
+  input: { seats: unknown; copilotTokens: unknown; customDomains?: unknown; websites?: unknown; storageMb?: unknown; automation?: { [K in keyof AutomationLimits]?: unknown } },
   actor: string,
 ): Promise<void> {
   const seatOverride = limitOf(input.seats, "Seats");
   const copilotTokenOverride = limitOf(input.copilotTokens, "AI credits");
   const keepDomains = input.customDomains === undefined;
   const customDomainOverride = keepDomains ? undefined : limitOf(input.customDomains, "Custom domains");
+  const keepWebsites = input.websites === undefined;
+  const websiteOverride = keepWebsites ? undefined : limitOf(input.websites, "Websites");
   const keepStorage = input.storageMb === undefined;
   const storageOverrideMb = keepStorage ? undefined : limitOf(input.storageMb, "Storage");
   const automation = input.automation === undefined ? undefined : automationLimitsOf(input.automation);
   const saved = await controlDb().tenant.update({
     where: { id: tenantId },
-    data: { seatOverride, copilotTokenOverride, ...(keepDomains ? {} : { customDomainOverride }), ...(keepStorage ? {} : { storageOverrideMb }), ...(automation ? automationOverrideColumns(automation) : {}) },
-    select: { customDomainOverride: true, storageOverrideMb: true, automationWorkflowOverride: true, automationStepOverride: true, automationHistoryOverride: true, automationConnectorOverride: true },
+    data: { seatOverride, copilotTokenOverride, ...(keepDomains ? {} : { customDomainOverride }), ...(keepWebsites ? {} : { websiteOverride }), ...(keepStorage ? {} : { storageOverrideMb }), ...(automation ? automationOverrideColumns(automation) : {}) },
+    select: { customDomainOverride: true, websiteOverride: true, storageOverrideMb: true, automationWorkflowOverride: true, automationStepOverride: true, automationHistoryOverride: true, automationConnectorOverride: true },
   });
   await audit(
     actor,
@@ -532,6 +555,7 @@ export async function setLimitOverrides(
       seats: seatOverride,
       copilotTokens: copilotTokenOverride,
       customDomains: saved.customDomainOverride,
+      websites: saved.websiteOverride,
       storageMb: saved.storageOverrideMb,
       automation: {
         workflows: saved.automationWorkflowOverride,

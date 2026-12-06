@@ -496,7 +496,7 @@ export async function consoleSetModuleOverride(tenantId: string, moduleKey: stri
 type LimitText = string | number | null;
 
 /**
- * `customDomains`, `storageMb` or `automation` left out keeps that override as it is. Storage is in whole MB — the
+ * `customDomains`, `websites`, `storageMb` or `automation` left out keeps that override as it is. Storage is in whole MB — the
  * dialog takes GB and sends MB (src/lib/console-shared/storage.ts `mbOfGbText`).
  */
 export async function consoleSetLimitOverrides(
@@ -505,6 +505,7 @@ export async function consoleSetLimitOverrides(
     seats: LimitText;
     copilotTokens: LimitText;
     customDomains?: LimitText;
+    websites?: LimitText;
     storageMb?: LimitText;
     automation?: { workflows: LimitText; steps: LimitText; historyDays: LimitText; connectors: LimitText };
   },
@@ -517,6 +518,7 @@ export async function consoleSetLimitOverrides(
         seats: given.seats ?? null,
         copilotTokens: given.copilotTokens ?? null,
         ...("customDomains" in given && given.customDomains !== undefined ? { customDomains: given.customDomains } : {}),
+        ...("websites" in given && given.websites !== undefined ? { websites: given.websites } : {}),
         ...("storageMb" in given && given.storageMb !== undefined ? { storageMb: given.storageMb } : {}),
         ...("automation" in given && given.automation && typeof given.automation === "object" ? { automation: given.automation } : {}),
       },

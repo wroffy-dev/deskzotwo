@@ -8,13 +8,30 @@ import { whatsappUseDefinition, type UseKey } from "@/lib/whatsapp-uses/catalogu
  * Each use has the values its WhatsApp twin has (src/lib/whatsapp-uses/catalogue.ts), in the same order. A template's
  * `##variables##` are filled with them in the order the variables first appear in its words — so a template may use the
  * first few values, never more than there are. Pure.
+ *
+ * Customer messages (owner, 5 Dec 2026 — Phase 0 D): a consumer business's own — bookings, deposits, orders, points,
+ * memberships and fees — as SMS too, each shown once the module that sends it is installed (its WhatsApp twin's
+ * `modules`). In India each needs its words registered on DLT (TRAI) under the business's sender, as a transactional or
+ * service-implicit template; the samples are written to pass as one.
  */
 
-export const SMS_USE_KEYS = ["remind.renewal", "remind.payment", "remind.appointment"] as const satisfies readonly UseKey[];
+export const SMS_USE_KEYS = [
+  "remind.renewal",
+  "remind.payment",
+  "remind.appointment",
+  "booking.confirmed",
+  "booking.reminder",
+  "booking.cancelled",
+  "deposit.received",
+  "order.ready",
+  "points.earned",
+  "membership.expiring",
+  "fee.due",
+] as const satisfies readonly UseKey[];
 export type SmsUseKey = (typeof SMS_USE_KEYS)[number];
 export const isSmsUseKey = (v: unknown): v is SmsUseKey => typeof v === "string" && (SMS_USE_KEYS as readonly string[]).includes(v);
 
-export type SmsUseDefinition = { key: SmsUseKey; label: string; description: string; values: readonly string[]; sample: string };
+export type SmsUseDefinition = { key: SmsUseKey; label: string; description: string; values: readonly string[]; sample: string; modules?: readonly string[] };
 
 const SAMPLES: Record<SmsUseKey, { description: string; sample: string }> = {
   "remind.renewal": {
@@ -29,11 +46,44 @@ const SAMPLES: Record<SmsUseKey, { description: string; sample: string }> = {
     description: "Before a meeting booked from a booking page, to the phone number the guest gave, at the hours you choose.",
     sample: "Dear ##name##, a reminder of your ##meeting## on ##when## with ##host##. - YOURCO",
   },
+  // Customer messages (Phase 0 D).
+  "booking.confirmed": {
+    description: "When a table, room or court is booked, to the phone number the guest gave.",
+    sample: "Dear ##name##, your booking for ##what## on ##when## at ##business## is confirmed. Change or cancel: ##link## - YOURCO",
+  },
+  "booking.reminder": {
+    description: "Before a booking, to the phone number the guest gave.",
+    sample: "Dear ##name##, a reminder of your booking for ##what## on ##when## at ##business##. Change or cancel: ##link## - YOURCO",
+  },
+  "booking.cancelled": {
+    description: "When a booking is cancelled, with what is refunded of a deposit.",
+    sample: "Dear ##name##, your booking for ##what## on ##when## at ##business## is cancelled. Refund: ##refund## - YOURCO",
+  },
+  "deposit.received": {
+    description: "When a deposit or advance is paid, as its receipt.",
+    sample: "Dear ##name##, we have received your deposit of ##amount## for ##purpose##. Receipt ##receipt## from ##business##. - YOURCO",
+  },
+  "order.ready": {
+    description: "When an order for pickup is ready.",
+    sample: "Dear ##name##, your order ##order## is ready. Collect it from ##place## at ##business##. - YOURCO",
+  },
+  "points.earned": {
+    description: "When a paid bill earns loyalty points, with the new balance.",
+    sample: "Dear ##name##, you earned ##points## points on bill ##bill##. Your balance is ##balance## points at ##business##. - YOURCO",
+  },
+  "membership.expiring": {
+    description: "Before a membership or package ends, with the link to renew it.",
+    sample: "Dear ##name##, your ##plan## ends on ##date##, in ##days## days. Renew: ##link## - YOURCO",
+  },
+  "fee.due": {
+    description: "Before a fee or an instalment is due, to whoever pays it.",
+    sample: "Dear ##name##, the fee for ##student## (##purpose##) of ##amount## is due on ##date##. Pay online: ##link## - YOURCO",
+  },
 };
 
 export const SMS_USES: readonly SmsUseDefinition[] = SMS_USE_KEYS.map((key) => {
   const twin = whatsappUseDefinition(key);
-  return { key, label: twin.label, values: twin.values, ...SAMPLES[key] };
+  return { key, label: twin.label, values: twin.values, ...(twin.modules ? { modules: twin.modules } : {}), ...SAMPLES[key] };
 });
 
 export const smsUseDefinition = (key: SmsUseKey): SmsUseDefinition => SMS_USES.find((u) => u.key === key)!;

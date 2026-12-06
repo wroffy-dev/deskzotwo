@@ -8,6 +8,7 @@ import {
   ConciergeBell,
   FileSpreadsheet,
   FolderKanban,
+  Globe,
   Handshake,
   Laptop,
   LayoutDashboard,
@@ -263,7 +264,7 @@ export function buildNavigation(access: NavAccess): VisibleNavSection[] {
 const ITEM_ORDER: Partial<Record<string, readonly string[]>> = {
   "My work": ["/notifications", "/approvals", "/tasks", "/help-desk", "/calendar", "/chat", "/notes"],
   Sales: ["/leads", "/contacts", "/companies", "/customers", "/forecast", "/wins", "/booking-pages", "/companies/duplicates", "/mail-log"],
-  Marketing: ["/marketing", "/marketing/send", "/marketing/journeys", "/marketing/forms", "/marketing/templates", "/marketing/audiences", "/marketing/lists", "/marketing/suppressions"],
+  Marketing: ["/marketing", "/marketing/send", "/marketing/journeys", "/marketing/forms", "/loyalty", "/loyalty/offers", "/loyalty/settings", "/marketing/templates", "/marketing/audiences", "/marketing/lists", "/marketing/suppressions"],
   Support: ["/tickets", "/tickets/inbox", "/inbox", "/customer-requests", "/feedback", "/customer-portal", "/tickets/load", "/inbox/reports", "/feedback/mine"],
   People: [
     "/people/overview", "/people/me", "/people", "/people/attendance", "/people/shifts", "/people/leave", "/people/reviews", "/people/learning", "/people/insurance", "/people/referrals", "/expenses", "/people/payroll", "/people/hiring", "/people/letters",
@@ -333,6 +334,7 @@ const GROUP_ICONS: Record<(typeof NAV_GROUP_ORDER)[number] | "Reports" | "Admini
   Sales: Handshake,
   Prospecting: Telescope,
   Marketing: Megaphone,
+  Website: Globe,
   Support: LifeBuoy,
   Renewals: CalendarClock,
   Partners: Network,
@@ -369,6 +371,8 @@ const GROUP_HEADINGS: Record<(typeof NAV_GROUP_ORDER)[number] | "Reports" | "Adm
   Sales: "CRM",
   Prospecting: "CRM",
   Marketing: "CRM",
+  // The website, the first place many customers meet the business (owner, 6 Dec 2026).
+  Website: "CRM",
   Support: "CRM",
   Renewals: "CRM",
   Partners: "CRM",

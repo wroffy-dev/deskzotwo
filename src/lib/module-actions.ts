@@ -91,6 +91,9 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   // The studio editor of a version-2 website (/site/editor) and "Build a website like this" (/site/start).
   "site-studio.ts": ["site"],
   "booking-public.ts": "public",
+  // Reservations (src/lib/reservations): the desk's, the setup's, and the public page's and its manage link.
+  "reservations.ts": ["reservations"],
+  "reservations-public.ts": "public",
   "bank.ts": ["accounting"],
   "biometric.ts": ["hr"],
   "books.ts": ["accounting"],
@@ -212,9 +215,14 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "expense.ts": ["expenses"],
   "feedback-public.ts": "public",
   "feedback.ts": ["feedback"],
+  // The Menu page (Phase 0 D, src/lib/digital-menu).
+  "digital-menu.ts": ["digital_menu"],
   "finance.ts": ["accounting"],
   "forecast.ts": ["forecast"],
   "forms.ts": ["forms"],
+  // Loyalty & offers (Phase 0 C — src/lib/loyalty): its own pages, and the panel on a sales invoice (loyalty-bill.ts).
+  "loyalty.ts": ["loyalty"],
+  "loyalty-bill.ts": ["loyalty"],
   "geo.ts": "core",
   "handover.ts": "core",
   "help.ts": "core",
@@ -265,6 +273,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "marketing.ts": ["marketing"],
   "messaging-provider.ts": ["marketing"],
   "module.ts": "core",
+  // Settings › Marketplace: installing and taking away modules, as Settings › Modules switches them (src/lib/marketplace).
+  "marketplace.ts": "core",
   "note.ts": ["notes"],
   "chat.ts": ["chat"],
   "chat-admin.ts": ["chat"],
@@ -410,6 +420,8 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "document-import.ts": ["sales_documents", "purchase_documents"],
   // Which lead a proposal is for: the form's picker and "Link to lead" (src/lib/leads/quotes.ts).
   "document-lead.ts": ["sales_documents"],
+  // Phase 0 A (5 Dec 2026): a walk-in customer found or added by phone, from the new invoice's "Walk-in" option.
+  "walk-ins.ts": ["sales_documents"],
   "transporter.ts": ["sales_documents", "it_assets"],
   "user-photo.ts": "core",
   "user.ts": "core",
@@ -497,6 +509,12 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
  * on an action used outside them that asks for the section.
  */
 export const SHARED_ACTIONS: Record<string, string> = {
+  // The Loyalty & offers panel on a sales invoice (Phase 0 C), shown only where the module is open to the person.
+  "loyalty-bill.ts billLoyaltyView": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts redeemPointsOnBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts applyCodeOnBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts applyRewardOnBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
+  "loyalty-bill.ts removeFromBill": "BillLoyaltyPanel on a sales invoice's page (sales_documents)",
   "lead-unmask.ts unmaskLead": "\"Show\" on the contacts directory, commission parties and a company's page (contacts_library, commission_parties, companies)",
   "order-prices.ts fillMissingPrices": "the side rail's pro-rata tool (RailProrata), in every page's layout",
   "quick-lead.ts quickCreateLead": "the app's layout (CreateMenu)",

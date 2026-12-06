@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { FileText, BellRing } from "lucide-react";
+import { FileText, BellRing, UsersRound } from "lucide-react";
 import { saveWhatsAppUse, type WhatsAppUsesView } from "@/actions/whatsapp-uses";
 import { APPOINTMENT_HOURS, appointmentHours, templateProblem, USES, type UseDefinition } from "@/lib/whatsapp-uses/catalogue";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -13,10 +13,14 @@ import { Button } from "@/components/ui/button";
  * Settings › WhatsApp messages (owner, 28 Nov 2026 — src/lib/whatsapp-uses): what the workspace uses WhatsApp for besides
  * the inbox, each switched on or off by an admin with the Meta-approved template it goes as. Documents and the pay-now
  * link are buttons people press; renewal, payment and appointment reminders go by themselves.
+ *
+ * And a consumer business's customer messages (Phase 0 D — bookings, deposits, orders, points, memberships, fees), each
+ * listed once the module that sends it is installed: the view carries only the uses this workspace has.
  */
 export function WhatsAppUsesSettings({ view: first }: { view: WhatsAppUsesView }) {
   const [view, setView] = useState(first);
-  const group = (g: UseDefinition["group"]) => USES.filter((u) => u.group === g);
+  const group = (g: UseDefinition["group"]) => USES.filter((u) => u.group === g && view.uses.some((s) => s.key === u.key));
+  const customer = group("customers");
   return (
     <div className="space-y-4">
       {!view.ready && (
@@ -62,6 +66,22 @@ export function WhatsAppUsesSettings({ view: first }: { view: WhatsAppUsesView }
           ))}
         </CardContent>
       </Card>
+      {customer.length > 0 && (
+        <Card>
+          <CardHeader className="flex items-center gap-2 text-sm font-medium text-text">
+            <UsersRound className="h-4 w-4 text-brand" aria-hidden="true" />
+            Customer messages
+          </CardHeader>
+          <CardContent className="divide-y divide-line p-0">
+            <p className="px-5 py-3 text-xs text-muted">
+              Sent by the modules they belong to, only to customers who agreed to WhatsApp. Each goes as a template Meta approved in the Utility category.
+            </p>
+            {customer.map((u) => (
+              <UseRow key={u.key} use={u} view={view} onSaved={setView} />
+            ))}
+          </CardContent>
+        </Card>
+      )}
       <p className="text-xs text-subtle">
         Each message goes on the customer&apos;s mail log — and the document&apos;s, for a document — where it shows when WhatsApp says it was delivered and read. Meta charges for each
         conversation a business starts.

@@ -95,7 +95,8 @@ function ApprovalFields({ step, onChange, catalog, data }: { step: ApprovalStep;
 }
 
 function WaitFields({ step, onChange, catalog, data }: { step: WaitStep; onChange: (s: Step) => void; catalog: Catalog; data: DataRef[] }) {
-  const events = catalog.triggers.filter((t) => t.event && t.type !== "webhook");
+  // A module waiting to be installed offers none of its events, except the one this step already waits for.
+  const events = catalog.triggers.filter((t) => t.event && t.type !== "webhook" && (t.offered !== false || t.type === step.event));
   const fields = (catalog.triggers.find((t) => t.type === step.event)?.paths ?? []).map((p) => ({ ref: `event.${p.ref.slice("trigger.".length)}`, label: p.label, group: "The event" }));
   return (
     <div className="space-y-3">
@@ -287,8 +288,11 @@ export function TriggerForm({
   webhook: WebhookView | null;
   demo?: boolean;
 }) {
-  const groups = [...new Set(catalog.triggers.map((t) => t.group))];
   const trigger = draft.trigger;
+  // A module waiting to be installed offers none of its triggers (src/lib/automate/catalog.ts), except the one this
+  // workflow already starts on.
+  const offered = catalog.triggers.filter((t) => t.offered !== false || t.type === trigger.type);
+  const groups = [...new Set(offered.map((t) => t.group))];
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -302,7 +306,7 @@ export function TriggerForm({
         >
           {groups.map((g) => (
             <optgroup key={g} label={g}>
-              {catalog.triggers
+              {offered
                 .filter((t) => t.group === g)
                 .map((t) => (
                   <option key={t.type} value={t.type}>

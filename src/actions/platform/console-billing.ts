@@ -219,6 +219,7 @@ function planInput(input: unknown): PlanInput {
     copilotTokens: limit(i.copilotTokens),
     // Left out: the plan keeps its own — as the save does it.
     ...(i.customDomains === undefined ? {} : { customDomains: limit(i.customDomains) }),
+    ...(i.websites === undefined ? {} : { websites: limit(i.websites) }),
     ...(i.storageMb === undefined ? {} : { storageMb: limit(i.storageMb) }),
     ...(i.automation && typeof i.automation === "object" && !Array.isArray(i.automation)
       ? (({ workflows, steps, historyDays, connectors }: Record<string, unknown>) => ({

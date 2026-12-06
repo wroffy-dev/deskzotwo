@@ -73,9 +73,12 @@ const EXAMPLE = {
   settings: { onError: "stop" },
 };
 
-/** The instructions for drafting, offering only the actions in `available` (those the owner may use). */
-export function draftingSystemPrompt(available: ReadonlySet<string>): string {
-  const triggers = TRIGGERS.map((t) => {
+/**
+ * The instructions for drafting, offering only the actions in `available` (those the owner may use), and no trigger
+ * in `waiting` — those of a module the workspace hasn't installed (src/lib/automate/catalog.ts `triggersWaitingToInstall`).
+ */
+export function draftingSystemPrompt(available: ReadonlySet<string>, waiting: ReadonlySet<string> = new Set()): string {
+  const triggers = TRIGGERS.filter((t) => !waiting.has(t.type)).map((t) => {
     const data = triggerPaths(t.type).map((p) => `${p.ref} (${p.label.toLowerCase()})`);
     return `- ${t.type}: ${t.label}.${data.length ? `\n    data: ${data.join("; ")}` : ""}`;
   }).join("\n");

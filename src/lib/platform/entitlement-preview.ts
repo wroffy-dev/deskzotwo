@@ -22,6 +22,7 @@ import {
   planKeyOf,
   savedAutomation,
   savedCustomDomains,
+  savedWebsites,
   wantedPlans,
   type LiveGateway,
   type PlanInput,
@@ -47,8 +48,8 @@ import type { AutomationLimits } from "@/lib/automate/limits";
 export type EntitlementChange =
   | { plans: { planKey: string; quantity: number }[] }
   | { override: { moduleKey: string; granted: boolean | null } }
-  /** `customDomains`, `storageMb` or `automation` left out keeps the override it has. */
-  | { limits: { seats: number | null; copilotTokens: number | null; customDomains?: number | null; storageMb?: number | null; automation?: AutomationLimits } };
+  /** `customDomains`, `websites`, `storageMb` or `automation` left out keeps the override it has. */
+  | { limits: { seats: number | null; copilotTokens: number | null; customDomains?: number | null; websites?: number | null; storageMb?: number | null; automation?: AutomationLimits } };
 
 export type EntitlementPreview = {
   current: Entitlements;
@@ -59,6 +60,8 @@ export type EntitlementPreview = {
     seats: [number | null, number | null];
     copilotTokens: [number | null, number | null];
     customDomains: [number | null, number | null];
+    /** Websites on Deskzo Sites; null is no limit. */
+    websites: [number | null, number | null];
     /** Storage for the workspace, in MB; null is no limit (or never worked out). */
     storageMb: [number | null, number | null];
     /** Automate's limits; null where they were never worked out (no limit). */
@@ -82,6 +85,7 @@ export type PlanSavePreview = {
   seats: [number | null, number | null];
   copilotTokens: [number | null, number | null];
   customDomains: [number | null, number | null];
+  websites: [number | null, number | null];
   /** Storage in MB: for the workspace on an edition, for each pack on an add-on. Null: no limit, or nothing added. */
   storageMb: [number | null, number | null];
   automation: [AutomationLimits | null, AutomationLimits];
@@ -130,7 +134,7 @@ export async function previewEntitlements(tenantId: string, change: EntitlementC
   const [tenant, subs, overrides, gateway, trialCap, trialCredits] = await Promise.all([
     control.tenant.findUnique({
       where: { id: tenantId },
-      select: { isDefault: true, status: true, country: true, seatOverride: true, copilotTokenOverride: true, customDomainOverride: true, ...LIMIT_OVERRIDES },
+      select: { isDefault: true, status: true, country: true, seatOverride: true, copilotTokenOverride: true, customDomainOverride: true, websiteOverride: true, ...LIMIT_OVERRIDES },
     }),
     control.subscription.findMany({
       where: { tenantId },
@@ -190,10 +194,10 @@ export async function previewEntitlements(tenantId: string, change: EntitlementC
 
     // Given on the live manual subscription — still the free trial, when that is what it is.
     const chosen: EntItem[] = plans.map(
-      ({ key, kind, allModules, seats, copilotTokens, customDomains, modules, automationWorkflows, automationSteps, automationHistoryDays, automationConnectors, storageMb }) => ({
+      ({ key, kind, allModules, seats, copilotTokens, customDomains, websites, modules, automationWorkflows, automationSteps, automationHistoryDays, automationConnectors, storageMb }) => ({
         quantity: wanted.get(key)!,
         trial: !!manual && isFreeTrial(manual),
-        plan: { key, kind, allModules, seats, copilotTokens, customDomains, modules, automationWorkflows, automationSteps, automationHistoryDays, automationConnectors, storageMb },
+        plan: { key, kind, allModules, seats, copilotTokens, customDomains, websites, modules, automationWorkflows, automationSteps, automationHistoryDays, automationConnectors, storageMb },
       }),
     );
     next = entitlementsFrom(ws, [...itemsOf(subs.filter((s) => s !== manual)), ...chosen], overrides);
@@ -222,6 +226,7 @@ export async function previewEntitlements(tenantId: string, change: EntitlementC
     const copilotTokenOverride = limit(change.limits.copilotTokens, "AI credits", tenant.copilotTokenOverride);
     const customDomainOverride =
       change.limits.customDomains === undefined ? tenant.customDomainOverride : limit(change.limits.customDomains, "Custom domains", tenant.customDomainOverride);
+    const websiteOverride = change.limits.websites === undefined ? tenant.websiteOverride : limit(change.limits.websites, "Websites", tenant.websiteOverride);
     const storageOverrideMb = change.limits.storageMb === undefined ? tenant.storageOverrideMb : limit(change.limits.storageMb, "Storage", tenant.storageOverrideMb);
     // Automate's overrides together: one the save would refuse leaves them all as they are.
     const askedAutomation = change.limits.automation;
@@ -237,7 +242,7 @@ export async function previewEntitlements(tenantId: string, change: EntitlementC
             automationConnectorOverride: connectors,
           }))(automationLimitsOf(askedAutomation));
     next = entitlementsFrom(
-      { ...tenant, seatOverride, copilotTokenOverride, customDomainOverride, storageOverrideMb, ...automation, trialSeats: trialCap, trialCredits, extraSeats },
+      { ...tenant, seatOverride, copilotTokenOverride, customDomainOverride, websiteOverride, storageOverrideMb, ...automation, trialSeats: trialCap, trialCredits, extraSeats },
       itemsOf(subs),
       overrides,
     );
@@ -255,6 +260,7 @@ export async function previewEntitlements(tenantId: string, change: EntitlementC
       seats: [current.seats, next.seats],
       copilotTokens: [current.copilotTokens, next.copilotTokens],
       customDomains: [current.customDomains, next.customDomains],
+      websites: [current.websites, next.websites],
       storageMb: [current.storageMb ?? null, next.storageMb ?? null],
       automation: [current.automation ?? null, next.automation ?? null],
     },
@@ -284,6 +290,7 @@ export async function previewPlanSave(input: PlanInput): Promise<PlanSavePreview
       seats: true,
       copilotTokens: true,
       customDomains: true,
+      websites: true,
       storageMb: true,
       automationWorkflows: true,
       automationSteps: true,
@@ -300,6 +307,7 @@ export async function previewPlanSave(input: PlanInput): Promise<PlanSavePreview
   const after = listedModules(data.allModules, modules);
   // Left out of the input: kept as it is, or the default for a new plan — as the save does it.
   const customDomains = savedCustomDomains(data, existing);
+  const websites = savedWebsites(data, existing);
   const automation = savedAutomation(data.kind, given, existing);
   // Left out: the plan keeps its own; a new one has none (src/lib/platform/plans.ts `savePlan`).
   const storageMb = data.storageMb === undefined ? (existing?.storageMb ?? null) : data.storageMb;
@@ -311,6 +319,7 @@ export async function previewPlanSave(input: PlanInput): Promise<PlanSavePreview
     seats: [existing?.seats ?? null, data.seats],
     copilotTokens: [existing?.copilotTokens ?? null, data.copilotTokens],
     customDomains: [existing ? existing.customDomains : null, customDomains],
+    websites: [existing ? existing.websites : null, websites],
     storageMb: [existing?.storageMb ?? null, storageMb],
     automation: [existing ? automationOfPlan(existing) : null, automation],
     losingModules: [],
@@ -324,7 +333,7 @@ export async function previewPlanSave(input: PlanInput): Promise<PlanSavePreview
     control.tenant.count({ where: onPlan }),
     control.tenant.findMany({
       where: onPlan,
-      select: { id: true, slug: true, country: true, seatOverride: true, copilotTokenOverride: true, customDomainOverride: true, ...LIMIT_OVERRIDES },
+      select: { id: true, slug: true, country: true, seatOverride: true, copilotTokenOverride: true, customDomainOverride: true, websiteOverride: true, ...LIMIT_OVERRIDES },
       orderBy: { slug: "asc" },
       take: PREVIEW_WORKSPACES,
     }),
@@ -351,6 +360,7 @@ export async function previewPlanSave(input: PlanInput): Promise<PlanSavePreview
     seats: data.seats,
     copilotTokens: data.copilotTokens,
     customDomains,
+    websites,
     storageMb,
     automationWorkflows: automation.workflows,
     automationSteps: automation.steps,

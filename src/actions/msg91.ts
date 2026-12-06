@@ -7,7 +7,8 @@ import { recordAudit } from "@/lib/audit";
 import { toPlain } from "@/lib/serialize";
 import { countryFeatureAvailable } from "@/lib/modules-access";
 import { integrationOffMessage, integrationSwitchedOn } from "@/lib/integrations/switches";
-import { APPOINTMENT_HOURS } from "@/lib/whatsapp-uses/catalogue";
+import { APPOINTMENT_HOURS, isUseShown } from "@/lib/whatsapp-uses/catalogue";
+import { installedUseModules } from "@/lib/whatsapp-uses/server";
 import { listTemplates, templateDetail, type Msg91Template, type Msg91TemplateDetail } from "@/lib/msg91/api";
 import { isSmsUseKey, smsInSentence, smsTemplateProblem, smsUseDefinition, type SmsUseKey } from "@/lib/msg91/uses";
 import { connectMsg91 as connect, disconnectMsg91 as disconnect, msg91Key, msg91Setup, noteMsg91, saveSmsUse, smsUseSettings, type Msg91Setup, type SmsUseSetting } from "@/lib/msg91/server";
@@ -49,6 +50,7 @@ export type SmsSettingsView = {
   provider: SmsProvider;
   /** The company's Twilio account, as far as this page needs it. */
   twilio: { connected: boolean; switchedOn: boolean; sender: string | null };
+  /** The uses this workspace has: a customer message only where its module is installed. */
   uses: SmsUseSetting[];
   /** The account's templates, read from MSG91 now; null when it isn't connected or couldn't be read. */
   templates: Msg91Template[] | null;
@@ -59,15 +61,17 @@ export type SmsSettingsView = {
 export async function smsSettings(): Promise<ActionResult<SmsSettingsView>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  const [setup, switchedOn, uses, provider, twilio, twilioOn] = await Promise.all([
+  const [setup, switchedOn, all, provider, twilio, twilioOn, installed] = await Promise.all([
     msg91Setup(),
     integrationSwitchedOn("msg91"),
     smsUseSettings(),
     smsProvider(),
     twilioSetup(),
     integrationSwitchedOn("twilio"),
+    installedUseModules(),
   ]);
-  if (!uses) return { ok: false, error: "This workspace's database is being updated — try again shortly." };
+  if (!all) return { ok: false, error: "This workspace's database is being updated — try again shortly." };
+  const uses = all.filter((u) => isUseShown(smsUseDefinition(u.key), installed));
   let templates: Msg91Template[] | null = null;
   let templatesError: string | null = null;
   const key = setup.connected ? await msg91Key() : null;
@@ -124,6 +128,8 @@ export async function saveSmsUseAction(input: { key: string; enabled: boolean; t
   if ("error" in who) return { ok: false, error: who.error };
   if (!isSmsUseKey(input?.key)) return { ok: false, error: "That isn't something SMS is used for here." };
   const use = smsUseDefinition(input.key);
+  // A customer message of a module that isn't installed here isn't offered, so it isn't switched on either.
+  if (!isUseShown(use, await installedUseModules())) return { ok: false, error: "That isn't something SMS is used for here." };
   const enabled = input.enabled === true;
   const templateId = String(input.templateId ?? "").trim() || null;
   const saved = (await smsUseSettings())?.find((u) => u.key === input.key) ?? null;

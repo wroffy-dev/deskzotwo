@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { findLiveSite } from "@/lib/sites/live-site";
+import { siteLive } from "@/lib/sites/live-blocks";
+import { runAsTenant } from "@/lib/tenancy/resolve";
 import { pageAt } from "@/lib/sites/spec";
 import { productBySlug } from "@/lib/sites/studio/data";
 import { resolvePath } from "@/lib/sites/studio/schema";
@@ -18,6 +20,9 @@ import { StudioSite } from "@/components/sites/studio/site";
  * "site" module. Anything else is a plain 404. A site made in the studio editor (version 2, src/lib/sites/studio/)
  * is drawn by the studio renderer with its search and answer-engine data (src/lib/sites/studio/seo.ts); an older one
  * by the first renderer (src/lib/sites/content.ts liveSpec).
+ *
+ * A business's own blocks (booking, menu, enquiry form) read what they show as the workspace, here, when the page is
+ * drawn (src/lib/sites/live-blocks.ts); one whose module isn't installed is left out.
  */
 
 type Params = { slug: string; path?: string[] };
@@ -34,7 +39,8 @@ const load = cache(async (slug: string, path: string[] | undefined) => {
     return { kind: "studio" as const, site, page: at.page, product };
   }
   const page = pageAt(site.spec, wanted);
-  return page ? { kind: "spec" as const, spec: site.spec, page } : null;
+  if (!page) return null;
+  return { kind: "spec" as const, spec: site.spec, page, blocks: await runAsTenant(site.tenant, () => siteLive(page)) };
 });
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
@@ -56,7 +62,7 @@ export default async function Page({ params }: { params: Promise<Params> }) {
   const { slug, path } = await params;
   const found = await load(slug, path);
   if (!found) notFound();
-  if (found.kind === "spec") return <SiteView spec={found.spec} page={found.page} />;
+  if (found.kind === "spec") return <SiteView spec={found.spec} page={found.page} live={found.blocks} />;
   const { site, page, product } = found;
   const ld = studioJsonLd(site.doc, site.data, page, product, { origin: site.origin });
   return (

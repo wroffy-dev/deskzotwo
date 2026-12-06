@@ -145,7 +145,7 @@ function demoTenant(): Tenant {
     keyBundleCipher: null,
     country: "IN",
     timezone: clock.zone,
-    entitlements: { v: 1, all: true, modules: [], seats: null, copilotTokens: null, customDomains: null, plans: [] },
+    entitlements: { v: 1, all: true, modules: [], seats: null, copilotTokens: null, customDomains: null, websites: null, plans: [] },
     holdReason: null,
   };
 }

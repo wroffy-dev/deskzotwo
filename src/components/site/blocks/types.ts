@@ -420,6 +420,60 @@ export type HelpIndexProps = {
   emptyText: string;
 };
 
+// ─── A business's own website only (Deskzo Sites, Phase 0 D, 5 Dec 2026) ────────────────────────
+// Kept out of deskzo.com's own CMS (`CMS_BLOCK_TYPES`): each draws on the workspace's records when the page is shown,
+// and hides itself where the module behind it isn't installed (src/lib/sites/block-modules.ts).
+
+/**
+ * Booking a table, a court or a room: a button to, or the page itself framed from, the workspace's public reservation
+ * page `/reserve/<page>` on its own CRM address (Reservations, Phase 0 B). The Sites address only answers reads, so a
+ * booking is never taken on it.
+ */
+export type BookingProps = SectionHead & {
+  /** The reservation page's address, `/reserve/<page>`. Empty: the workspace's first one. */
+  page?: string;
+  /** A button to the page, or the page in a frame here. */
+  display?: "button" | "embed";
+  /** The button's words ("Book a table"). */
+  label?: string;
+  note?: string;
+};
+
+/**
+ * A view-only menu: the items put on the Digital menu (src/lib/digital-menu), by category, with veg, non-veg or egg,
+ * prices, and what is sold out. Read when the page is shown; the block holds no item.
+ */
+export type MenuProps = SectionHead & {
+  /** Only these item categories, in this order. Empty: every category on the menu. */
+  categories?: string[];
+  /**
+   * Prices left off. Said as "hide", not "show": a check keeps only a ticked box (src/lib/cms/validate.ts), so an
+   * unticked "show" would be lost on saving and the prices shown again.
+   */
+  hidePrices?: boolean;
+  /** Sold-out dishes left out; otherwise they show, marked sold out. */
+  hideSoldOut?: boolean;
+  note?: string;
+};
+
+/** Memberships, packages or courses, written here — a static list until a Memberships module holds them. */
+export type PlansProps = SectionHead & {
+  items: { name: string; price: string; period?: string; features?: string[]; highlight?: boolean; link?: SiteLink }[];
+  note?: string;
+};
+
+/**
+ * An enquiry: one of the workspace's own forms (Forms & Events), whose answers make leads as they always do. Framed
+ * from, or a button to, its public page `/forms/<form>` on the workspace's CRM address.
+ */
+export type EnquiryFormProps = SectionHead & {
+  /** The form's address, `/forms/<form>`. */
+  form: string;
+  display?: "embed" | "button";
+  label?: string;
+  note?: string;
+};
+
 export type BlockPropsMap = {
   hero: HeroProps;
   pageHeader: PageHeaderProps;
@@ -454,6 +508,10 @@ export type BlockPropsMap = {
   aiTeam: AiTeamProps;
   liveDemo: LiveDemoProps;
   aiTeamDemo: AiTeamDemoProps;
+  booking: BookingProps;
+  menu: MenuProps;
+  plans: PlansProps;
+  enquiryForm: EnquiryFormProps;
 };
 
 export type BlockType = keyof BlockPropsMap;
@@ -493,10 +551,21 @@ export const BLOCK_TYPES = [
   "aiTeam",
   "liveDemo",
   "aiTeamDemo",
+  "booking",
+  "menu",
+  "plans",
+  "enquiryForm",
 ] as const satisfies readonly BlockType[];
 // Every block type is in the list: this fails to compile if one is added to BlockPropsMap and not here.
 type Assert<T extends true> = T;
 export type EveryBlockTypeListed = Assert<[Exclude<BlockType, (typeof BLOCK_TYPES)[number]>] extends [never] ? true : false>;
+
+/** The blocks only a business's own website has (Deskzo Sites): never offered or accepted on deskzo.com. */
+export const SITE_ONLY_BLOCK_TYPES = ["booking", "menu", "plans", "enquiryForm"] as const satisfies readonly BlockType[];
+export type SiteOnlyBlockType = (typeof SITE_ONLY_BLOCK_TYPES)[number];
+
+/** The blocks deskzo.com's own CMS offers and accepts: every one but the websites' own. */
+export const CMS_BLOCK_TYPES: readonly BlockType[] = BLOCK_TYPES.filter((t) => !(SITE_ONLY_BLOCK_TYPES as readonly string[]).includes(t));
 
 /** One block on a page. `id` is stable across edits (the CMS's key for it). */
 export type SiteBlock = { [K in BlockType]: { id: string; type: K; props: BlockPropsMap[K] } }[BlockType];

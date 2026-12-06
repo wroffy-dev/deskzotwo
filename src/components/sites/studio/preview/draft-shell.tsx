@@ -12,7 +12,7 @@ import { DeviceStage, DeviceSwitch } from "@/components/sites/studio/preview/she
 
 const KEY = "deskzo-preview-device";
 
-export function DraftPreviewShell({ name, live, children }: { name: string; live: number | null; children: ReactNode }) {
+export function DraftPreviewShell({ name, live, editorHref = "/site/editor", children }: { name: string; live: number | null; editorHref?: string; children: ReactNode }) {
   const [device, setDevice] = useState<Device>("desktop");
   useEffect(() => {
     const saved = window.sessionStorage.getItem(KEY);
@@ -30,7 +30,7 @@ export function DraftPreviewShell({ name, live, children }: { name: string; live
   return (
     <div className="fixed inset-0 flex flex-col bg-neutral-200 text-text">
       <header className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-3 py-2 sm:px-4">
-        <a href="/site/editor" className="inline-flex min-h-10 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]">
+        <a href={editorHref} className="inline-flex min-h-10 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)]">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span className="hidden sm:inline">Back to the editor</span>
           <span className="sr-only sm:hidden">Back to the editor</span>

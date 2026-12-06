@@ -70,6 +70,7 @@ import {
   CalendarClock,
   MessageSquareMore,
   BookOpen,
+  Gift,
 } from "lucide-react";
 import { deskzoAppReady } from "@/lib/app/ready";
 import { workspaceCountry, workspacePack } from "@/lib/country-pack";
@@ -233,6 +234,15 @@ export const SETTINGS: SettingsSection[] = [
             description: "Which parts of the app exist. Switching one off hides it everywhere.",
             href: "/settings/modules",
             icon: LayoutGrid,
+            permission: "settings.manage",
+          },
+          {
+            // Owner, 5 Dec 2026: modules by the kind of business they serve, installed or taken away here (src/lib/marketplace).
+            key: "marketplace",
+            label: "Marketplace",
+            description: "Modules for your kind of business — healthcare, salons, food, retail, services and more — installed in a click, and what's on the way.",
+            href: "/settings/marketplace",
+            icon: Store,
             permission: "settings.manage",
           },
           {
@@ -1048,6 +1058,18 @@ export const SETTINGS: SettingsSection[] = [
             module: "visitors",
             external: true,
           },
+          {
+            // Reservations (owner, 5 Dec 2026 — src/lib/reservations): the tables, rooms and courts guests reserve, and
+            // the public pages they reserve on. Only where the module is installed.
+            key: "reservations",
+            label: "Tables & reservation pages",
+            description: "The tables, rooms and courts guests reserve, and the pages they reserve on: hours, slot length, party sizes, waitlist and deposit.",
+            href: "/reservations/setup",
+            icon: CalendarDays,
+            permission: "reservations.setup",
+            module: "reservations",
+            external: true,
+          },
         ],
       },
       {
@@ -1072,6 +1094,17 @@ export const SETTINGS: SettingsSection[] = [
             icon: Star,
             permission: "marketing.manage",
             module: "marketing",
+            external: true,
+          },
+          {
+            // Loyalty & offers (Phase 0 C — src/lib/loyalty): only where it is installed.
+            key: "loyalty",
+            label: "Loyalty & offers",
+            description: "Points for every ₹100 of a paid bill, what a point is worth and when it expires, referrals, and the birthday and anniversary offers.",
+            href: "/loyalty/settings",
+            icon: Gift,
+            permission: "loyalty.manage",
+            module: "loyalty",
             external: true,
           },
         ],

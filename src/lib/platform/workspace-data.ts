@@ -59,6 +59,7 @@ const PLAN_TENANT = {
   seatOverride: true,
   copilotTokenOverride: true,
   customDomainOverride: true,
+  websiteOverride: true,
   storageOverrideMb: true,
   ...AUTOMATION_OVERRIDES,
 } as const satisfies Partial<typeof TENANT_SAFE_SELECT>;
@@ -261,9 +262,13 @@ export type PlanPanel = {
     seats: number | null;
     copilotTokens: number | null;
     customDomains: number | null;
+    /** Websites it may have on Deskzo Sites; null: no limit. */
+    websites: number | null;
     seatOverride: number | null;
     copilotTokenOverride: number | null;
     customDomainOverride: number | null;
+    /** Staff's number of websites in place of the plans'; null: the plans decide. */
+    websiteOverride: number | null;
     /** Deskzo Automate's, as worked out — null where they never were (no limit until they are). */
     automation: AutomationLimits | null;
     /** Its Automate overrides, each null where the plans decide. */
@@ -358,9 +363,11 @@ export async function workspacePlan(tenantId: string, now = new Date()): Promise
       seats: entitlements.seats,
       copilotTokens: entitlements.copilotTokens,
       customDomains: entitlements.customDomains,
+      websites: entitlements.websites,
       seatOverride: tenant.seatOverride,
       copilotTokenOverride: tenant.copilotTokenOverride,
       customDomainOverride: tenant.customDomainOverride,
+      websiteOverride: tenant.websiteOverride,
       automation: entitlements.automation ?? null,
       automationOverride: automationOverrideOf(tenant),
       storageMb: entitlements.storageMb ?? null,

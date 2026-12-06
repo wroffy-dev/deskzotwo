@@ -21,6 +21,9 @@ export type DashboardTab = { key: string; label: string; badge?: number; badges?
  *
  * It runs edge to edge under the header rather than sitting in a card, by taking back the padding
  * the page gives everything else; the numbers below are the page's own padding, negated.
+ *
+ * It clips sideways only (`overflow-x-clip`): the phone's Support card opens below the band, over
+ * the page, and `overflow-hidden` cut it off at the band's edge (owner, 6 Dec 2026).
  */
 export function WelcomeHeader({
   greeting,
@@ -51,7 +54,7 @@ export function WelcomeHeader({
     .join("");
 
   return (
-    <section className="relative -mx-4 -mt-6 mb-6 overflow-hidden border-b border-line bg-surface md:-mx-6 md:-mt-8">
+    <section className="relative -mx-4 -mt-6 mb-6 overflow-x-clip border-b border-line bg-surface md:-mx-6 md:-mt-8">
       {/* The pattern fades out towards the tabs, so they sit on a clean strip and read clearly. */}
       <IconPattern className="pointer-events-none absolute inset-0 h-full w-full text-brand opacity-[0.1] [mask-image:linear-gradient(to_bottom,black_55%,transparent)] dark:opacity-[0.14]" />
 
@@ -85,7 +88,7 @@ export function WelcomeHeader({
                 <Phone className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
                 Support
               </summary>
-              <div className="absolute right-0 z-20 mt-1 w-64 rounded-xl border border-line bg-surface p-3 shadow-lg">
+              <div className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-line bg-surface p-3 shadow-lg">
                 <HelplineCorner helpDesk={helpDesk} />
               </div>
             </details>

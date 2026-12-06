@@ -22,6 +22,7 @@ import { getOrganisation } from "@/lib/organisation";
 import { STILL_THERE } from "@/lib/contacts/left";
 import { withConfirmed } from "@/lib/contacts/unconfirmed";
 import { formatMoney, isBaseCurrency } from "@/lib/currency";
+import { recordDepositLinkPayment } from "@/lib/deposits/record";
 import { documentPath, tradeDocumentLabels } from "@/lib/trade-documents";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { bankCurrencies } from "@/lib/finance/bank-currency";
@@ -50,6 +51,9 @@ import { workspaceClock } from "@/lib/time/workspace";
  *   · A gateway charge (owner, 30 Nov 2026 — src/lib/collect/charges.ts): where an admin sets one, a rupee link adds
  *     that % of what is owed and GST on it, and the charge becomes a draft debit note once paid. With none set, and on
  *     a link in another currency, the link is for exactly what is owed.
+ *   · A deposit's link (owner, 5 Dec 2026 — Phase 0 A, src/lib/deposits): money asked before there's an invoice, made by
+ *     src/lib/deposits/server.ts, with no document. Asked about, swept and closed here like any other; paid, it's
+ *     recorded as the deposit's payment on account (src/lib/deposits/record.ts). Every link with a document is as before.
  */
 
 export const LINK_DAYS = 30;
@@ -204,7 +208,7 @@ export async function payLinkFor(invoiceId: string, by: string | null, depth = 0
 
 /** Records a paid link's payment, once: the claim and the payment are one transaction. Null when another run got there first. */
 async function recordLinkPayment(
-  link: Pick<PaymentLink, "id" | "documentId" | "providerLinkId" | "currency"> & { gateway: { provider: PaymentGatewayProvider; bankAccountId: string | null } },
+  link: Pick<PaymentLink, "id" | "providerLinkId" | "currency"> & { documentId: string; gateway: { provider: PaymentGatewayProvider; bankAccountId: string | null } },
   remote: GatewayLink,
 ): Promise<string | null> {
   const doc = await db.tradeDocument.findUnique({
@@ -358,12 +362,15 @@ export async function confirmLink(linkId: string): Promise<LinkOutcome> {
     return "error";
   }
   if (remote.amountPaid > 0 && (remote.status === "PAID" || remote.status === "PARTIALLY_PAID")) {
+    // A deposit's link (Phase 0 A): no document — recorded, or held, as the deposit's payment.
+    if (link.documentId === null) return (await recordDepositLinkPayment(link.id, remote)) ? "paid" : "error";
+    const forDocument = { ...link, documentId: link.documentId };
     // Paid in a currency other than the one asked (owner, 30 Oct 2026): the amount can't be trusted as the invoice's,
     // so it isn't recorded by itself — held for a person, as a payment nobody can state isn't guessed at.
     if (remote.currency && remote.currency !== link.currency) {
-      return (await holdLinkPayment(link, remote)) ? "paid" : "error";
+      return (await holdLinkPayment(forDocument, remote)) ? "paid" : "error";
     }
-    await recordLinkPayment(link, remote);
+    await recordLinkPayment(forDocument, remote);
     return "paid";
   }
   if (remote.status === "EXPIRED" || remote.status === "CANCELLED") {
@@ -381,7 +388,7 @@ export async function confirmLink(linkId: string): Promise<LinkOutcome> {
  * workspace can't hold it yet (not migrated) — the link stays open and the gateway's answer is noted on it.
  */
 async function holdLinkPayment(
-  link: Pick<PaymentLink, "id" | "documentId" | "currency" | "gatewayId"> & { gateway: { provider: PaymentGatewayProvider } },
+  link: Pick<PaymentLink, "id" | "currency" | "gatewayId"> & { documentId: string; gateway: { provider: PaymentGatewayProvider } },
   remote: GatewayLink,
 ): Promise<boolean> {
   const name = GATEWAY_NAMES[link.gateway.provider];
@@ -463,7 +470,7 @@ export async function retireLink(linkId: string): Promise<LinkOutcome> {
  */
 export async function sweepPayLinks(now: Date = new Date(), limit = 40): Promise<{ checked: number; paid: number; retired: number }> {
   const report = { checked: 0, paid: 0, retired: 0 };
-  let rows: { id: string; documentId: string; amount: unknown }[];
+  let rows: { id: string; documentId: string | null; amount: unknown }[];
   try {
     rows = await db.paymentLink.findMany({
       where: { status: "ACTIVE", OR: [{ checkedAt: null }, { checkedAt: { lt: new Date(now.getTime() - RECHECK_MS) } }] },
@@ -483,6 +490,8 @@ export async function sweepPayLinks(now: Date = new Date(), limit = 40): Promise
       continue;
     }
     if (outcome !== "open") continue;
+    // A deposit's link has no document to have been settled; src/lib/deposits closes it when the deposit is.
+    if (!row.documentId) continue;
     // Against what the link asked before its gateway charge (src/lib/collect/charges.ts).
     const owing = await owedOnDocument(row.documentId);
     const asked = Number(row.amount) - chargeTotal((await chargesFor([row.id])).get(row.id) ?? null);

@@ -8,6 +8,8 @@ import { addMessage } from "@/lib/inbox/server";
 import { whatsappNumber } from "@/lib/marketing/providers/whatsapp";
 import { deliverNow, marketingSettings, resolveRecipients } from "@/lib/marketing/pipeline";
 import { fitValues, inSentence, templateProblem, whatsappUseDefinition, USES, type UseKey, type UseOptions } from "@/lib/whatsapp-uses/catalogue";
+import { getModuleDefinition } from "@/lib/modules";
+import { moduleAvailableForTenant } from "@/lib/modules-access";
 
 /**
  * WhatsApp beyond the inbox (owner, 28 Nov 2026 — src/lib/whatsapp-uses/catalogue.ts): what each use is set to, and the
@@ -26,6 +28,17 @@ import { fitValues, inSentence, templateProblem, whatsappUseDefinition, USES, ty
  */
 
 export type UseSetting = { key: UseKey; enabled: boolean; templateName: string | null; options: UseOptions; saved: boolean };
+
+/**
+ * The modules customer messages belong to (`modules` in the catalogue) that are installed here: in the plan, switched
+ * on, and known to this build — a module still being built isn't, rather than counting as on as an unknown key would.
+ * WhatsApp's and SMS's settings show a customer message only where one of its modules is.
+ */
+export async function installedUseModules(): Promise<Set<string>> {
+  const keys = [...new Set(USES.flatMap((u) => u.modules ?? []))];
+  const on = await Promise.all(keys.map(async (key) => (getModuleDefinition(key) ? moduleAvailableForTenant(key) : false)));
+  return new Set(keys.filter((_, i) => on[i]));
+}
 
 function readOptions(raw: Prisma.JsonValue | null | undefined): UseOptions {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};

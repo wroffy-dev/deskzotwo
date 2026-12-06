@@ -8,6 +8,7 @@ import seedReach from "./reach";
 import seedTasks from "./tasks";
 import seedTaskDepth from "./task-depth";
 import seedPeopleYear from "./people";
+import seedLoyalty from "./loyalty";
 
 /**
  * The coverage seeds (owner, 3 Oct 2026: "data in all the modules and add-ons, every stage and every
@@ -36,6 +37,7 @@ export const COVER_AREAS: CoverArea[] = [
   { key: "finance", label: "Documents, collections, credit, the books and Revenue & Close", seed: seedFinanceCover },
   { key: "crm", label: "Accounts, leads, calls, visits, meetings and custom fields", seed: seedCrm },
   { key: "reach", label: "Marketing, forms, feedback, the portal and projects", seed: seedReach },
+  { key: "loyalty", label: "Loyalty & offers: members, points, coupons and birthdays", seed: seedLoyalty },
   { key: "tasks", label: "Tasks on leads and tickets, the owner's list and the back office's", seed: seedTasks },
   { key: "task-depth", label: "Task status, priority, challenges and XP, checklists, comments and time", seed: seedTaskDepth },
   { key: "people", label: "Each person's year: HR, payroll, targets, wins and their trail", seed: seedPeopleYear },

@@ -1470,6 +1470,8 @@ model Company {
   paymentFollowUps    PaymentFollowUp[]
   calendarEvents      CalendarEvent[]
   bookings            Booking[]
+  /// Reservations made by this customer — a walk-in's tables, rooms and courts (src/lib/reservations).
+  reservations        Reservation[]        @relation("ReservationCompany")
   conversations       Conversation[]       @relation("ConversationCompany")
   /// TDS (src/lib/tds): the section a vendor's bills start from, and its lower deduction certificates.
   vendorTds           VendorTds?           @relation("VendorTds")
@@ -1482,12 +1484,18 @@ model Company {
   tdsCertificates     TdsCertificate[]     @relation("TdsCertificates")
   /// Its history with us and its loyalty tier, worked out daily (src/lib/customers/stats.ts; owner, 31 Oct 2026).
   customerStats       CustomerStats?
+  /// Its points and offers, once it has earned or been given any (Loyalty & offers, Phase 0 C — src/lib/loyalty).
+  loyaltyMember       LoyaltyMember?
   /// What it uses that it didn't buy from us — another reseller's firewall, a maker's own subscription (owner, 2 Nov 2026).
   installedElsewhere  InstalledElsewhere[]
   /// The Insights tab (owner, 30 Nov 2026 — src/lib/customers/insights): remarks, the news watch, news found.
   remarks             CompanyRemark[]
   newsWatch           CompanyNewsWatch?
   newsItems           CompanyNewsItem[]
+  /// A walk-in customer, known by phone number (Phase 0 A, 5 Dec 2026 — src/lib/walk-ins/server.ts).
+  walkIn              WalkInCustomer?
+  /// Deposits and advances asked of it before there's an invoice (Phase 0 A — src/lib/deposits/server.ts).
+  deposits            CustomerDeposit[]
 
   emailSuggestions EmailContactSuggestion[]
   mailMessages     MailMessage[]
@@ -1818,12 +1826,15 @@ model Contact {
   portalLogins     PortalLogin[]         @relation("PortalLoginContact")
   calendarEvents   CalendarEvent[]
   bookings         Booking[]
+  reservations     Reservation[]         @relation("ReservationContact")
   conversations    Conversation[]        @relation("ConversationContact")
   webVisitors      WebVisitor[]
 
   privacyNotices PrivacyNoticeSend[] @relation("PrivacyNoticeSends")
   mailMessages   MailMessage[]
   leftHint       ContactLeftHint?
+  /// The walk-in this person is (Phase 0 A, 5 Dec 2026 — src/lib/walk-ins/server.ts).
+  walkIn         WalkInCustomer?
 
   @@index([companyId])
   @@index([emailStatus])
@@ -4316,11 +4327,41 @@ model Item {
   unitConversions    ItemUnit[]
   stockDocumentLines StockDocumentLine[]
   currencyPrices     ItemPrice[]
+  /// On the Digital menu (src/lib/digital-menu), when it is.
+  digitalMenuItem    DigitalMenuItem?
 
   @@index([type])
   @@index([brandId])
   @@index([productFamilyId])
   @@map("items")
+}
+
+// ─── Digital menu (owner, 5 Dec 2026 — Phase 0 D, src/lib/digital-menu) ──────────────────────────────────
+// A view-only menu of the workspace's own items, shown on its website (the menu block) and, later, at the table.
+// A module off until installed, so a B2B workspace's table stays empty; the items themselves are untouched.
+
+/// How a dish is marked on an Indian menu: the green dot, the red one, or egg.
+enum MenuDiet {
+  VEG
+  NON_VEG
+  EGG
+}
+
+/// An item on the menu. A row is what puts it there; taking it off deletes the row and leaves the item as it was.
+model DigitalMenuItem {
+  id        String    @id @default(cuid())
+  itemId    String    @unique
+  item      Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  diet      MenuDiet?
+  /// Sold out for now: shown marked, or left out, as the menu block chooses.
+  soldOut   Boolean   @default(false)
+  /// Its place within its category, smallest first; then by name.
+  position  Int       @default(0)
+  addedById String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("digital_menu_items")
 }
 
 model LeadRequirement {
@@ -5109,8 +5150,18 @@ model PaymentLink {
   id                String            @id @default(cuid())
   gatewayId         String
   gateway           PaymentGateway    @relation(fields: [gatewayId], references: [id], onDelete: Restrict)
-  documentId        String
-  document          TradeDocument     @relation("InvoicePaymentLinks", fields: [documentId], references: [id], onDelete: Cascade)
+  /**
+   * The invoice or proforma it's for. Null only for a deposit's link (Phase 0 A, 5 Dec 2026 — src/lib/deposits): money
+   * asked before there's an invoice, with `depositId` set instead.
+   */
+  documentId        String?
+  document          TradeDocument?    @relation("InvoicePaymentLinks", fields: [documentId], references: [id], onDelete: Cascade)
+  /**
+   * The deposit it asks for, when it isn't for a document (Phase 0 A — src/lib/deposits/server.ts). Read by name only, and
+   * left out of every other query until every workspace has it (src/lib/tenancy/clients.ts NOT_YET_EVERYWHERE).
+   */
+  depositId         String?
+  deposit           CustomerDeposit?  @relation(fields: [depositId], references: [id], onDelete: Cascade)
   companyId         String
   /**
    * The gateway's id for it: Razorpay's plink_…, the link_id we give Cashfree, or Stripe's Payment Link plink_….
@@ -5144,6 +5195,7 @@ model PaymentLink {
   @@index([documentId, status])
   @@index([status, checkedAt])
   @@index([companyId])
+  @@index([depositId])
   @@map("payment_links")
 }
 
@@ -5312,6 +5364,232 @@ model LoyaltySettings {
   updatedAt            DateTime  @updatedAt
 
   @@map("loyalty_settings")
+}
+
+// ─── Loyalty & offers (Phase 0 C, 5 Dec 2026 — src/lib/loyalty) ─────────────────────────────────────────
+// Points on paid bills, redeemed as a discount; coupons and rewards with limits; birthday and anniversary codes;
+// referrals. A module that waits to be installed (`offUntilInstalled`): a workspace that never installs it has these
+// tables empty. Not the loyalty *tiers* above, which are worked out from a customer's history and stay as they are.
+
+/**
+ * The points programme's settings (Loyalty › Settings). One row, "default", made the first time the programme is used;
+ * `startedAt` is then, so bills paid before the module was installed never earn.
+ */
+model LoyaltyProgram {
+  id                 String   @id @default("default")
+  /** Points for every ₹100 of a paid bill's value before tax. */
+  pointsPer100       Decimal  @default(5) @db.Decimal(10, 2)
+  /** What one point takes off a bill, in rupees. */
+  pointValue         Decimal  @default(0.25) @db.Decimal(10, 4)
+  /** The fewest points redeemed at once. */
+  minRedeemPoints    Int      @default(100)
+  /** The most of a bill (before tax) points may pay for, in percent. */
+  maxRedeemPercent   Int      @default(50)
+  /** Days points last from the day they are earned; 0 is never. */
+  expiryDays         Int      @default(365)
+  /** Points a customer earns when somebody they referred has a first bill paid. */
+  referrerPoints     Int      @default(100)
+  /** Points the referred customer gets with that first bill, on top of the bill's own. */
+  referredPoints     Int      @default(0)
+  /** The offers given as a personal code on a birthday and on an anniversary (Automate's date triggers). */
+  birthdayOfferId    String?
+  anniversaryOfferId String?
+  startedAt          DateTime @default(now())
+  updatedById        String?
+  updatedAt          DateTime @updatedAt
+
+  @@map("loyalty_programs")
+}
+
+/**
+ * A customer in the programme — a company, a walk-in included (a CONSUMER company with one contact). Made when it first
+ * earns, is given points or a code, or has its birthday or a referrer noted.
+ */
+model LoyaltyMember {
+  id                 String              @id @default(cuid())
+  companyId          String              @unique
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /** Points to spend now: the sum of its entries, kept here so a bill and a list read one figure. */
+  pointsBalance      Int                 @default(0)
+  /** Every point it has earned, by bills, referrals and by hand. */
+  pointsEarned       Int                 @default(0)
+  /** The code it gives a friend: the friend's first paid bill earns it points. */
+  referralCode       String              @unique
+  referredById       String?
+  referredBy         LoyaltyMember?      @relation("LoyaltyReferral", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals          LoyaltyMember[]     @relation("LoyaltyReferral")
+  /** When the referrer was given its points for this one. */
+  referralRewardedAt DateTime?
+  /** Typed days; the day and month are what count. */
+  birthday           DateTime?           @db.Date
+  anniversary        DateTime?           @db.Date
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  entries            LoyaltyEntry[]
+  codes              LoyaltyCode[]
+
+  @@index([birthday])
+  @@index([anniversary])
+  @@map("loyalty_members")
+}
+
+enum LoyaltyEntryKind {
+  /** A paid bill's points. */
+  EARN
+  /** Somebody it referred had a first bill paid — or, for the newcomer, its welcome. */
+  REFERRAL
+  /** Given or taken by hand, with a reason. */
+  ADJUST
+  /** Taken off a bill. */
+  REDEEM
+  /** Put back: the bill they were taken off was cancelled or deleted, or they were taken off it again. */
+  RESTORE
+  /** A paid bill went back to unpaid: what is left of its points is taken back. */
+  REVERSE
+  EXPIRE
+}
+
+/**
+ * The points ledger: every change to a member's points, signed. A credit (EARN, REFERRAL, an ADJUST up) is a lot with
+ * what is `remaining` of it and when it `expiresAt`; a REDEEM takes from the lots that expire soonest and says which in
+ * `lots`, so a RESTORE puts the same points back with the same expiry.
+ */
+model LoyaltyEntry {
+  id          String           @id @default(cuid())
+  memberId    String
+  member      LoyaltyMember    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind        LoyaltyEntryKind
+  points      Int
+  remaining   Int              @default(0)
+  expiresAt   DateTime?
+  /** The bill it was earned on or taken off. */
+  documentId  String?
+  /** A once-only fact: "earn:<documentId>", "referral:<memberId>". */
+  key         String?          @unique
+  /** On a REDEEM: [{ id, points }], the lots it took from. */
+  lots        Json?
+  note        String?
+  createdById String?
+  createdAt   DateTime         @default(now())
+
+  @@index([memberId, createdAt])
+  @@index([expiresAt])
+  @@index([documentId])
+  @@map("loyalty_entries")
+}
+
+enum LoyaltyOfferKind {
+  /** A code quoted at the counter. */
+  COUPON
+  /** Bought with points, picked from the list. */
+  REWARD
+}
+
+enum LoyaltyDiscountKind {
+  PERCENT
+  AMOUNT
+}
+
+/**
+ * A coupon or a reward: what it takes off a bill (before tax), when it can be used, and how often — in all and by one
+ * customer. Uses are its applications to bills not taken off again.
+ */
+model LoyaltyOffer {
+  id               String               @id @default(cuid())
+  kind             LoyaltyOfferKind
+  name             String
+  description      String?
+  /** What a customer quotes, upper case. None on a reward, or on an offer only ever given as personal codes. */
+  code             String?              @unique
+  discountKind     LoyaltyDiscountKind
+  discountValue    Decimal              @db.Decimal(12, 2)
+  /** The most a percent off takes off a bill. */
+  maxDiscount      Decimal?             @db.Decimal(12, 2)
+  /** The bill before tax must come to at least this. */
+  minBill          Decimal?             @db.Decimal(12, 2)
+  /** A reward's price in points. */
+  pointsCost       Int?
+  validFrom        DateTime?
+  validUntil       DateTime?
+  /** Uses in all; null is no limit. */
+  usageLimit       Int?
+  /** Uses by one customer; null is no limit. */
+  perCustomerLimit Int?
+  /** How long a personal code for it lasts (a birthday's), in days. */
+  codeValidDays    Int                  @default(30)
+  active           Boolean              @default(true)
+  createdById      String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  codes            LoyaltyCode[]
+  applications     LoyaltyApplication[]
+
+  @@map("loyalty_offers")
+}
+
+enum LoyaltyCodeReason {
+  BIRTHDAY
+  ANNIVERSARY
+  /** Given to one customer by hand. */
+  GIVEN
+}
+
+/** A code only one customer can use, for an offer: a birthday's, an anniversary's, or one given by hand. Used once. */
+model LoyaltyCode {
+  id           String               @id @default(cuid())
+  offerId      String
+  offer        LoyaltyOffer         @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  memberId     String
+  member       LoyaltyMember        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  code         String               @unique
+  reason       LoyaltyCodeReason
+  /** "birthday:2026": one a year for each occasion. */
+  occasion     String?
+  validUntil   DateTime?
+  createdById  String?
+  createdAt    DateTime             @default(now())
+  applications LoyaltyApplication[]
+
+  @@unique([memberId, occasion])
+  @@map("loyalty_codes")
+}
+
+enum LoyaltyApplicationKind {
+  /** Points redeemed for money off. */
+  POINTS
+  /** A coupon, a personal code or a reward. */
+  OFFER
+}
+
+/**
+ * Points or an offer taken off a draft invoice, before tax, as a discount spread over its lines
+ * (src/lib/gst-engine.ts `offers`). Released — points back, not a use — when the bill is cancelled, deleted or moved
+ * to another customer, or it is taken off again.
+ */
+model LoyaltyApplication {
+  id          String                 @id @default(cuid())
+  documentId  String
+  companyId   String
+  kind        LoyaltyApplicationKind
+  offerId     String?
+  offer       LoyaltyOffer?          @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  codeId      String?
+  code        LoyaltyCode?           @relation(fields: [codeId], references: [id], onDelete: SetNull)
+  /** Points it spends: those redeemed, or a reward's price. */
+  points      Int                    @default(0)
+  /** What it takes off the bill before tax, as last worked out. */
+  amount      Decimal                @default(0) @db.Decimal(12, 2)
+  /** The REDEEM entry its points were taken by. */
+  entryId     String?
+  releasedAt  DateTime?
+  releasedWhy String?
+  createdById String?
+  createdAt   DateTime               @default(now())
+
+  @@index([documentId])
+  @@index([offerId, companyId])
+  @@index([codeId])
+  @@map("loyalty_applications")
 }
 
 model CollectionSettings {
@@ -5544,6 +5822,8 @@ model Payment {
    * The pay-now link it came through, when it did.
    */
   paymentLink PaymentLink?
+  /// The deposit this payment is (Phase 0 A, 5 Dec 2026 — src/lib/deposits/server.ts): on account until settled or refunded.
+  deposit     CustomerDeposit?
 
   @@index([companyId])
   @@index([bankAccountId])
@@ -19613,6 +19893,173 @@ model BookingDetail {
   @@map("booking_details")
 }
 
+// ─── Reservations (owner, 5 Dec 2026 — Phase 0 B, src/lib/reservations) ──────────────────────────────────
+// Tables, rooms, chairs and courts, booked by a time slot or by the night. An industry module: off until a workspace
+// installs it from Settings › Marketplace, so a B2B workspace's tables stay empty.
+
+/// What a reservable thing is, in the words the screens use.
+enum ResourceKind {
+  TABLE
+  ROOM
+  CHAIR
+  COURT
+  CLASS
+  DESK
+  VENUE
+  OTHER
+}
+
+/// How a resource is booked: by a time slot (a table, a court, a class) or by the night (a room).
+enum ReservationMode {
+  SLOT
+  NIGHTS
+}
+
+enum ReservationState {
+  /// Taken, and coming.
+  BOOKED
+  /// Asked for a time nothing was free at: no resource yet. Staff give them one, or it lapses.
+  WAITLIST
+  /// At the table, or checked in to the room.
+  SEATED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum ReservationSource {
+  /// The public page, /reserve/<slug>.
+  ONLINE
+  /// Taken by staff, on the phone or at the desk.
+  STAFF
+  /// Somebody who came in without one, seated straight away.
+  WALK_IN
+}
+
+/// Something a guest reserves: a table, a room, a chair, a court.
+model Resource {
+  id        String          @id @default(cuid())
+  kind      ResourceKind    @default(TABLE)
+  name      String
+  mode      ReservationMode @default(SLOT)
+  /// The most people it holds, and the fewest it is given to online (a table for six isn't given to one).
+  capacity  Int             @default(2)
+  minParty  Int             @default(1)
+  /// Where it is: "Terrace", "First floor".
+  area      String?
+  /// Its own weekly hours (WeekHours, src/lib/booking/rules.ts); none: the page's.
+  hours     Json?
+  active    Boolean         @default(true)
+  /// Offered on the public page; off: staff give it out themselves.
+  online    Boolean         @default(true)
+  sortOrder Int             @default(0)
+  notes     String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  reservations Reservation[]
+
+  @@index([active, sortOrder])
+  @@map("resources")
+}
+
+/// A public reservation page, /reserve/<slug>: which resources it offers, when, and its rules.
+model ReservationPage {
+  id               String          @id @default(cuid())
+  slug             String          @unique
+  title            String
+  description      String?
+  mode             ReservationMode @default(SLOT)
+  /// The resources it offers; none listed: every active, online resource of its mode.
+  resourceIds      String[]
+  /// Weekly hours a booking may start in, in the workspace's zone (WeekHours).
+  hours            Json
+  /// How long a slot booking holds its resource, and how often a booking may start.
+  durationMinutes  Int             @default(90)
+  stepMinutes      Int             @default(30)
+  /// Kept clear after each booking: the table cleared and laid again.
+  bufferMinutes    Int             @default(0)
+  daysAhead        Int             @default(30)
+  minNoticeMinutes Int             @default(60)
+  maxPartySize     Int             @default(8)
+  /// By the night: when a stay starts and ends ("HH:MM"), and the longest one booked online.
+  checkInTime      String          @default("14:00")
+  checkOutTime     String          @default("11:00")
+  maxNights        Int             @default(14)
+  /// A guest may join the waitlist when nothing is free.
+  waitlist         Boolean         @default(true)
+  /// A deposit asked per person online (src/lib/reservations/deposit.ts); none: no deposit.
+  depositPerPerson Decimal?        @db.Decimal(14, 2)
+  /// What the guest reads before booking: how long a table is held, the cancellation rule.
+  policy           String?
+  active           Boolean         @default(true)
+  createdById      String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  reservations Reservation[]
+
+  @@map("reservation_pages")
+}
+
+/// A booking of a resource: a slot or a run of nights, for a party.
+model Reservation {
+  id             String            @id @default(cuid())
+  reservationSeq Int               @unique @default(autoincrement())
+  pageId         String?
+  page           ReservationPage?  @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  /// None while on the waitlist.
+  resourceId     String?
+  resource       Resource?         @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  mode           ReservationMode   @default(SLOT)
+  status         ReservationState  @default(BOOKED)
+  source         ReservationSource @default(STAFF)
+  /// A slot's start and end; a stay's check-in and check-out.
+  startsAt       DateTime
+  endsAt         DateTime
+  nights         Int?
+  partySize      Int
+  guestName      String
+  guestPhone     String?
+  guestEmail     String?
+  /// The guest as a customer (a walk-in: a Company with GstTreatment.CONSUMER and one contact), once linked.
+  companyId      String?
+  company        Company?          @relation("ReservationCompany", fields: [companyId], references: [id], onDelete: SetNull)
+  contactId      String?
+  contact        Contact?          @relation("ReservationContact", fields: [contactId], references: [id], onDelete: SetNull)
+  /// What the guest agreed to when they booked — { whatsapp, marketing, how } — kept to link them to a customer later.
+  guestConsent   Json?
+  /// The guest's words, and the staff's own.
+  notes          String?
+  staffNotes     String?
+  /// The zone the guest booked in (IANA).
+  zone           String?
+  /// The guest's change-or-cancel link, kept only as a hash (/reserve/manage/<token>).
+  tokenHash      String?           @unique
+  /// A one-way hash of the address it came from, to count how many one place makes.
+  sourceHash     String?
+  /// The deposit asked, the payment link that asks it, and when it was paid (src/lib/reservations/deposit.ts).
+  depositDue     Decimal?          @db.Decimal(14, 2)
+  depositRef     String?
+  depositPaidAt  DateTime?
+  seatedAt       DateTime?
+  completedAt    DateTime?
+  noShowAt       DateTime?
+  cancelledAt    DateTime?
+  /// "guest" or "staff".
+  cancelledBy    String?
+  cancelReason   String?
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([resourceId, startsAt])
+  @@index([status, startsAt])
+  @@index([pageId, createdAt])
+  @@index([guestPhone])
+  @@map("reservations")
+}
+
 enum CalendarEventStatus {
   CONFIRMED
   TENTATIVE
@@ -23904,12 +24351,15 @@ model ContactNote {
 
 // ─── Deskzo Sites: the workspace's public website (docs/notes/sites-plan-review.md, src/lib/sites/content.ts) ───
 
-/// The workspace's website. One per workspace (`key` is always "site"). Edited as a draft; publishing
-/// freezes the draft as a SiteRevision and points the live site at it.
+/// One of the workspace's websites: the first is `key` "site", the others are named (src/lib/sites/keys.ts), as many as
+/// its plan allows (owner, 6 Dec 2026). Edited as a draft; publishing freezes the draft as a SiteRevision and points the
+/// live site at it.
 model Site {
   id                String   @id @default(cuid())
-  /// Always "site": at most one per workspace, until there is a reason for more.
+  /// "site" for the first website; for every other, the first label of its address, <key>.<workspace>.<SITES_DOMAIN>.
   key               String   @unique @default("site")
+  /// What the workspace calls it in the list of its websites ("Bakery", "Careers"); null: the site's own name.
+  name              String?
   /// The template version it was made from (control site_template_versions), kept as it was then:
   /// a newer version of the template never changes it.
   templateVersionId String
@@ -23982,4 +24432,107 @@ model SiteDraftSnapshot {
 
   @@index([siteId, createdAt])
   @@map("site_draft_snapshots")
+}
+
+// ── Phase 0 A (5 Dec 2026): walk-in customers and deposits ──────────────────────────────────────────────────────────
+
+/// Where a walk-in was first met (src/lib/walk-ins/server.ts).
+enum WalkInChannel {
+  COUNTER
+  QR_MENU
+  BOOKING
+  CHECK_IN
+  WEBSITE
+  OTHER
+}
+
+/**
+ * A walk-in customer (owner, 5 Dec 2026 — Phase 0 A, src/lib/walk-ins/server.ts): a person known by their phone number,
+ * kept as a Company whose address is a CONSUMER one, with them as its one contact. This row is the number's: one walk-in a
+ * number, however many counters, QR menus and booking pages ask at once.
+ */
+model WalkInCustomer {
+  id              String        @id @default(cuid())
+  /// The number in full, digits only with its calling code — "919876543210" for "+91 98765 43210".
+  phoneKey        String        @unique
+  companyId       String        @unique
+  company         Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId       String        @unique
+  contact         Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  firstVia        WalkInChannel
+  /// When they were last found or made by their number.
+  lastSeenAt      DateTime      @default(now())
+  createdByUserId String?
+  createdAt       DateTime      @default(now())
+
+  @@map("walk_in_customers")
+}
+
+enum CustomerDepositStatus {
+  /// Asked for, not paid yet.
+  REQUESTED
+  /// Paid: a payment on the customer's account, until settled against an invoice or refunded.
+  PAID
+  /// Called off: before it was paid, or after — refunded under its terms, the rest kept.
+  CANCELLED
+}
+
+/**
+ * A deposit or advance asked of a customer before there's an invoice (owner, 5 Dec 2026 — Phase 0 A, src/lib/deposits):
+ * a table booking's deposit, a course's advance. Paid by its pay-now link (PaymentLink.depositId) or at the counter, it is
+ * an ordinary Payment on account — settled against a later invoice, or refunded on cancellation under the terms it was
+ * taken on, copied here from the business's policy (DepositPolicy) when it was asked for.
+ */
+model CustomerDeposit {
+  id                    String                @id @default(cuid())
+  depositSeq            Int                   @unique @default(autoincrement())
+  companyId             String
+  company               Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contactId             String?
+  amount                Decimal               @db.Decimal(12, 2)
+  currency              String                @default("INR")
+  /// What it's for, as the customer is shown it: "Table for 4, Fri 12 Dec, 8 pm".
+  purpose               String
+  status                CustomerDepositStatus @default(REQUESTED)
+  /// The record that asked for it, in its module's own words: "reservation" and its id. Not a foreign key.
+  sourceType            String?
+  sourceId              String?
+  /// When the booked thing happens; the refund terms count back from it.
+  forAt                 DateTime?
+  /// The terms it was taken on — cancelled this many hours before `forAt` or earlier: all of it back.
+  freeCancelHours       Int                   @default(24)
+  /// Cancelled later than that: the business keeps this %.
+  lateCancelKeepPercent Int                   @default(50)
+  /// Not turned up, or cancelled after `forAt`: the business keeps this %.
+  noShowKeepPercent     Int                   @default(100)
+  branchId              String?
+  paymentId             String?               @unique
+  payment               Payment?              @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  paidAt                DateTime?
+  cancelledAt           DateTime?
+  cancelReason          String?
+  /// What the business kept when it was cancelled; it stays on the customer's account until settled against an invoice.
+  keptAmount            Decimal?              @db.Decimal(12, 2)
+  createdByUserId       String?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  links PaymentLink[]
+
+  @@index([companyId])
+  @@index([sourceType, sourceId])
+  @@index([status])
+  @@map("customer_deposits")
+}
+
+/// The business's deposit refund policy (Phase 0 A — src/lib/deposits/server.ts). One row, "default"; none reads as the defaults.
+model DepositPolicy {
+  id                    String   @id @default("default")
+  freeCancelHours       Int      @default(24)
+  lateCancelKeepPercent Int      @default(50)
+  noShowKeepPercent     Int      @default(100)
+  updatedByUserId       String?
+  updatedAt             DateTime @updatedAt
+
+  @@map("deposit_policies")
 }

@@ -720,7 +720,8 @@ async function main() {
     const publishMissing = check([{ id: "p", type: "pageHeader", props: {} }], "publish");
     ok("a draft may leave a required field empty; publishing may not", draftMissing.ok && !publishMissing.ok);
     // The comparison table, related links and the page map.
-    const { BLOCK_TYPES: BLOCK_TYPES_FOR_CHECK } = require("../src/components/site/blocks/types") as typeof import("../src/components/site/blocks/types");
+    // The CMS's own blocks: a business's website's own (booking, menu, plans, enquiry form) never go on deskzo.com.
+    const { CMS_BLOCK_TYPES: BLOCK_TYPES_FOR_CHECK, SITE_ONLY_BLOCK_TYPES } = require("../src/components/site/blocks/types") as typeof import("../src/components/site/blocks/types");
     const { POST_BLOCK_TYPES: POST_BLOCK_TYPES_FOR_CHECK } = require("../src/lib/cms/types") as typeof import("../src/lib/cms/types");
     const catalogForCheck = require("../src/components/cms/editor/catalog") as typeof import("../src/components/cms/editor/catalog");
     const issuesOf = (r: ReturnType<typeof check>) => (r.ok ? [] : r.issues.map((i) => `${i.path}: ${i.message}`));
@@ -758,6 +759,7 @@ async function main() {
         !postBlocks("moduleHighlights", { heading: "Zz", groups: [{ title: "Zz", items: [mapItem()] }] }).ok,
     );
     ok("every block the site has may go on a CMS page — the hero, header, features, image and text, FAQ, figures, call to action, logos, quote, text and the three new ones", BLOCK_TYPES_FOR_CHECK.every((t) => catalogForCheck.BLOCK_INFO[t]) && check(BLOCK_TYPES_FOR_CHECK.map((t) => catalogForCheck.newBlock(t))).ok);
+    ok("a business website's own blocks (booking, menu, plans, enquiry form) are refused on a CMS page", SITE_ONLY_BLOCK_TYPES.every((t) => { const r = check([catalogForCheck.newBlock(t)]); return !r.ok && r.issues.some((i) => /can't be used here/.test(i.message)); }));
     await actAs(editorId);
     const missingMedia = await act(pageActions.cmsCreatePage({ slug: "zz-media", title: "Zz Media" }));
     const missingSave = missingMedia.ok
@@ -773,7 +775,7 @@ async function main() {
     const { parseInline, serializeInline } = require("../src/components/cms/editor/inline-markup") as typeof import("../src/components/cms/editor/inline-markup");
     const { describePath, groupIssues } = require("../src/components/cms/editor/doc-utils") as typeof import("../src/components/cms/editor/doc-utils");
     const editorChecks = require("../src/components/cms/editor/checks") as typeof import("../src/components/cms/editor/checks");
-    const { BLOCK_TYPES } = require("../src/components/site/blocks/types") as typeof import("../src/components/site/blocks/types");
+    const { CMS_BLOCK_TYPES: BLOCK_TYPES } = require("../src/components/site/blocks/types") as typeof import("../src/components/site/blocks/types");
     const { POST_BLOCK_TYPES } = require("../src/lib/cms/types") as typeof import("../src/lib/cms/types");
     const siteCtx: SiteRenderContext = { settings: DEFAULT_SITE_SETTINGS, signupOpen: true, trialDays: 14, searchParams: {}, workspaceSuffix: ".localhost:3000" };
     const editorEnv = { readOnly: false, sitePaths: ["/", "/pricing"], media: {}, pickImage: async () => null };

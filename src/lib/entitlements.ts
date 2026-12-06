@@ -26,6 +26,11 @@ export type Entitlements = {
    */
   customDomains: number | null;
   /**
+   * Websites it may have on Deskzo Sites (owner, 6 Dec 2026): every edition includes one, staff may raise it on a plan
+   * or for one workspace. Null: no limit.
+   */
+  websites: number | null;
+  /**
    * Deskzo Automate's limits (src/lib/automate/limits.ts): active workflows, steps a month across
    * everybody, days of run history, connector level — each null for no limit. Absent: worked out before
    * they existed — no limit until worked out again.
@@ -66,21 +71,25 @@ export type Entitlements = {
   inCredits?: true;
 };
 
-/** A workspace from the environment — the installation as it was before workspaces — has everything. */
-export const UNRESTRICTED: Entitlements = { v: 1, all: true, modules: [], seats: null, copilotTokens: null, customDomains: null, plans: [] };
+/**
+ * A workspace from the environment — the installation as it was before workspaces — has everything: the modules sold
+ * separately too, which "all" leaves out, so they're listed.
+ */
+export const UNRESTRICTED: Entitlements = { v: 1, all: true, modules: MODULE_REGISTRY.filter((m) => m.soldSeparately).map((m) => m.key), seats: null, copilotTokens: null, customDomains: null, websites: null, plans: [] };
 
 /**
  * A workspace whose entitlements were never worked out: the core, its first owner, and nothing else.
  * Failing closed — a plan nobody wrote down is not a plan of everything.
  */
-export const CORE_ONLY: Entitlements = { v: 1, all: false, modules: [], seats: 1, copilotTokens: 0, customDomains: 0, automation: { workflows: 0, steps: 0, historyDays: 7, connectors: 0 }, plans: [] };
+export const CORE_ONLY: Entitlements = { v: 1, all: false, modules: [], seats: 1, copilotTokens: 0, customDomains: 0, websites: 1, automation: { workflows: 0, steps: 0, historyDays: 7, connectors: 0 }, plans: [] };
 
 const limit = (value: unknown): number | null | undefined =>
   value === null ? null : typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 
 /**
  * Read back from the control plane; anything malformed is the core only. An answer worked out before
- * custom domains existed has no `customDomains`: none, until it is worked out again.
+ * custom domains existed has no `customDomains`: none, until it is worked out again. One from before websites were
+ * counted has no `websites`: the one every plan includes.
  */
 export function parseEntitlements(json: unknown): Entitlements {
   if (!json || typeof json !== "object") return CORE_ONLY;
@@ -88,7 +97,9 @@ export function parseEntitlements(json: unknown): Entitlements {
   const seats = limit(e.seats);
   const copilotTokens = limit(e.copilotTokens);
   const customDomains = e.customDomains === undefined ? 0 : limit(e.customDomains);
+  const websites = e.websites === undefined ? 1 : limit(e.websites);
   if (e.v !== 1 || typeof e.all !== "boolean" || !Array.isArray(e.modules) || seats === undefined || copilotTokens === undefined || customDomains === undefined) return CORE_ONLY;
+  if (websites === undefined) return CORE_ONLY;
   return {
     v: 1,
     all: e.all,
@@ -96,6 +107,7 @@ export function parseEntitlements(json: unknown): Entitlements {
     seats,
     copilotTokens,
     customDomains,
+    websites,
     ...automationOf(e.automation),
     ...leadsOf(e.leads),
     ...(e.connectGuests !== undefined && limit(e.connectGuests) !== undefined ? { connectGuests: limit(e.connectGuests) as number | null } : {}),
@@ -105,6 +117,11 @@ export function parseEntitlements(json: unknown): Entitlements {
     ...(e.trial === true ? { trial: true } : {}),
     ...(e.inCredits === true ? { inCredits: true as const } : {}),
   };
+}
+
+/** How many websites the workspace may have on Deskzo Sites. Null: no limit. */
+export function websitesAllowed(e: Entitlements): number | null {
+  return e.websites;
 }
 
 /** The integrations as cached, kept only when whole: one unreadable reads as never worked out — every integration. */
@@ -166,7 +183,8 @@ export function moduleEntitled(entitlements: Entitlements, country: string, key:
   if (def.core) return true;
   if (!soldIn(def, country)) return false;
   if (key === "leads" && entitlements.modules.includes(LEADS_CARRIED_BY)) return true;
-  return entitlements.all || !!def.inEveryPlan || entitlements.modules.includes(key);
+  // "All" is every module but those sold separately (src/lib/modules.ts `soldSeparately`): only listed, they're in.
+  return (entitlements.all && !def.soldSeparately) || !!def.inEveryPlan || entitlements.modules.includes(key);
 }
 
 /** Every module this workspace's plan includes, core and every-plan ones among them. */

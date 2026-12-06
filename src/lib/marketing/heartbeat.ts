@@ -41,11 +41,14 @@ import { runSmartListDay } from "@/lib/smart-lists/repeats";
 import { runSmartListFollow } from "@/lib/smart-lists/follow";
 import { runCustomerRenewalReminders } from "@/lib/renewal-customer-reminders";
 import { runAppointmentReminders } from "@/lib/whatsapp-uses/appointments";
+import { runReservationReminders } from "@/lib/reservations/messages";
+import { linkWaitingGuests } from "@/lib/reservations/guests";
 import { runCustomerStats } from "@/lib/customers/stats";
 import { fetchRatesInUse } from "@/lib/finance/rates";
 import { fillWebsitesFromEmail } from "@/lib/companies/website-from-email";
 import { tenantOrigin } from "@/lib/tenancy/resolve";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
+import { runLoyaltyDaily } from "@/lib/loyalty/daily";
 import type { TickResult } from "@/lib/marketing/tick";
 import { sweepWebActivity } from "@/lib/inbox/activity";
 import { openDueJobs } from "@/lib/service-cycles/server";
@@ -414,12 +417,30 @@ export async function runHeartbeat() {
    */
   await runAppointmentReminders().catch((err) => console.error("appointment reminders failed", err));
   /**
+   * Reservations (owner, 5 Dec 2026 — src/lib/reservations): reminders before a booking, where an admin switched them on,
+   * and guests booked before walk-in customers arrived linked to one. Only where the module is installed. Never throws.
+   */
+  if (await moduleAvailableForTenant("reservations").catch(() => false)) {
+    await runReservationReminders().catch((err) => console.error("reservation reminders failed", err));
+    await linkWaitingGuests().catch((err) => console.error("linking reservation guests failed", err));
+  }
+  /**
    * Each customer's history with us and its loyalty tier (src/lib/customers/stats.ts, owner 31 Oct 2026): worked out
    * whole once a day, where Companies is on; it claims the day's run itself so two ticks never both start it.
    */
   const customerStats = (await moduleAvailableForTenant("companies").catch(() => false))
     ? await runCustomerStats().catch((err) => {
         console.error("customer stats refresh failed", err);
+        return null;
+      })
+    : null;
+  /**
+   * Loyalty & offers (Phase 0 C — src/lib/loyalty/daily.ts): points past their day expire, a paid bill that missed its
+   * points earns them, and offers on cancelled or deleted bills go back. Once a day, only where the module is installed.
+   */
+  const loyalty = (await moduleAvailableForTenant("loyalty").catch(() => false))
+    ? await runLoyaltyDaily().catch((err) => {
+        console.error("loyalty daily round failed", err);
         return null;
       })
     : null;
@@ -494,6 +515,7 @@ export async function runHeartbeat() {
     elsewhereRemindersRaised: elsewhereReminders?.raised ?? 0,
     customerRenewalReminders: customerReminders?.sent ?? 0,
     customerStatsRefreshed: customerStats?.refreshed ?? 0,
+    loyaltyPointsExpired: loyalty?.expired ?? 0,
     exchangeRatesFetched: exchangeRates?.fetched ?? 0,
     zohoPullsWorked: zohoPull?.worked ?? 0,
     zohoNightly: zohoNightly?.started ? `started, since ${zohoNightly.started}` : zohoNightly?.imported === undefined ? null : zohoNightly.imported ? "imported" : "importing",

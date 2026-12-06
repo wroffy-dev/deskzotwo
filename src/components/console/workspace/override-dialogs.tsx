@@ -278,7 +278,7 @@ function limitOf(text: string, max = 1_000_000_000): { ok: true; value: number |
 
 const PREVIEW_DELAY_MS = 400;
 
-type LimitKey = "seats" | "copilotTokens" | "customDomains" | "storageMb" | "workflows" | "steps" | "historyDays" | "connectors";
+type LimitKey = "seats" | "copilotTokens" | "customDomains" | "websites" | "storageMb" | "workflows" | "steps" | "historyDays" | "connectors";
 
 /**
  * The overrides, in the dialog's order; Deskzo Automate's four under their own heading. `gb`: typed in GB, a fraction
@@ -288,6 +288,7 @@ const LIMIT_FIELDS: { key: LimitKey; label: string; hint: string; automate?: tru
   { key: "seats", label: "Seats", hint: "People who may hold an active account." },
   { key: "copilotTokens", label: "AI credits a month", hint: "Deskzo AI credits across everybody, in place of the plans'; 0 leaves only the packs it buys." },
   { key: "customDomains", label: "Custom domains", hint: "Addresses of its own, waiting or live; 0 allows none." },
+  { key: "websites", label: "Websites", hint: "Websites it may have on Deskzo Sites; empty follows the plans." },
   {
     key: "storageMb",
     label: "Storage (GB)",
@@ -310,7 +311,7 @@ const LIMIT_KEYS = LIMIT_FIELDS.map((f) => f.key);
 const NO_TEXT = Object.fromEntries(LIMIT_KEYS.map((k) => [k, ""])) as Record<LimitKey, string>;
 
 /**
- * Seats, AI credits, custom domains, storage and Deskzo Automate's limits for this workspace alone, in place
+ * Seats, AI credits, custom domains, websites, storage and Deskzo Automate's limits for this workspace alone, in place
  * of what its plans add up to — empty lets the plans decide again. The preview follows the typing
  * (after a short pause).
  */
@@ -336,6 +337,7 @@ export function LimitsButton({ tenantId, current }: { tenantId: string; current:
     seats: v.seats,
     copilotTokens: v.copilotTokens,
     customDomains: v.customDomains,
+    websites: v.websites,
     storageMb: v.storageMb,
     automation: { workflows: v.workflows, steps: v.steps, historyDays: v.historyDays, connectors: v.connectors },
   });

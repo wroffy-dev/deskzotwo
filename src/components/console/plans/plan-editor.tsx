@@ -46,7 +46,7 @@ import { PriceEditor } from "./price-editor";
 
 type Mode = "create" | "edit" | "duplicate";
 type SectionKey = "basics" | "availability" | "limits" | "modules" | "prices" | "workspaces";
-type Field = "key" | "name" | "order" | "seats" | "copilot" | "domains" | "storage" | "autoWorkflows" | "autoSteps" | "autoHistory" | "countries" | "modules";
+type Field = "key" | "name" | "order" | "seats" | "copilot" | "domains" | "websites" | "storage" | "autoWorkflows" | "autoSteps" | "autoHistory" | "countries" | "modules";
 type Problem = { section: SectionKey; field: Field; message: string };
 
 type Draft = {
@@ -62,6 +62,8 @@ type Draft = {
   copilot: string;
   /** Custom domains per unit: blank is no limit, 0 none. */
   domains: string;
+  /** Websites on Deskzo Sites per unit: blank is no limit (nothing added on an add-on), 0 none. */
+  websites: string;
   /**
    * Storage in GB, a fraction allowed (kept as whole MB, `storageMb`): for the whole workspace on an edition, for each
    * pack on an add-on — never per person. Blank is no limit on an edition, nothing on an add-on.
@@ -115,6 +117,8 @@ const EMPTY: Draft = {
   copilot: "",
   // A sold plan offers no custom domain until staff say so.
   domains: "0",
+  // Every edition includes one website (owner, 6 Dec 2026).
+  websites: "1",
   // A new edition's is the catalogue's (`draftOf`, from the page: src/lib/platform/product-plans.ts `EDITION_STORAGE_MB`).
   storage: "",
   // An edition's, as the catalogue gives them.
@@ -145,6 +149,7 @@ function draftOf(plan: PlanDetail | null, editionStorage: string): Draft {
     seats: plan.seats === null ? "" : String(plan.seats),
     copilot: plan.copilotTokens === null ? "" : String(plan.copilotTokens),
     domains: plan.customDomains === null ? "" : String(plan.customDomains),
+    websites: plan.websites === null ? "" : String(plan.websites),
     storage: gbTextOfMb(plan.storageMb),
     ...automationDraft({ workflows: plan.automationWorkflows, steps: plan.automationSteps, historyDays: plan.automationHistoryDays, connectors: plan.automationConnectors }),
     allModules: plan.allModules,
@@ -190,6 +195,7 @@ function inputOf(d: Draft): PlanInput {
     seats: limitOf(d.seats),
     copilotTokens: limitOf(d.copilot),
     customDomains: limitOf(d.domains),
+    websites: limitOf(d.websites),
     storageMb: storageOf(d.storage),
     automation: { workflows: limitOf(d.autoWorkflows), steps: limitOf(d.autoSteps), historyDays: limitOf(d.autoHistory), connectors: limitOf(d.autoConnectors) },
     productKey: productOf(d),
@@ -229,6 +235,7 @@ function problemsOf(d: Draft, mode: Mode, takenKeys: readonly string[], byKey: M
   if (badLimit(input.seats)) out.push({ section: "limits", field: "seats", message: "Users per unit is a whole number, 0 or more — or empty for no limit." });
   if (badLimit(input.copilotTokens)) out.push({ section: "limits", field: "copilot", message: "AI credits is a whole number, 0 or more — or empty for no limit." });
   if (badLimit(input.customDomains ?? null)) out.push({ section: "limits", field: "domains", message: "Custom domains is a whole number, 0 or more — or empty for no limit." });
+  if (badLimit(input.websites ?? null)) out.push({ section: "limits", field: "websites", message: "Websites is a whole number, 0 or more — or empty for no limit." });
   if (badLimit(input.storageMb ?? null)) {
     const addOn = d.kind === "ADDON" || d.kind === "BUNDLE";
     out.push({ section: "limits", field: "storage", message: `Storage is a number of GB, like 2 or 2.5 — or empty for ${addOn ? "none" : "no limit"}.` });
@@ -868,10 +875,12 @@ function LimitsSection({ draft, update, readOnly, errors }: { draft: Draft; upda
   const seatsId = "plan-field-seats";
   const copilotId = "plan-field-copilot";
   const domainsId = "plan-field-domains";
+  const websitesId = "plan-field-websites";
   const storageId = "plan-field-storage";
   const seats = limitOf(draft.seats);
   const copilot = limitOf(draft.copilot);
   const domains = limitOf(draft.domains);
+  const websites = limitOf(draft.websites);
   const storage = storageOf(draft.storage);
   const addOn = draft.kind === "ADDON" || draft.kind === "BUNDLE";
 
@@ -884,6 +893,7 @@ function LimitsSection({ draft, update, readOnly, errors }: { draft: Draft; upda
             { term: "Users per unit", value: <span className="tabular-nums">{limitText(seats)}</span> },
             { term: "AI credits a month", value: <span className="tabular-nums">{copilot === 0 ? "None" : limitText(copilot)}</span> },
             { term: "Custom domains", value: <span className="tabular-nums">{domains === 0 ? "None" : limitText(domains)}</span> },
+            { term: "Websites", value: <span className="tabular-nums">{websites === 0 ? "None" : limitText(websites)}</span> },
             { term: addOn ? "Storage for each pack" : "Storage for the workspace", value: <span className="tabular-nums">{storageText(storage, addOn)}</span> },
             { term: "Automate: workflows switched on", value: <span className="tabular-nums">{automationText(automation.workflows, addOn)}</span> },
             { term: "Automate: steps a month", value: <span className="tabular-nums">{automationText(automation.steps, addOn)}</span> },
@@ -984,6 +994,37 @@ function LimitsSection({ draft, update, readOnly, errors }: { draft: Draft; upda
                   ? "No custom domain on this plan."
                   : valid(domains)
                     ? `${plural(domains, "address", "addresses")} of a workspace's own for each unit.`
+                    : "A whole number."}
+            </Hint>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={websitesId}>Websites</Label>
+          <Input
+            id={websitesId}
+            data-plan-field="websites"
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            value={draft.websites}
+            placeholder="No limit"
+            aria-invalid={errors.websites ? true : undefined}
+            onChange={(e) => update("websites", e.target.value)}
+            className="tabular-nums"
+          />
+          {errors.websites ? (
+            <FieldError message={errors.websites} />
+          ) : (
+            <Hint>
+              {websites === null
+                ? draft.kind === "ADDON"
+                  ? "Empty adds none — an add-on without a number gives nothing."
+                  : "No limit. 0 means none."
+                : websites === 0
+                  ? "No website on Deskzo Sites with this plan."
+                  : valid(websites)
+                    ? `${plural(websites, "website", "websites")} on Deskzo Sites for each unit.`
                     : "A whole number."}
             </Hint>
           )}
@@ -1390,6 +1431,7 @@ function SaveImpact({ mode, preview, sent, before }: { mode: Mode; preview: Plan
     const copilot = change(limitText(preview.copilotTokens[0]), limitText(preview.copilotTokens[1]));
     const domainText = (n: number | null) => (n === 0 ? "None" : limitText(n));
     const domains = change(domainText(preview.customDomains[0]), domainText(preview.customDomains[1]));
+    const websites = change(domainText(preview.websites[0]), domainText(preview.websites[1]));
     const offered = change(yesNo(before.active !== false), yesNo(sent.active !== false));
     const byDefault = change(yesNo(before.isDefault), yesNo(sent.isDefault));
     const soldIn = change(before.countries.join(", ") || "Everywhere", sent.countries.join(", ") || "Everywhere");
@@ -1398,6 +1440,7 @@ function SaveImpact({ mode, preview, sent, before }: { mode: Mode; preview: Plan
     if (seats) items.push({ label: "Users per unit", value: seats });
     if (copilot) items.push({ label: "AI credits a month", value: copilot });
     if (domains) items.push({ label: "Custom domains", value: domains });
+    if (websites) items.push({ label: "Websites", value: websites });
     const addOn = sent.kind === "ADDON" || sent.kind === "BUNDLE";
     const storage = change(storageText(preview.storageMb[0], addOn), storageText(preview.storageMb[1], addOn));
     if (storage) items.push({ label: addOn ? "Storage for each pack" : "Storage for the workspace", value: storage });
@@ -1411,6 +1454,7 @@ function SaveImpact({ mode, preview, sent, before }: { mode: Mode; preview: Plan
     items.push({ label: "Users per unit", value: limitText(sent.seats) });
     items.push({ label: "AI credits a month", value: sent.copilotTokens === 0 ? "None" : limitText(sent.copilotTokens) });
     items.push({ label: "Custom domains", value: preview.customDomains[1] === 0 ? "None" : limitText(preview.customDomains[1]) });
+    items.push({ label: "Websites", value: preview.websites[1] === 0 ? "None" : limitText(preview.websites[1]) });
     const addOn = sent.kind === "ADDON" || sent.kind === "BUNDLE";
     items.push({ label: addOn ? "Storage for each pack" : "Storage for the workspace", value: storageText(preview.storageMb[1], addOn) });
     for (const line of automationLines(null, preview.automation[1], sent.kind === "ADDON" || sent.kind === "BUNDLE")) items.push(line);
