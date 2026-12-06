@@ -121,6 +121,14 @@ export function toneVars(doc: SiteDoc, style: SectionStyle, fallback: Tone = "ba
     v.bg = style.bg;
     v.card = `color-mix(in srgb, ${v.fg} 6%, ${style.bg})`;
   }
+  // A background picture (owner, 6 Dec 2026) darkened by its overlay: light words over it, a dark colour while it loads.
+  if (style.bgImage && (style.overlay ?? "medium") !== "none") {
+    if (!style.bg) v.bg = c.text;
+    v.fg = "#ffffff";
+    v.muted = "rgba(255, 255, 255, 0.82)";
+    v.line = "rgba(255, 255, 255, 0.3)";
+    v.card = "rgba(0, 0, 0, 0.32)";
+  }
   if (style.fg) {
     v.fg = style.fg;
     v.muted = `color-mix(in srgb, ${style.fg} 75%, ${v.bg})`;

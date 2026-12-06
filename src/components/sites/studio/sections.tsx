@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowRight, ChevronDown, Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { productById, productsFor, rupees, type Person, type Service } from "@/lib/sites/studio/data";
-import { type Device, type Section, type SectionStyle, type SectionType, sectionDef } from "@/lib/sites/studio/schema";
+import { type Device, type Overlay, type Section, type SectionStyle, type SectionType, sectionDef } from "@/lib/sites/studio/schema";
 import { alignClasses, blockClasses, fadeClasses, headingClasses, hideClasses, isCentered, justifyClasses, onlyOnClasses, padClasses, toneVars, widthClass } from "@/components/sites/studio/style";
 import { action, Body, Btn, Buttons, Eyebrow, Frame, fld, Heading, HoursList, Icon, img, Inner, link, list, pageWith, ProductCard, productHref, str, type Ctx } from "@/components/sites/studio/ui";
 import { Picture } from "@/components/sites/studio/art";
@@ -1044,20 +1044,41 @@ function fallbackTone(s: Section): SectionStyle["tone"] {
 const DEVICE_NAMES: Record<Device, string> = { desktop: "desktop", tablet: "tablet", mobile: "phone" };
 
 /** One section, in its colours, hidden where its style says (faded instead, in the editor). */
+/** How dark a background picture's overlay is. */
+const OVERLAY_OPACITY: Record<Overlay, number> = { none: 0, light: 0.25, medium: 0.45, strong: 0.65 };
+
+/**
+ * A section's background picture (owner, 6 Dec 2026, as Elementor's classic background): behind everything in the
+ * section, cropped to cover it, darkened by the overlay so the words over it stay readable. Decorative: what it shows
+ * isn't said to screen readers.
+ */
+function Backdrop({ style, first }: { style: SectionStyle; first: boolean }) {
+  if (!style.bgImage) return null;
+  const opacity = OVERLAY_OPACITY[style.overlay ?? "medium"];
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <Picture image={style.bgImage} className="h-full w-full" eager={first} decorative />
+      {opacity > 0 && <div className="absolute inset-0" style={{ background: `rgba(0, 0, 0, ${opacity})` }} />}
+    </div>
+  );
+}
+
 export function SectionView({ c, s, first }: { c: Ctx; s: Section; first: boolean }) {
   if (s.hidden && !c.editing) return null;
   const render = RENDER[s.type];
   if (!render) return null;
+  const backdrop = !!s.style.bgImage;
   return (
     <section
       id={s.id}
       data-sid={c.editing ? s.id : undefined}
       data-type={c.editing ? s.type : undefined}
       aria-label={c.editing ? sectionDef(s.type).label : undefined}
-      className={`studio-tone relative ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
+      className={`studio-tone relative ${backdrop ? "isolate" : ""} ${c.editing ? fadeClasses(s) : hideClasses(s)} ${s.hidden ? "opacity-40" : ""}`}
       style={toneVars(c.doc, s.style, fallbackTone(s))}
     >
-      {render(c, s, first)}
+      {backdrop && <Backdrop style={s.style} first={first} />}
+      {backdrop ? <div className="relative">{render(c, s, first)}</div> : render(c, s, first)}
       {c.editing && (s.hidden || (s.hideOn ?? []).length > 0) && (
         <div className="pointer-events-none absolute left-3 top-3 z-20 flex gap-1.5">
           {s.hidden && <span className="rounded bg-black/75 px-2 py-1 text-xs font-medium text-white">Hidden everywhere</span>}

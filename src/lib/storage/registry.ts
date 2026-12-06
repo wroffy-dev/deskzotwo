@@ -48,6 +48,7 @@ export const FILE_COLUMNS: readonly FileColumn[] = [
   { model: "ChatAttachment", table: "chat_attachments", id: "id", column: "data", shape: "bytes", kind: "chat-attachments", typeColumn: "mimeType" },
   { model: "ConversationFile", table: "conversation_files", id: "id", column: "bytes", shape: "bytes", kind: "inbox-files", typeColumn: "mime" },
   { model: "MarketingAsset", table: "marketing_assets", id: "id", column: "data", shape: "bytes", kind: "marketing-assets", typeColumn: "mimeType" },
+  { model: "SitePicture", table: "site_pictures", id: "id", column: "data", shape: "bytes", kind: "site-pictures", typeColumn: "mime" },
 ];
 
 /**

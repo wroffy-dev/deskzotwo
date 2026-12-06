@@ -24423,6 +24423,29 @@ model SiteEnquiry {
   @@map("site_enquiries")
 }
 
+/// A picture uploaded for the workspace's websites (owner, 6 Dec 2026 — src/lib/sites/pictures.ts): logos, site icons,
+/// section backgrounds and any picture field. One library for all the workspace's websites. PNG, JPEG, WebP or GIF,
+/// told apart by their bytes, 5 MB at most; the same file twice is one picture. Served at /media/<id>: on a website's
+/// host only while its published version uses it, and in the editor to people signed in.
+model SitePicture {
+  id          String   @id @default(cuid())
+  filename    String
+  mime        String
+  size        Int
+  width       Int
+  height      Int
+  /// What it shows, offered as the alt text wherever it is put; each use keeps its own.
+  alt         String   @default("")
+  sha256      String   @unique
+  /// The file, or a reference to it in the storage box (src/lib/storage/files.ts keepBytes).
+  data        Bytes
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("site_pictures")
+}
+
 /// A published version of the website: frozen, numbered 1, 2, 3… Publishing makes one; a rollback points
 /// the live site back at an older one; "restore" copies one into the draft.
 model SiteRevision {

@@ -1,5 +1,5 @@
 import { CalendarCheck, Phone, Smile, Wheat } from "lucide-react";
-import { docNav } from "@/lib/sites/studio/schema";
+import { docNav, mediaPath, type LogoSize } from "@/lib/sites/studio/schema";
 import { toneVars } from "@/components/sites/studio/style";
 import { fld, HoursList, link, pageWith, type Ctx } from "@/components/sites/studio/ui";
 import { BagButton, BagDrawer, FloatingBag } from "@/components/sites/studio/demo/store";
@@ -17,7 +17,26 @@ import { MobileMenu } from "@/components/sites/studio/demo/nav";
  *
  * In the editor the header and footer are marked (`data-chrome`), so a click on them opens the site's header and
  * footer settings.
+ *
+ * With a logo (owner, 6 Dec 2026, as Elementor's Site Identity) the logo stands where the name or the style's drawn mark
+ * was, at the size chosen, and the name stays beside it unless it is switched off; the footer shows it too when asked.
  */
+
+const LOGO_HEIGHT: Record<LogoSize, string> = { s: "h-7 @3xl:h-8", m: "h-9 @3xl:h-11", l: "h-11 @3xl:h-14" };
+
+/** The logo as an image, never cropped. Its words are the site's name, unless the name is written beside it. */
+function LogoImage({ c, named, className = "" }: { c: Ctx; named: boolean; className?: string }) {
+  const h = c.doc.chrome.header;
+  const src = h.logo?.media ? mediaPath(h.logo.media) : h.logo?.src;
+  if (!src) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- the business's own logo, uploaded or at its own https address
+    <img src={src} alt={named ? "" : c.doc.name} className={`${LOGO_HEIGHT[h.logoSize ?? "m"]} w-auto max-w-[14rem] object-contain ${className}`} decoding="async" />
+  );
+}
+
+const hasLogo = (c: Ctx) => !!(c.doc.chrome.header.logo?.media || c.doc.chrome.header.logo?.src);
+const nameShown = (c: Ctx) => !hasLogo(c) || c.doc.chrome.header.showName !== false;
 
 function navFor(c: Ctx) {
   return docNav(c.doc).map((n) => ({ ...n, href: link(c, n.href) }));
@@ -52,6 +71,15 @@ function NavLinks({ c, links, className = "" }: { c: Ctx; links: ReturnType<type
 }
 
 function Wordmark({ c, className = "" }: { c: Ctx; className?: string }) {
+  if (hasLogo(c)) {
+    const named = nameShown(c);
+    return (
+      <a href={link(c, "/")} {...fld(c, "chrome.header.logo")} className={`studio-h inline-flex min-h-11 items-center gap-3 ${className}`}>
+        <LogoImage c={c} named={named} />
+        {named && <span className="hidden @3xl:inline">{c.doc.name}</span>}
+      </a>
+    );
+  }
   return (
     <a href={link(c, "/")} {...fld(c, "name")} className={`studio-h inline-flex min-h-11 items-center ${className}`}>
       {c.doc.name}
@@ -88,12 +116,20 @@ function ClinicHeader({ c }: { c: Ctx }) {
   return (
     <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-6 px-5 py-3 @3xl:px-10 @5xl:py-4">
       <a href={link(c, "/")} className="inline-flex min-h-11 items-center gap-3">
-        <span aria-hidden="true" className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--r)] bg-[var(--c-accent)] text-[var(--c-on-accent)]">
-          <Smile className="h-5 w-5" strokeWidth={1.8} />
-        </span>
-        <span {...fld(c, "name")} className="studio-h text-lg leading-tight @3xl:text-xl">
-          {c.doc.name}
-        </span>
+        {hasLogo(c) ? (
+          <span {...fld(c, "chrome.header.logo")} className="inline-flex">
+            <LogoImage c={c} named={nameShown(c)} />
+          </span>
+        ) : (
+          <span aria-hidden="true" className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--r)] bg-[var(--c-accent)] text-[var(--c-on-accent)]">
+            <Smile className="h-5 w-5" strokeWidth={1.8} />
+          </span>
+        )}
+        {nameShown(c) && (
+          <span {...fld(c, "name")} className="studio-h text-lg leading-tight @3xl:text-xl">
+            {c.doc.name}
+          </span>
+        )}
       </a>
       <nav aria-label="Main" className="hidden text-[15px] font-medium @5xl:block">
         <NavLinks c={c} links={links} className="gap-8" />
@@ -123,10 +159,18 @@ function BakeryHeader({ c }: { c: Ctx }) {
     <>
       <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-6 px-5 py-3 @3xl:px-10 @5xl:py-4">
         <a href={link(c, "/")} className="inline-flex min-h-11 items-center gap-2">
-          <Wheat className="h-6 w-6 text-[var(--c-accent)]" aria-hidden="true" strokeWidth={1.6} />
-          <span {...fld(c, "name")} className="studio-h text-xl @3xl:text-2xl">
-            {c.doc.name}
-          </span>
+          {hasLogo(c) ? (
+            <span {...fld(c, "chrome.header.logo")} className="inline-flex">
+              <LogoImage c={c} named={nameShown(c)} />
+            </span>
+          ) : (
+            <Wheat className="h-6 w-6 text-[var(--c-accent)]" aria-hidden="true" strokeWidth={1.6} />
+          )}
+          {nameShown(c) && (
+            <span {...fld(c, "name")} className="studio-h text-xl @3xl:text-2xl">
+              {c.doc.name}
+            </span>
+          )}
         </a>
         <nav aria-label="Main" className="hidden text-[15px] font-medium @5xl:block">
           <NavLinks c={c} links={links} />
@@ -187,9 +231,12 @@ export function SiteFooter({ c }: { c: Ctx }) {
     <footer data-chrome={c.editing ? "footer" : undefined} className="studio-tone mt-auto" style={toneVars(c.doc, { tone })}>
       <div className="mx-auto grid max-w-[90rem] gap-10 px-5 py-14 @3xl:grid-cols-2 @3xl:px-10 @5xl:grid-cols-[2fr_1fr_1fr_1fr] @5xl:py-20">
         <div className="space-y-4">
-          <p {...fld(c, "name")} className={`studio-h ${style === "editorial" ? "text-3xl uppercase tracking-[0.2em]" : "text-2xl"}`}>
-            {c.doc.name}
-          </p>
+          {f.showLogo && hasLogo(c) && <LogoImage c={c} named={nameShown(c)} />}
+          {(!f.showLogo || nameShown(c)) && (
+            <p {...fld(c, "name")} className={`studio-h ${style === "editorial" ? "text-3xl uppercase tracking-[0.2em]" : "text-2xl"}`}>
+              {c.doc.name}
+            </p>
+          )}
           {f.blurb && (
             <p {...fld(c, "chrome.footer.blurb")} className="max-w-sm leading-relaxed text-[var(--s-muted)]">
               {f.blurb}

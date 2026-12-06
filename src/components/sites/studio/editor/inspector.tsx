@@ -14,6 +14,8 @@ import {
   FONT_KEYS,
   FONT_LABELS,
   HEADING_SIZES,
+  LOGO_SIZES,
+  OVERLAYS,
   SPACES,
   TONES,
   WIDTHS,
@@ -25,7 +27,7 @@ import {
   type SiteDoc,
   type Tokens,
 } from "@/lib/sites/studio/schema";
-import { Field, type FieldEnv } from "@/components/sites/studio/editor/fields";
+import { Field, PicturePicker, type FieldEnv } from "@/components/sites/studio/editor/fields";
 import { DEVICE_LABEL, type Selection } from "@/components/sites/studio/editor/state";
 
 /** Where a Pro control would be on Basic: what it is, and where the plans are. */
@@ -58,6 +60,8 @@ const TONE_LABEL: Record<(typeof TONES)[number], string> = { base: "Page", surfa
 const WIDTH_LABEL: Record<(typeof WIDTHS)[number], string> = { narrow: "Narrow", normal: "Normal", wide: "Wide", full: "Edge to edge" };
 const ALIGN_LABEL: Record<(typeof ALIGNS)[number], string> = { start: "Left", center: "Centre" };
 const HEADING_LABEL: Record<(typeof HEADING_SIZES)[number], string> = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
+const OVERLAY_LABEL: Record<(typeof OVERLAYS)[number], string> = { none: "None", light: "Light", medium: "Medium", strong: "Strong" };
+const LOGO_SIZE_LABEL: Record<(typeof LOGO_SIZES)[number], string> = { s: "Small", m: "Medium", l: "Large" };
 const DEVICE_ICON = { desktop: Monitor, tablet: Tablet, mobile: Smartphone } as const;
 
 // ─── Contrast ────────────────────────────────────────────────────────────────────────────────────────────
@@ -316,6 +320,17 @@ export function SectionPanel({ section, doc, data, device, setDevice, selection,
                 <ProLock what="A section's own background and text colours." href={proHref} />
               )}
               {(st.bg || st.fg) && <ContrastNote fg={st.fg ?? (st.tone === "inverse" || st.tone === "accent" ? doc.tokens.colors.bg : doc.tokens.colors.text)} bg={st.bg ?? tones[st.tone ?? "base"]} what="Text on this background" />}
+              <PicturePicker
+                label="Background picture"
+                value={st.bgImage ?? null}
+                path={`${section.id}.style.bgImage`}
+                describe={false}
+                help="Fills the section behind its words. Busy pictures read best with a stronger overlay."
+                onChange={(v) => setStyle((s) => (v ? { ...s, bgImage: { ...v, alt: "" } } : { ...s, bgImage: undefined, overlay: undefined }))}
+              />
+              {st.bgImage && (
+                <Segmented label="Darken the picture" value={st.overlay ?? "medium"} options={OVERLAYS.map((o) => ({ value: o, label: OVERLAY_LABEL[o] }))} onChange={(v) => setStyle((s) => ({ ...s, overlay: v ?? "medium" }))} />
+              )}
             </Group>
             <Group title="Size and type">
               <Segmented label="Width" value={st.width} options={WIDTHS.map((w) => ({ value: w, label: WIDTH_LABEL[w] }))} inherit="As designed" onChange={(v) => setStyle((s) => ({ ...s, width: v }))} />
@@ -445,13 +460,47 @@ export function SitePanel({ doc, data, selection, edit }: { doc: SiteDoc; data: 
       <div className="border-b border-line px-4 py-3">
         <p className="text-xs text-muted">Global colours, fonts and shapes, set once for every page, and the header and footer every page shares. A section&apos;s own style can still differ.</p>
       </div>
-      <Group title="Name">
+      <Group title="Name, logo and icon">
         <div data-edit-field="name" className="space-y-1.5">
           <label htmlFor={`${id}-name`} className="text-[13px] font-medium text-text">
             Business name
           </label>
           <Input id={`${id}-name`} value={doc.name} maxLength={120} onChange={(e) => edit((d) => ({ ...d, name: e.target.value }), "name")} />
         </div>
+        <PicturePicker
+          label="Logo"
+          value={header.logo ?? null}
+          path="chrome.header.logo"
+          drawings={false}
+          describe={false}
+          crop={false}
+          help="Shown in the header instead of the drawn mark. A PNG with a see-through background looks best."
+          onChange={(v) => setHeader({ logo: v ? { ...v, alt: "" } : null })}
+        />
+        {header.logo && (
+          <>
+            <Segmented label="Logo size" value={header.logoSize ?? "m"} options={LOGO_SIZES.map((v) => ({ value: v, label: LOGO_SIZE_LABEL[v] }))} onChange={(v) => setHeader({ logoSize: v ?? "m" })} />
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] font-medium text-text">Name beside the logo</span>
+              <Switch size="sm" checked={header.showName !== false} aria-label="Show the business name beside the logo" onChange={(v) => setHeader({ showName: v })} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13px] font-medium text-text">Logo in the footer too</span>
+              <Switch size="sm" checked={footer.showLogo === true} aria-label="Show the logo in the footer" onChange={(v) => setFooter({ showLogo: v })} />
+            </div>
+          </>
+        )}
+        <PicturePicker
+          label="Site icon"
+          value={doc.icon ?? null}
+          path="icon"
+          drawings={false}
+          address={false}
+          describe={false}
+          crop={false}
+          help="The small picture in browser tabs and on phones' home screens. Square, at least 512 × 512 pixels."
+          onChange={(v) => edit((d) => ({ ...d, icon: v?.media ? { media: v.media, alt: "" } : null }))}
+        />
       </Group>
       <Group title="Colours">
         {COLOR_KEYS.map((k) => (

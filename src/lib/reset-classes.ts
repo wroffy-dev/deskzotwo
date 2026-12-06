@@ -140,6 +140,8 @@ export const SETUP_MODELS = {
     "MessagingProvider", "MarketingTemplate", "MarketingAsset", "Audience", "Journey", "JourneyStep", "InboundForm",
     "FormAccessGrant", "MarketingSavedBlock", "FormWebsite", "MarketingPolicy",
   ],
+  // The website's uploaded logos and pictures (owner, 6 Dec 2026 — src/lib/sites/pictures.ts): set-up, as the pages are.
+  "Website pictures": ["SitePicture"],
   "Automations (the workflows, not their runs)": [
     // Service cycle plans and the items that start them; the cycles themselves are records (owner, 9 Nov 2026).
     "ServiceCycleTemplate", "ServiceCycleStep", "ItemServicePlan",

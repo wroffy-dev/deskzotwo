@@ -66,11 +66,16 @@ export type Tokens = {
 // ─── Images ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * A picture: one of Deskzo's own drawings (`art`, src/components/sites/studio/art), or a picture of the business's own
- * at an https address. `focus` says which part to keep when it is cropped to fit.
+ * A picture: one of Deskzo's own drawings (`art`, src/components/sites/studio/art), one the business uploaded to its
+ * pictures (`media`, an id in src/lib/sites/pictures.ts, owner 6 Dec 2026), or one at an https address. `focus` says
+ * which part to keep when it is cropped to fit.
  */
-export type ImageRef = { art?: string; src?: string; alt: string; focus?: "center" | "top" | "bottom" | "left" | "right" };
+export type ImageRef = { art?: string; media?: string; src?: string; alt: string; focus?: "center" | "top" | "bottom" | "left" | "right" };
 export const IMAGE_FOCUS = ["center", "top", "bottom", "left", "right"] as const;
+
+/** An uploaded picture's id (a cuid), and where the site serves it: /media/<id> on its own host and in the editor. */
+export const PICTURE_ID = /^c[a-z0-9]{20,32}$/;
+export const mediaPath = (id: string) => `/media/${id}`;
 
 export type Action = { label: string; href: string };
 
@@ -108,6 +113,10 @@ export type Align = (typeof ALIGNS)[number];
 export const HEADING_SIZES = ["s", "m", "l", "xl"] as const;
 export type HeadingSize = (typeof HEADING_SIZES)[number];
 
+/** How much a background picture is darkened, so words over it stay readable. */
+export const OVERLAYS = ["none", "light", "medium", "strong"] as const;
+export type Overlay = (typeof OVERLAYS)[number];
+
 /** What may differ on a smaller screen: set for tablet or mobile, it wins there. */
 export type ResponsiveStyle = { padTop?: Space; padBottom?: Space; align?: Align; headingSize?: HeadingSize };
 
@@ -120,6 +129,9 @@ export type SectionStyle = ResponsiveStyle & {
   /** One of the section's own layouts (`SECTIONS[type].layouts`). */
   layout?: string;
   headingFont?: FontKey;
+  /** A picture behind the whole section (owner, 6 Dec 2026), darkened by `overlay` (default "medium"). */
+  bgImage?: ImageRef;
+  overlay?: Overlay;
   tablet?: ResponsiveStyle;
   mobile?: ResponsiveStyle;
 };
@@ -150,9 +162,17 @@ export type DocPage = {
 };
 
 export type HeaderStyle = "editorial" | "clinic" | "bakery";
+export const LOGO_SIZES = ["s", "m", "l"] as const;
+export type LogoSize = (typeof LOGO_SIZES)[number];
+/**
+ * The header and footer. The logo (owner, 6 Dec 2026, as Elementor's Site Identity) stands where the name was, at
+ * `logoSize` (Medium when absent), with the name beside it unless `showName` is false; the footer shows it too while
+ * `footer.showLogo` is. `checkSiteDoc` keeps each only when it differs from that, so a design written before them
+ * reads back exactly as it was.
+ */
 export type SiteChrome = {
-  header: { style: HeaderStyle; announcement: string; showAnnouncement: boolean; action: Action | null; sticky: boolean };
-  footer: { blurb: string; note: string; showHours: boolean };
+  header: { style: HeaderStyle; announcement: string; showAnnouncement: boolean; action: Action | null; sticky: boolean; logo?: ImageRef | null; logoSize?: LogoSize; showName?: boolean };
+  footer: { blurb: string; note: string; showHours: boolean; showLogo?: boolean };
 };
 
 /** What the site does for its visitors: a shop (bag and delivery), a clinic (appointments), a bakery (orders to collect). */
@@ -165,6 +185,8 @@ export type SiteDoc = {
   vertical: Vertical;
   tokens: Tokens;
   chrome: SiteChrome;
+  /** The site's icon in browser tabs and on phones' home screens: an uploaded picture, square at best. */
+  icon?: ImageRef | null;
   pages: DocPage[];
 };
 
@@ -549,6 +571,7 @@ export function cleanImage(raw: unknown): ImageRef | null {
   const alt = str(raw.alt, 200);
   const focus = oneOf(raw.focus, IMAGE_FOCUS);
   if (typeof raw.art === "string" && ART_KEY.test(raw.art)) return { art: raw.art, alt, ...(focus ? { focus } : {}) };
+  if (typeof raw.media === "string" && PICTURE_ID.test(raw.media)) return { media: raw.media, alt, ...(focus ? { focus } : {}) };
   const src = typeof raw.src === "string" ? raw.src.trim() : "";
   if (src && src.length <= 1000 && /^https:\/\/[^\s"'<>\\]+$/.test(src)) {
     try {
@@ -575,7 +598,7 @@ function cleanField(f: FieldDef, raw: unknown, mode: ValidationMode, path: strin
     }
     case "image": {
       const img = cleanImage(raw);
-      if (raw != null && !img && mode === "publish") issue("This picture can't be used. Pick one of the drawings or an https picture.");
+      if (raw != null && !img && mode === "publish") issue("This picture can't be used. Pick one of your pictures, a drawing or an https picture.");
       if (f.required && !img && mode === "publish") issue(`${f.label} is missing.`);
       if (img && !img.alt && mode === "publish") issue("Say in a few words what the picture shows, for people who can't see it.");
       return img;
@@ -656,6 +679,10 @@ export function cleanStyle(type: SectionType, raw: unknown): SectionStyle {
   if (width) out.width = width;
   if (layout) out.layout = layout;
   if (headingFont) out.headingFont = headingFont;
+  const bgImage = cleanImage(o.bgImage);
+  const overlay = oneOf(o.overlay, OVERLAYS);
+  if (bgImage) out.bgImage = { ...bgImage, alt: "" };
+  if (bgImage && overlay) out.overlay = overlay;
   const tablet = cleanResponsive(o.tablet);
   const mobile = cleanResponsive(o.mobile);
   if (Object.keys(tablet).length) out.tablet = tablet;
@@ -689,6 +716,8 @@ function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
   const ft = isObj(o.footer) ? o.footer : {};
   const action = isObj(h.action) && str(h.action.label, 40) && cleanHref(h.action.href) ? { label: str(h.action.label, 40), href: cleanHref(h.action.href)! } : null;
   const fallback: HeaderStyle = vertical === "store" ? "editorial" : vertical === "clinic" ? "clinic" : "bakery";
+  const logo = logoImage(h.logo);
+  const logoSize = oneOf(h.logoSize, LOGO_SIZES);
   return {
     header: {
       style: oneOf(h.style, ["editorial", "clinic", "bakery"] as const) ?? fallback,
@@ -696,9 +725,19 @@ function cleanChrome(raw: unknown, vertical: Vertical): SiteChrome {
       showAnnouncement: h.showAnnouncement === true,
       action,
       sticky: h.sticky !== false,
+      ...(logo ? { logo } : {}),
+      ...(logo && logoSize && logoSize !== "m" ? { logoSize } : {}),
+      ...(logo && h.showName === false ? { showName: false } : {}),
     },
-    footer: { blurb: str(ft.blurb, 300), note: str(ft.note, 200), showHours: ft.showHours !== false },
+    footer: { blurb: str(ft.blurb, 300), note: str(ft.note, 200), showHours: ft.showHours !== false, ...(logo && ft.showLogo === true ? { showLogo: true } : {}) },
   };
+}
+
+/** A logo or site icon: never cropped (no focus), and its words are the site's name wherever it is drawn. */
+function logoImage(raw: unknown): ImageRef | null {
+  const img = cleanImage(raw);
+  // A drawing is a picture of a thing, not a business's mark: a logo is an uploaded picture or one at an https address.
+  return img && !img.art ? { ...(img.media ? { media: img.media } : { src: img.src }), alt: "" } : null;
 }
 
 /** A page's address problem, or null. As version 1's, plus "products" style prefixes for product pages. */
@@ -728,6 +767,9 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
   const vertical = oneOf(o.vertical, VERTICALS) ?? "store";
   const tokens = cleanTokens(o.tokens, issues);
   const chrome = cleanChrome(o.chrome, vertical);
+  // The site icon is one of the business's own pictures: a drawing or another site's file would be a stranger's icon.
+  const iconRaw = logoImage(o.icon);
+  const icon = iconRaw?.media ? iconRaw : null;
 
   const rawPages = Array.isArray(o.pages) ? o.pages : [];
   if (rawPages.length > MAX_PAGES) issues.push({ path: "pages", message: `A site has at most ${MAX_PAGES} pages.` });
@@ -780,7 +822,7 @@ export function checkSiteDoc(input: unknown, mode: ValidationMode): DocChecked {
   if (!slugs.has("home")) issues.push({ path: "pages", message: "A website needs a front page (home)." });
   if (pages.filter((p) => p.kind === "product").length > 1) issues.push({ path: "pages", message: "A site has one product page design." });
 
-  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, pages };
+  const value: SiteDoc = { v: DOC_VERSION, name, vertical, tokens, chrome, ...(icon ? { icon } : {}), pages };
   return issues.length ? { ok: false, value, issues } : { ok: true, value, issues };
 }
 
