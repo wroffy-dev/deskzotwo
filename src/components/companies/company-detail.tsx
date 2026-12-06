@@ -107,6 +107,7 @@ import { CompanyLinks } from "@/components/companies/company-links";
 import { CompanyStageBadge } from "@/components/companies/company-stage-badge";
 import { CompanyRolesControl } from "@/components/companies/company-roles-control";
 import { ActivityPanelButton } from "@/components/activity/activity-panel-button";
+import { AssignmentHistoryButton } from "@/components/assignments/assignment-history-button";
 import { StatementCollectPanel } from "@/components/collect/statement-collect-panel";
 import { formatCompanyId } from "@/lib/order-id";
 import { activityGroupsFor } from "@/lib/activity/timeline";
@@ -1224,7 +1225,11 @@ export async function CompanyDetail({
             )}
 
             <Card>
-              <CardHeader className="text-sm font-medium text-text">Record info</CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between gap-2 text-sm font-medium text-text">
+                Record info
+                {/* Who looked after it, and when that changed (owner, 6 Dec 2026 — src/lib/assignments/history.ts). */}
+                <AssignmentHistoryButton kind="company" id={company.id} zone={clock.zone} />
+              </CardHeader>
               <CardContent className="space-y-2 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="text-muted">Source</span>

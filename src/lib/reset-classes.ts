@@ -192,7 +192,7 @@ export const SETUP_MODELS = {
 export const RECORD_MODELS = [
   "AccountVoucher", "AccountVoucherLine", "AccountingSchedule", "AccountingScheduleLine", "AccountsCounter",
   "Activity", "ActivityAward", "ActivityLog", "Announcement", "ApiIdempotency", "OAuthRequest", "AppCallRequest", "AppPairing",
-  "ApprovalRequest", "Asset", "AssetMovement", "AttendanceDay", "AttendanceException", "AttendanceLocation",
+  "ApprovalRequest", "Asset", "AssetMovement", "AssignmentChange", "AttendanceDay", "AttendanceException", "AttendanceLocation",
   "AttendanceRegularisation", "AuditLog", "AutomationEffect", "AutomationEvent", "AutomationEventWait",
   "AutomationRun", "AutomationRunStep", "AutomationUsage", "BankReconciliation", "BankStatementLine",
   "BiometricDeviceAlert", "BiometricPunch", "Booking", "BookingDetail", "Reservation", "CalendarEvent", "CallLog", "Campaign", "Candidate", "CardCampaign",

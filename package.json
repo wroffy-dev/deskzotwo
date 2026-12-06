@@ -549,6 +549,7 @@
     "check:cms": "tsx scripts/check-cms.ts",
     "check:sites": "tsx scripts/check-sites.ts",
     "check:sites-many": "tsx scripts/check-sites-many.ts",
+    "check:assignment-history": "tsx scripts/check-assignment-history.ts",
     "check:site-admin": "tsx scripts/check-site-admin.ts",
     "check:site-pictures": "tsx scripts/check-site-pictures.ts",
     "check:site-elements": "tsx scripts/check-site-elements.ts",

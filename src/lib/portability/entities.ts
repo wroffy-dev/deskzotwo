@@ -643,6 +643,7 @@ export const MODEL_DISPOSITIONS: Record<string, { disposition: ModelDisposition;
     reason:
       "The log of when this instance dumped itself, and to which folder on which machine. It describes the operation of this installation rather than the business — a target system has its own backups, and a filename plus a schema version means nothing over there. The dumps themselves are not in the database and never leave through an export.",
   },
+  AssignmentChange: { disposition: "archive", reason: "History: who looked after each company, customer and lead, and when that changed. Written by the database itself; archived with the audit log it is read beside, never migrated." },
   AuditLog: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },
   BankAccount: { disposition: "specification", reason: "Configuration rather than records. Exported in the workflow specification, which describes the behaviour faithfully enough to rebuild rather than pretending it can be loaded." },
   BankReconciliation: { disposition: "archive", reason: "Immutable history. Exported to the archive bundle rather than migrated: no target CRM has a place for it, and the retention obligation does not move with the software." },

@@ -24638,3 +24638,25 @@ model DepositPolicy {
 
   @@map("deposit_policies")
 }
+
+/// Who looked after a company, customer or lead, and when that changed (owner, 6 Dec 2026 — src/lib/assignments/history.ts).
+/// Written by a database trigger (migration 20261236200000_assignment_history) on every change of a company's account
+/// manager, renewal manager, caller or second-side manager and of a lead's deal owner, however it was made; never by the
+/// app. Who made it is matched from the audit log as the history is read. No foreign keys: it outlives the people and
+/// records it names.
+model AssignmentChange {
+  id         String   @id @default(dbgenerated("(gen_random_uuid())::text"))
+  /// "COMPANY" or "LEAD".
+  entityType String
+  entityId   String
+  /// "ACCOUNT_MANAGER", "RENEWAL_MANAGER", "CALLER", "SIDE_MANAGER" (a company's) or "DEAL_OWNER" (a lead's).
+  role       String
+  /// Null: nobody (it was added, or the place was empty).
+  fromUserId String?
+  /// Null: taken away, nobody now.
+  toUserId   String?
+  changedAt  DateTime @default(now())
+
+  @@index([entityType, entityId, changedAt])
+  @@map("assignment_changes")
+}
