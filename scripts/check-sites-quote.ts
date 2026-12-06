@@ -281,7 +281,8 @@ async function main(): Promise<void> {
   await part("A. The rules", pureChecks);
 
   await part("B. The wiring", () => {
-    const market = src("src/app/platform-site/sites/page.tsx");
+    // The marketplace's cards (and the industry pages') are one component.
+    const market = src("src/app/platform-site/sites/page.tsx") + src("src/components/sites/gallery/design-card.tsx");
     // A design has its own page and an interactive preview (check:sites-templates); both offer the configurator.
     const design = src("src/app/platform-site/sites/[design]/page.tsx");
     const preview = src("src/app/platform-site/sites/[design]/preview/[[...page]]/page.tsx");
@@ -290,7 +291,9 @@ async function main(): Promise<void> {
     const signup = src("src/actions/platform/signup.ts");
     ok("  signup checks it, keeps it on the pending signup, and binds it once the code is entered", /quoteForSignup\(controlDb\(\), quoteReference/.test(signup) && /siteQuoteId: quote\?\.ok \? quote\.quoteId : null/.test(signup) && /bindQuote\(controlDb\(\), pending\.siteQuoteId, tenantId\)/.test(signup));
     ok("the action file is classified (check:module-guards)", /"platform\/sites-configure\.ts": "platform"/.test(src("src/lib/module-actions.ts")));
-    ok("the configurator's own routes are the keys a design may not take", RESERVED_DESIGN_KEYS.every((k) => existsSync(path.join(process.cwd(), "src/app/platform-site/sites", k))));
+    // Words are reserved ahead of their pages too (/sites/features, …), so this asks only that the configurator's own are;
+    // check:sites-console asks that every folder under /sites is.
+    ok("the configurator's own routes are keys a design may not take", (["configure", "quote", "plans", "templates"] as const).every((k) => (RESERVED_DESIGN_KEYS as readonly string[]).includes(k) && existsSync(path.join(process.cwd(), "src/app/platform-site/sites", k))));
     const sql = src("prisma/control/migrations/20261231090000_sites_quotes/migration.sql");
     ok("the migration only adds", !/\bDROP\b/i.test(sql) && !/ALTER TABLE "[a-z_]+" (ALTER|RENAME)/i.test(sql) && /WHERE "active"/.test(sql));
     const actions = src("src/actions/platform/sites-configure.ts");

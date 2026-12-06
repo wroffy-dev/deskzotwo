@@ -26,7 +26,7 @@
 import "dotenv/config";
 import { createHash, randomBytes } from "node:crypto";
 import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import Module from "node:module";
 import path from "node:path";
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
@@ -160,6 +160,9 @@ async function main(): Promise<void> {
     const cat = require("../src/lib/sites/catalogue") as typeof import("../src/lib/sites/catalogue");
     ok("a key is shaped as the catalogue's own rule has it", shared.SITE_KEY.source === cat.TEMPLATE_KEY.source);
     ok("  the words for a bad key", shared.siteKeyProblem("Nova Dental", 60)?.includes("Lower-case") === true && shared.siteKeyProblem("a".repeat(61), 60)?.includes("60") === true && shared.siteKeyProblem("nova-dental", 60) === null);
+    // A design's address is /sites/<key>, beside the site's own pages there: a key that is one of their folders would never open.
+    const own = readdirSync(path.join(process.cwd(), "src/app/platform-site/sites"), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith("[") && !e.name.startsWith("(")).map((e) => e.name);
+    ok("every page folder under /sites is a reserved design key", own.length > 0 && own.every((f) => (shared.RESERVED_DESIGN_KEYS as readonly string[]).includes(f)), own);
     ok("console-shared/sites.ts imports nothing but types — client-safe", src("src/lib/console-shared/sites.ts").split("\n").filter((l) => l.startsWith("import ")).every((l) => l.startsWith("import type ")));
     ok("where a design stands", shared.designStateOf({ active: false, categoryActive: true, offeredVersion: 2 }) === "off-sale" && shared.designStateOf({ active: true, categoryActive: false, offeredVersion: 2 }) === "category-off-sale" && shared.designStateOf({ active: true, categoryActive: true, offeredVersion: null }) === "no-version" && shared.designStateOf({ active: true, categoryActive: true, offeredVersion: 1 }) === "on-offer");
 
