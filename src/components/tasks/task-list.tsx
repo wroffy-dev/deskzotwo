@@ -35,6 +35,8 @@ export type TaskRow = {
   doneAt: Date | string | null;
   createdAt: Date | string;
   assignedTo: { id: string; name: string } | null;
+  /** The others it's shared with besides its assignee, where the list read them (owner, 6 Dec 2026). */
+  coAssignees?: { user: { id: string; name: string } }[];
   createdBy: { id: string; name: string };
   company: { id: string; name: string; companySeq: number } | null;
   lead: { id: string; title: string; leadSeq: number } | null;
@@ -327,7 +329,10 @@ export function TaskList({
                     <div className="text-muted">{task.dueDate ? taskDue(task.dueDate, clock).label : "—"}</div>
                     <div className="mt-1">{dueBadge(task, clock)}</div>
                   </td>
-                  <td className="px-3 py-2.5 text-muted">{task.assignedTo?.name ?? "Unassigned"}</td>
+                  <td className="px-3 py-2.5 text-muted" title={task.coAssignees?.length ? `Shared: ${[task.assignedTo?.name, ...task.coAssignees.map((c) => c.user.name)].filter(Boolean).join(", ")}` : undefined}>
+                    {task.assignedTo?.name ?? "Unassigned"}
+                    {!!task.coAssignees?.length && <span className="text-subtle"> +{task.coAssignees.length}</span>}
+                  </td>
                   {showLinkedRecord && (
                     <td className="px-3 py-2.5 text-muted">
                       <LinkedRecord task={task} />

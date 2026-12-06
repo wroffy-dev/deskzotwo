@@ -184,7 +184,8 @@ export async function syncSystemNotifications(
     !wanted("TASK_OVERDUE", "TASK_DUE")
       ? []
       : db.task.findMany({
-          where: { assignedToUserId: userId, done: false, dueDate: { not: null }, callFollowUp: null },
+          // Theirs, or shared with them (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts): each of them is told.
+          where: { OR: [{ assignedToUserId: userId }, { coAssignees: { some: { userId } } }], done: false, dueDate: { not: null }, callFollowUp: null },
           select: { id: true, title: true, dueDate: true },
         }),
     !wanted("TICKET_SLA_OVERDUE")

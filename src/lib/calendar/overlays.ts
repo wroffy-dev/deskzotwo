@@ -37,7 +37,8 @@ export async function overlaysFor(userId: string, clock: Clock, first: string, l
   if (tasks) {
     // A day picked on the form is midnight UTC; a callback is a moment — a day either side catches both.
     const rows = await db.task.findMany({
-      where: { assignedToUserId: userId, done: false, dueDate: { gte: new Date(from.getTime() - 24 * HOUR), lt: new Date(to.getTime() + 24 * HOUR) } },
+      // Theirs, or shared with them (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts).
+      where: { OR: [{ assignedToUserId: userId }, { coAssignees: { some: { userId } } }], done: false, dueDate: { gte: new Date(from.getTime() - 24 * HOUR), lt: new Date(to.getTime() + 24 * HOUR) } },
       orderBy: { dueDate: "asc" },
       take: 300,
       select: { id: true, title: true, dueDate: true },

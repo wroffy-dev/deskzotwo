@@ -1050,6 +1050,7 @@ model User {
   taskAttachments        TaskAttachment[]          @relation("TaskAttachmentUploader")
   taskTimeLogs           TaskTimeLog[]             @relation("TaskTimeLogger")
   taskStars              TaskStar[]                @relation("TaskStarrer")
+  tasksCoAssigned        TaskCoAssignee[]          @relation("TaskCoAssignee")
   taskReminders          TaskReminder[]            @relation("TaskReminderOwner")
   tvScreensPaired        TvScreen[]                @relation("TvScreenPairedBy")
   taskChallengesMade     TaskChallenge[]           @relation("TaskChallengeCreator")
@@ -6566,6 +6567,9 @@ model Task {
   timeLogs    TaskTimeLog[]
   stars       TaskStar[]
   reminders   TaskReminder[]
+  /// The others it's given to besides `assignedTo` (owner, 6 Dec 2026): one shared task, in each of their
+  /// "My tasks", any of them may work it, and closing it closes it for all (src/lib/tasks/assignees.ts).
+  coAssignees TaskCoAssignee[]
 
   @@index([assignedToUserId])
   @@index([companyId])
@@ -6745,6 +6749,19 @@ model TaskStar {
   @@id([taskId, userId])
   @@index([userId])
   @@map("task_stars")
+}
+
+/// Somebody a task is shared with besides its main assignee (owner, 6 Dec 2026 — src/lib/tasks/assignees.ts).
+model TaskCoAssignee {
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation("TaskCoAssignee", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("task_co_assignees")
 }
 
 /// A goal tasks are grouped under ("Database migration"), with the XP its tasks carry adding up.

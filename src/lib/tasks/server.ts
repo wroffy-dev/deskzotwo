@@ -8,16 +8,46 @@ import { taskAccess } from "@/lib/authz/access";
 import { notifyUser } from "@/lib/notify";
 
 /**
+ * Which of these tasks are shared with this person besides their main assignee (src/lib/tasks/assignees.ts) —
+ * one read for a page of them.
+ */
+export async function coAssignedTo(userId: string, taskIds: readonly string[]): Promise<Set<string>> {
+  if (taskIds.length === 0) return new Set();
+  const rows = await db.taskCoAssignee.findMany({ where: { userId, taskId: { in: [...new Set(taskIds)] } }, select: { taskId: true } });
+  return new Set(rows.map((r) => r.taskId));
+}
+
+/** The tasks given to this person: theirs, or shared with them (owner, 6 Dec 2026) — "My tasks". */
+export function assignedToWhere(userId: string): Prisma.TaskWhereInput {
+  return { OR: [{ assignedToUserId: userId }, { coAssignees: { some: { userId } } }] };
+}
+
+/**
+ * Who a task is shared with besides its main assignee, set to these people. Says who's new to it, to be told.
+ * Asks nothing about who may: the caller has.
+ */
+export async function setCoAssignees(taskId: string, userIds: readonly string[]): Promise<string[]> {
+  const had = new Set((await db.taskCoAssignee.findMany({ where: { taskId }, select: { userId: true } })).map((r) => r.userId));
+  const want = new Set(userIds);
+  const gone = [...had].filter((id) => !want.has(id));
+  const added = [...want].filter((id) => !had.has(id));
+  if (gone.length) await db.taskCoAssignee.deleteMany({ where: { taskId, userId: { in: gone } } });
+  if (added.length) await db.taskCoAssignee.createMany({ data: added.map((userId) => ({ taskId, userId })), skipDuplicates: true });
+  return added;
+}
+
+/**
  * The task, when this person may work it — move it through its stages, tick its steps, attach files and
  * log time: whoever it's assigned to, as long as they can see it, and anybody whose role may change it
  * (owner, 17 Oct 2026: the assignee moves a task along even where their role can't change tasks —
- * changing it still follows the role). Null when they can't.
+ * changing it still follows the role). The others it's shared with work it as its assignee does
+ * (owner, 6 Dec 2026). Null when they can't.
  */
 export async function workableTask(userId: string, id: string) {
   if (typeof id !== "string" || !id) return null;
   const task = await db.task.findFirst({ where: { AND: [{ id }, await taskAccess(userId, "view")] }, omit: ADVANCED });
   if (!task) return null;
-  if (task.assignedToUserId === userId) return task;
+  if (task.assignedToUserId === userId || (await coAssignedTo(userId, [id])).has(id)) return task;
   return (await db.task.count({ where: { AND: [{ id }, await taskAccess(userId, "edit")] } })) > 0 ? task : null;
 }
 
@@ -27,16 +57,17 @@ export async function workableTask(userId: string, id: string) {
  */
 export async function taskRights(userId: string, tasks: readonly { id: string; assignedToUserId: string | null; createdByUserId: string }[]) {
   const ids = tasks.map((t) => t.id);
-  const [editable, deletable, given] = await Promise.all([
+  const [editable, deletable, given, shared] = await Promise.all([
     ids.length ? db.task.findMany({ where: { AND: [{ id: { in: ids } }, await taskAccess(userId, "edit")] }, select: { id: true } }).then((r) => new Set(r.map((t) => t.id))) : new Set<string>(),
     ids.length ? db.task.findMany({ where: { AND: [{ id: { in: ids } }, await taskAccess(userId, "delete")] }, select: { id: true } }).then((r) => new Set(r.map((t) => t.id))) : new Set<string>(),
     givenToWorkAll(userId, tasks),
+    coAssignedTo(userId, ids),
   ]);
   return (task: { id: string; assignedToUserId: string | null; createdByUserId: string }) => {
     const workOnly = given(task);
     return {
       workOnly,
-      canWork: editable.has(task.id) || task.assignedToUserId === userId,
+      canWork: editable.has(task.id) || task.assignedToUserId === userId || shared.has(task.id),
       canChange: editable.has(task.id) && !workOnly,
       canDelete: deletable.has(task.id) && !workOnly,
     };
@@ -45,11 +76,15 @@ export async function taskRights(userId: string, tasks: readonly { id: string; a
 
 /**
  * `onlyWorks` (src/lib/tasks/rules.ts) for many tasks at once: the viewer's downline, read once, and
- * which of the tasks' givers are still here.
+ * which of the tasks' givers are still here. A task shared with the viewer (owner, 6 Dec 2026) is given to
+ * them as its main assignee's is — when its `id` comes with it.
  */
-type GivenShape = { assignedToUserId: string | null; createdByUserId: string };
+type GivenShape = { id?: string; assignedToUserId: string | null; createdByUserId: string };
 export async function givenToWorkAll(userId: string, tasks: readonly GivenShape[]): Promise<(task: GivenShape) => boolean> {
-  const givers = [...new Set(tasks.filter((t) => t.assignedToUserId === userId && t.createdByUserId !== userId).map((t) => t.createdByUserId))];
+  const shared = await coAssignedTo(userId, tasks.flatMap((t) => (t.id ? [t.id] : [])));
+  // One shared with them reads as theirs: the rule asks only whether it's given to them, and by whom.
+  const asMine = (t: GivenShape): GivenShape => (t.id && shared.has(t.id) ? { ...t, assignedToUserId: userId } : t);
+  const givers = [...new Set(tasks.map(asMine).filter((t) => t.assignedToUserId === userId && t.createdByUserId !== userId).map((t) => t.createdByUserId))];
   if (givers.length === 0) return () => false;
   // The workspace's owner changes any task, given to them or not (owner, 17 Oct 2026) — the org chart
   // needn't run up to them for that.
@@ -58,11 +93,11 @@ export async function givenToWorkAll(userId: string, tasks: readonly GivenShape[
     getDownlineUserIds(userId),
     db.user.findMany({ where: { id: { in: givers }, active: true }, select: { id: true } }).then((rows) => new Set(rows.map((r) => r.id))),
   ]);
-  return (task) => onlyWorks(task, userId, downline, active.has(task.createdByUserId));
+  return (task) => onlyWorks(asMine(task), userId, downline, active.has(task.createdByUserId));
 }
 
 /** Whether this person only works this task: given to them by somebody who doesn't report to them. */
-export async function givenToWork(userId: string, task: { assignedToUserId: string | null; createdByUserId: string }): Promise<boolean> {
+export async function givenToWork(userId: string, task: GivenShape): Promise<boolean> {
   return (await givenToWorkAll(userId, [task]))(task);
 }
 
@@ -99,21 +134,27 @@ export const storedDay = (day: string) => new Date(`${day}T00:00:00.000Z`);
  * Moves a task to a status — the one way a task is closed or opened again, whether through the status
  * menu, the board, or the old tick:
  *
- *   · Done and Cancelled set `done`; To do and In progress clear it.
+ *   · Done and Cancelled set `done`; To do and In progress clear it — for everybody it's shared with.
  *   · Done on or before its due day earns its XP for its assignee, unless they set it themselves; any
- *     other move takes an earned XP back.
+ *     other move takes an earned XP back. Shared, it earns for whichever of them finished it (`by`, owner,
+ *     6 Dec 2026), and for the main assignee when somebody else closes it for them.
  *   · A call's follow-up follows its task, as it always has.
  *   · Done, a repeating task makes its next one — once.
  *
  * Asks nothing about who may: the caller has.
  */
-export async function moveTask(taskId: string, status: TaskStatusKey): Promise<{ nextTaskId: string | null } | null> {
+export async function moveTask(taskId: string, status: TaskStatusKey, by?: string): Promise<{ nextTaskId: string | null } | null> {
   const today = (await workspaceClock()).today();
   return db.$transaction(async (tx) => {
-    const task = await tx.task.findUnique({ where: { id: taskId }, omit: ADVANCED, include: { checklist: { orderBy: { sortOrder: "asc" } } } });
+    const task = await tx.task.findUnique({
+      where: { id: taskId },
+      omit: ADVANCED,
+      include: { checklist: { orderBy: { sortOrder: "asc" } }, coAssignees: { orderBy: { createdAt: "asc" }, select: { userId: true } } },
+    });
     if (!task) return null;
     const closing = closes(status);
-    let earns = status === "DONE" && earnsXp(task, today) && task.xpSetById !== task.assignedToUserId;
+    const earner = by && task.coAssignees.some((c) => c.userId === by) ? by : task.assignedToUserId;
+    let earns = status === "DONE" && earnsXp(task, today) && task.xpSetById !== earner;
     // Security audit round three, 14 Nov 2026 (R3-18, low): and a repeat chain earns once a day at most — the
     // occurrence before this one having earned today means this one doesn't.
     if (earns && task.repeatedFromId && !task.xpEarnedAt) {
@@ -127,7 +168,7 @@ export async function moveTask(taskId: string, status: TaskStatusKey): Promise<{
         done: closing,
         doneAt: closing ? (task.done ? task.doneAt : new Date()) : null,
         ...(earns
-          ? { xpEarned: task.xp, xpEarnedById: task.assignedToUserId, xpEarnedAt: task.xpEarnedAt ?? new Date() }
+          ? { xpEarned: task.xp, xpEarnedById: earner, xpEarnedAt: task.xpEarnedAt ?? new Date() }
           : { xpEarned: null, xpEarnedById: null, xpEarnedAt: null }),
       },
     });
@@ -166,6 +207,8 @@ export async function moveTask(taskId: string, status: TaskStatusKey): Promise<{
         repeatUntil: task.repeatUntil,
         repeatedFromId: task.id,
         checklist: { create: task.checklist.map((c) => ({ title: c.title, sortOrder: c.sortOrder })) },
+        // Shared with the same people as this one.
+        coAssignees: { create: task.coAssignees.map((c) => ({ userId: c.userId })) },
       },
       select: { id: true },
     });
@@ -174,16 +217,19 @@ export async function moveTask(taskId: string, status: TaskStatusKey): Promise<{
 }
 
 /**
- * A comment on a task, by `userId` — its maker and its assignee told, whoever of them didn't write it. The comment
+ * A comment on a task, by `userId` — its maker, its assignee and the others it's shared with told, whoever of them
+ * didn't write it. The comment
  * box's (src/actions/task-extras.ts) and the note a move to Cancelled or Need help leaves. Asks nothing about who
  * may: the caller has.
  */
 export async function postTaskComment(task: { id: string; title: string; assignedToUserId: string | null; createdByUserId: string }, userId: string, text: string) {
   const comment = await db.taskComment.create({ data: { taskId: task.id, userId, body: text }, select: { id: true } });
   const name = (await db.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name ?? "Somebody";
-  for (const to of new Set([task.assignedToUserId, task.createdByUserId].filter((v): v is string => !!v && v !== userId))) {
+  const others = (await db.taskCoAssignee.findMany({ where: { taskId: task.id }, select: { userId: true } })).map((c) => c.userId);
+  const assignees = new Set([task.assignedToUserId, ...others].filter((v): v is string => !!v));
+  for (const to of new Set([...assignees, task.createdByUserId].filter((v) => v !== userId))) {
     // Whoever set it finds it under "Set by me"; whoever it's for, on their own list.
-    const link = to === task.assignedToUserId ? "/tasks" : "/tasks?assignedTo=byme";
+    const link = assignees.has(to) ? "/tasks" : "/tasks?assignedTo=byme";
     await notifyUser({ userId: to, type: "TASK_COMMENT", title: `${name} commented on "${task.title}"`, message: text.slice(0, 200), link });
   }
   return comment;

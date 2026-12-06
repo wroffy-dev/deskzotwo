@@ -45,6 +45,7 @@ export async function getTaskPanel(id: string) {
       omit: ADVANCED,
       include: {
         assignedTo: { select: { id: true, name: true, photoUpdatedAt: true } },
+        coAssignees: { orderBy: { createdAt: "asc" }, select: { user: { select: { id: true, name: true, photoUpdatedAt: true } } } },
         createdBy: { select: { id: true, name: true } },
         xpEarnedBy: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
@@ -85,7 +86,7 @@ export async function getTaskPanel(id: string) {
     loggedMinutes: task.timeLogs.reduce((sum, t) => sum + t.minutes, 0),
     viewerId: user.id,
     /** Move it along, tick its steps, attach and log time: whoever it's assigned to, or whose role may change it. */
-    canWork: canEdit || task.assignedToUserId === user.id,
+    canWork: canEdit || task.assignedToUserId === user.id || task.coAssignees.some((c) => c.user.id === user.id),
     /** Change what it is — its details and its steps — and take others' files and comments off. */
     canChange: canEdit && !workOnly,
     canDelete: canDelete && !workOnly,
@@ -130,7 +131,7 @@ export async function deleteChecklistItem(itemId: string): Promise<ActionResult<
   const user = await requireModuleAccess("tasks");
   const item = await itemFor(user.id, itemId, "change");
   if (!item) return { ok: false, error: "That step no longer exists." };
-  const task = await db.task.findUniqueOrThrow({ where: { id: item.taskId }, select: { assignedToUserId: true, createdByUserId: true } });
+  const task = await db.task.findUniqueOrThrow({ where: { id: item.taskId }, select: { id: true, assignedToUserId: true, createdByUserId: true } });
   if (await givenToWork(user.id, task)) return { ok: false, error: ONLY_WORKS };
   await db.taskChecklistItem.delete({ where: { id: item.id } });
   touched();
