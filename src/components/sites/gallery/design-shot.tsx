@@ -1,7 +1,7 @@
 import { SiteView } from "@/components/sites/render";
 import { ScaledSite } from "@/components/sites/studio/preview/scaled";
 import { StudioSite, studioPage } from "@/components/sites/studio/site";
-import { offeredDesign } from "@/lib/sites/gallery";
+import { offeredDesign, previewHref } from "@/lib/sites/gallery";
 import type { HubDesign } from "@/lib/sites/template-hub";
 import { pageAt } from "@/lib/sites/spec";
 
@@ -18,6 +18,9 @@ const SECTIONS_SHOWN = 3;
  * `sections` draws fewer where the box is smaller: the designs' drawings are large, and a page of thumbnails adds up.
  * `page` draws another of its pages (its path, as "treatments"; the front page by default), as the industry pages do
  * to show what a design holds. A page the design doesn't have draws the stand-in.
+ *
+ * Its links point into the design's preview (`base`), a real page kept out of search: on deskzo.com the design's own
+ * paths, such as /shop, are no page at all, and search engines follow the links in a picture as in any other HTML.
  */
 export async function DesignShot({ design, label, phone = false, sections = SECTIONS_SHOWN, page = "" }: { design: HubDesign; label: string; phone?: boolean; sections?: number; page?: string }) {
   const width = phone ? 390 : 1280;
@@ -29,7 +32,7 @@ export async function DesignShot({ design, label, phone = false, sections = SECT
       const top = { ...at, page: { ...at.page, sections: at.page.sections.filter((s) => !s.hidden).slice(0, sections) } };
       return (
         <ScaledSite width={width} height={height} label={label}>
-          <StudioSite doc={t.studio.doc} data={t.studio.data} at={top} mode="demo" storeKey={`deskzo-thumb:${t.key}:${page || "home"}:${phone ? "phone" : "desktop"}`} />
+          <StudioSite doc={t.studio.doc} data={t.studio.data} at={top} mode="demo" base={previewHref(t.key)} storeKey={`deskzo-thumb:${t.key}:${page || "home"}:${phone ? "phone" : "desktop"}`} />
         </ScaledSite>
       );
     }
@@ -39,7 +42,7 @@ export async function DesignShot({ design, label, phone = false, sections = SECT
       const top = { ...home, doc: { ...home.doc, blocks: home.doc.blocks.slice(0, sections) } };
       return (
         <ScaledSite width={width} height={height} label={label}>
-          <SiteView spec={t.spec} page={top} />
+          <SiteView spec={t.spec} page={top} base={previewHref(t.key)} />
         </ScaledSite>
       );
     }

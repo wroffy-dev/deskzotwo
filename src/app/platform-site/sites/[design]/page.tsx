@@ -54,11 +54,13 @@ export default async function DesignDetails({ params }: { params: Promise<Params
   const firstProduct = studio?.data.products[0];
   const abilities = studio ? studioAbilities(studio.doc) : [];
   const premium = t.tier === "PREMIUM";
+  // The pictures' links point into the design's preview (`base`), a real page kept out of search: on deskzo.com the
+  // design's own paths, such as /shop, are no page at all, and search engines read the links in a picture too.
   const site = (mode: "desktop" | "mobile") =>
     studio && home ? (
-      <StudioSite doc={studio.doc} data={studio.data} at={home} mode="demo" storeKey={`deskzo-thumb:${t.key}:${mode}`} />
+      <StudioSite doc={studio.doc} data={studio.data} at={home} mode="demo" base={previewHref(t.key)} storeKey={`deskzo-thumb:${t.key}:${mode}`} />
     ) : v1Home ? (
-      <SiteView spec={t.spec} page={v1Home} />
+      <SiteView spec={t.spec} page={v1Home} base={previewHref(t.key)} />
     ) : null;
 
   return (
