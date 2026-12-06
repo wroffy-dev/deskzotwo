@@ -54,6 +54,12 @@ export type Entitlements = {
    * plans — no limit until it is worked out again.
    */
   storageMb?: number | null;
+  /**
+   * The integrations its plans keep (owner, 4 Dec 2026 — the console decides which integrations a plan keeps, and staff
+   * give or take one for a workspace; src/lib/integrations/catalogue.ts keys). `all`: every one there is. Absent: worked
+   * out before integrations were chosen — every one, until it is worked out again.
+   */
+  integrations?: { all: boolean; keys: string[] };
   /** The plans it came from, by key — for showing, never for deciding. */
   plans: string[];
   /** Its seats are a free trial's (console › Settings): it pays for nothing yet. Absent: they are not. */
@@ -106,6 +112,7 @@ export function parseEntitlements(json: unknown): Entitlements {
     ...leadsOf(e.leads),
     ...(e.connectGuests !== undefined && limit(e.connectGuests) !== undefined ? { connectGuests: limit(e.connectGuests) as number | null } : {}),
     ...(e.storageMb !== undefined && limit(e.storageMb) !== undefined ? { storageMb: limit(e.storageMb) as number | null } : {}),
+    ...integrationsOf(e.integrations),
     plans: Array.isArray(e.plans) ? e.plans.filter((p): p is string => typeof p === "string") : [],
     ...(e.trial === true ? { trial: true } : {}),
     ...(e.inCredits === true ? { inCredits: true as const } : {}),
@@ -115,6 +122,23 @@ export function parseEntitlements(json: unknown): Entitlements {
 /** How many websites the workspace may have on Deskzo Sites. Null: no limit. */
 export function websitesAllowed(e: Entitlements): number | null {
   return e.websites;
+}
+
+/** The integrations as cached, kept only when whole: one unreadable reads as never worked out — every integration. */
+function integrationsOf(raw: unknown): { integrations?: NonNullable<Entitlements["integrations"]> } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const i = raw as Record<string, unknown>;
+  if (typeof i.all !== "boolean" || !Array.isArray(i.keys)) return {};
+  return { integrations: { all: i.all, keys: i.keys.filter((k): k is string => typeof k === "string") } };
+}
+
+/**
+ * Whether this workspace's plans keep the integration (src/lib/integrations/switches.ts asks, with the platform's switch, the
+ * company's and the integration's health). Worked out before integrations were chosen: every one.
+ */
+export function integrationEntitled(entitlements: Entitlements, key: string): boolean {
+  const i = entitlements.integrations;
+  return !i || i.all || i.keys.includes(key);
 }
 
 /** Automate's limits as cached, kept only when whole: one unreadable reads as never worked out (no limit). */

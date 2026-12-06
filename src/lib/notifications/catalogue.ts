@@ -120,6 +120,13 @@ export const NOTIFICATION_CATALOGUE: NotificationDefinition[] = [
   { type: "PAYMENT_RECEIVED_ONLINE", label: "A client paid online", when: "A client pays an invoice through its pay-now link — for the invoice's salesperson and whoever looks after the account.", group: "money" },
   { type: "AI_CREDITS", label: "Deskzo AI credits run low", when: "Four fifths of this month's AI credits are used, or none are left — for whoever manages the plan and billing.", group: "money" },
   { type: "FILING_DUE", label: "A GST or TDS filing is due", when: "GSTR-1, GSTR-3B, a TDS deposit or a TDS return is due in three days, or was missed yesterday, and nobody has marked it filed — for whoever keeps the books.", group: "money", countries: ["IN"] },
+  {
+    // Owner, 4 Dec 2026 — src/lib/integrations/health.ts.
+    type: "INTEGRATION_PAUSED",
+    label: "An integration pauses itself",
+    when: "An integration — IndiaMART, JustDial, MSG91, Zapier and the like — failed five times in a row and is resting before it tries again. For whoever manages settings.",
+    group: "work",
+  },
   { type: "CLOUD_CALLING_ALERT", label: "CallerDesk balance runs low", when: "The business's CallerDesk account is running out of call credits, or its plan is about to end — once a day, for whoever manages settings.", group: "money" },
 
   // ─── People ─────────────────────────────────────────────────────────────────────────────────

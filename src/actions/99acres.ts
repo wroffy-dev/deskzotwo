@@ -44,7 +44,7 @@ export async function settings99acres(): Promise<ActionResult<View99acres>> {
 export async function connect99acresAction(userName: string, password: string): Promise<ActionResult<{ brought: number }>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("99acres"))) return { ok: false, error: integrationOffMessage("99acres") };
+  if (!(await integrationSwitchedOn("99acres"))) return { ok: false, error: await integrationOffMessage("99acres") };
   const saved = await connect(String(userName ?? ""), String(password ?? ""), who.userId);
   if (!saved.ok) return saved;
   await recordAudit({ userId: who.userId, action: "UPDATE", entityType: "NinetyNineAcresConnection", entityId: "default", entityLabel: "99acres connected" });
@@ -88,7 +88,7 @@ export async function pull99acresNow(): Promise<ActionResult<{ brought: number; 
   const done = await pull99acres({ soon: true });
   revalidatePath(PATH);
   if (!done.ran) {
-    if (done.reason === "switched-off") return { ok: false, error: integrationOffMessage("99acres") };
+    if (done.reason === "switched-off") return { ok: false, error: await integrationOffMessage("99acres") };
     if (done.reason === "not-connected") return { ok: false, error: "Connect 99acres first." };
     return { ok: false, error: "99acres allows six reads an hour, and it was read in the last ten minutes — try again shortly." };
   }

@@ -45,7 +45,7 @@ export async function settingsHousing(): Promise<ActionResult<ViewHousing>> {
 export async function connectHousingAction(profileId: string, apiKey: string): Promise<ActionResult<{ brought: number }>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  if (!(await integrationSwitchedOn("housing"))) return { ok: false, error: integrationOffMessage("housing") };
+  if (!(await integrationSwitchedOn("housing"))) return { ok: false, error: await integrationOffMessage("housing") };
   const id = String(profileId ?? "").trim();
   const key = String(apiKey ?? "").trim();
   if (!id || !key || id.length > 200 || key.length > 2000) return { ok: false, error: "Enter both the ID and the API key Housing.com's team gave you." };
@@ -69,7 +69,7 @@ export async function removeHousingKeyAction(): Promise<ActionResult<null>> {
 export async function setHousingPushAction(on: boolean): Promise<ActionResult<null>> {
   const who = await mayManage();
   if ("error" in who) return { ok: false, error: who.error };
-  if (on === true && !(await integrationSwitchedOn("housing"))) return { ok: false, error: integrationOffMessage("housing") };
+  if (on === true && !(await integrationSwitchedOn("housing"))) return { ok: false, error: await integrationOffMessage("housing") };
   await setHousingPush(on === true, who.userId);
   await recordAudit({
     userId: who.userId,
@@ -109,7 +109,7 @@ export async function pullHousingNow(): Promise<ActionResult<{ brought: number; 
   const done = await pullHousing({ soon: true });
   revalidatePath(PATH);
   if (!done.ran) {
-    if (done.reason === "switched-off") return { ok: false, error: integrationOffMessage("housing") };
+    if (done.reason === "switched-off") return { ok: false, error: await integrationOffMessage("housing") };
     if (done.reason === "not-connected") return { ok: false, error: "Add the ID and API key first." };
     return { ok: false, error: "Housing.com was read in the last five minutes. Try again shortly." };
   }

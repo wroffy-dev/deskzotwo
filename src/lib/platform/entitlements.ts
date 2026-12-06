@@ -2,6 +2,7 @@ import type { PlanKind, Prisma } from "@deskzo/control-client";
 import { controlDb } from "@/lib/platform/control-db";
 import { dependentsOf, soldIn, withDependencies, type Entitlements } from "@/lib/entitlements";
 import { MODULE_REGISTRY, getModuleDefinition } from "@/lib/modules";
+import { INTEGRATIONS } from "@/lib/integrations/catalogue";
 import { forgetRegistry } from "@/lib/tenancy/registry";
 import { trialSeats } from "@/lib/platform/settings";
 import { PLAN_LIMITS, type AutomationLimits } from "@/lib/automate/limits";
@@ -74,6 +75,8 @@ export const ENTITLEMENT_PLAN_SELECT = {
   automationConnectors: true,
   storageMb: true,
   modules: { select: { moduleKey: true } },
+  allIntegrations: true,
+  integrations: { select: { integrationKey: true } },
 } as const satisfies Prisma.PlanSelect;
 
 /** A plan's Deskzo Automate limits (prisma/control/schema.prisma `Plan`); left out, they are null. */
@@ -89,8 +92,29 @@ export type EntItem = {
   trial?: boolean;
   /** Charged per person: the quantity is the people bought (the item's price, src/lib/billing/prices.ts). */
   perSeat?: boolean;
-  plan: { key: string; kind: PlanKind; allModules: boolean; seats: number | null; copilotTokens: number | null; customDomains: number | null; websites?: number | null; modules: { moduleKey: string }[] } & PlanAutomation;
+  plan: { key: string; kind: PlanKind; allModules: boolean; seats: number | null; copilotTokens: number | null; customDomains: number | null; websites?: number | null; modules: { moduleKey: string }[] } & PlanAutomation & PlanIntegrations;
 };
+
+/** A plan's integrations (prisma/control/schema.prisma `Plan.allIntegrations`, `PlanIntegration`); left out: every one. */
+type PlanIntegrations = { allIntegrations?: boolean; integrations?: { integrationKey: string }[] };
+
+/**
+ * The integrations a workspace's plans keep (owner, 4 Dec 2026 — "console admin should have control over integration which
+ * to keep and which to turn off"). Every one when its edition (or internal plan) keeps every one — an add-on or bundle
+ * never brings everything by default, only the integrations it lists; with no plan at all, every one, as their modules
+ * still decide. Then staff overrides: given, or taken away whatever the plans say.
+ */
+export function integrationsFrom(items: { plan: { kind: PlanKind } & PlanIntegrations }[], overrides: { integrationKey: string; granted: boolean }[]): { all: boolean; keys: string[] } {
+  const known = new Set(INTEGRATIONS.map((i) => i.key));
+  const everything = items.length === 0 || items.some((i) => BASE_KINDS.includes(i.plan.kind) && i.plan.allIntegrations !== false);
+  const keys = new Set<string>(everything ? known : items.flatMap((i) => (i.plan.allIntegrations === false ? (i.plan.integrations ?? []).map((x) => x.integrationKey) : [])));
+  for (const o of overrides) if (o.granted && known.has(o.integrationKey)) keys.add(o.integrationKey);
+  const taken = overrides.filter((o) => !o.granted).map((o) => o.integrationKey);
+  for (const key of taken) keys.delete(key);
+  // "All" survives only while nothing is taken away; otherwise the list says exactly what is left.
+  if (everything && taken.length === 0) return { all: true, keys: [] };
+  return { all: false, keys: [...keys].filter((k) => known.has(k)).sort() };
+}
 
 type PlanForSum = { kind: PlanKind; seats: number | null; copilotTokens: number | null; customDomains: number | null; websites?: number | null };
 
@@ -227,6 +251,7 @@ export function entitlementsFrom(
   },
   items: EntItem[],
   overrides: { moduleKey: string; granted: boolean }[],
+  integrationOverrides: { integrationKey: string; granted: boolean }[] = [],
 ): Entitlements {
   const everything = items.some((i) => i.plan.allModules);
   // A plan of everything brings every module but those sold separately (owner, 5 Dec 2026 — the paid industry modules
@@ -260,6 +285,7 @@ export function entitlementsFrom(
     automation: automationFrom(tenant, items, onTrial),
     connectGuests: connectGuestsFrom(items),
     storageMb: storageFrom(tenant, items),
+    integrations: integrationsFrom(items, integrationOverrides),
     plans: [...new Set(items.map((i) => i.plan.key))].sort(),
     ...(trialCap !== null ? { trial: true } : {}),
     inCredits: true,
@@ -279,7 +305,7 @@ export async function extraSeatsRunning(tenantId: string, now = new Date()): Pro
 
 export async function computeEntitlements(tenantId: string): Promise<Entitlements> {
   const control = controlDb();
-  const [tenant, items, overrides, trialCap, trialCredits, extraSeats] = await Promise.all([
+  const [tenant, items, overrides, integrationOverrides, trialCap, trialCredits, extraSeats] = await Promise.all([
     control.tenant.findUniqueOrThrow({
       where: { id: tenantId },
       select: {
@@ -301,6 +327,7 @@ export async function computeEntitlements(tenantId: string): Promise<Entitlement
       select: { quantity: true, price: { select: { perSeat: true } }, subscription: { select: { gateway: true, status: true } }, plan: { select: ENTITLEMENT_PLAN_SELECT } },
     }),
     control.tenantModuleOverride.findMany({ where: { tenantId }, select: { moduleKey: true, granted: true } }),
+    integrationOverridesOf(tenantId),
     trialSeats(),
     trialAiCredits(),
     extraSeatsRunning(tenantId),
@@ -309,7 +336,18 @@ export async function computeEntitlements(tenantId: string): Promise<Entitlement
     { ...tenant, trialSeats: trialCap, trialCredits, extraSeats },
     items.map(({ price, subscription, ...item }) => ({ ...item, perSeat: !!price?.perSeat, trial: isFreeTrial(subscription) })),
     overrides,
+    integrationOverrides,
   );
+}
+
+/** Staff's integration overrides for one workspace; none where the table isn't there yet. */
+async function integrationOverridesOf(tenantId: string): Promise<{ integrationKey: string; granted: boolean }[]> {
+  try {
+    return await controlDb().tenantIntegrationOverride.findMany({ where: { tenantId }, select: { integrationKey: true, granted: true } });
+  } catch (err) {
+    if (notMigratedYet(err)) return [];
+    throw err;
+  }
 }
 
 /** Works it out and writes it, where every request for the workspace reads it within the minute. */

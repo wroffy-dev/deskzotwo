@@ -247,7 +247,7 @@ export async function connectCallerdesk(input: unknown): Promise<ActionResult<{ 
   if (error) return { ok: false, error };
   const parsed = connectSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Check the details." };
-  if (!(await providerSwitchedOn("CALLERDESK"))) return { ok: false, error: integrationOffMessage(PROVIDER_INTEGRATION.CALLERDESK) };
+  if (!(await providerSwitchedOn("CALLERDESK"))) return { ok: false, error: await integrationOffMessage(PROVIDER_INTEGRATION.CALLERDESK) };
   const busy = await otherConnected("CALLERDESK");
   if (busy) return { ok: false, error: busy };
   const existing = await db.telephonyConnection.findUnique({ where: { provider: "CALLERDESK" } });
@@ -350,7 +350,7 @@ function knowlarityRefused(err: unknown, channel: KnowlarityChannel): string {
 export async function connectKnowlarity(input: unknown): Promise<ActionResult<{ numbers: string[]; warning: string | null }>> {
   const { user, error } = await settingsUser();
   if (error) return { ok: false, error };
-  if (!(await providerSwitchedOn("KNOWLARITY"))) return { ok: false, error: integrationOffMessage(PROVIDER_INTEGRATION.KNOWLARITY) };
+  if (!(await providerSwitchedOn("KNOWLARITY"))) return { ok: false, error: await integrationOffMessage(PROVIDER_INTEGRATION.KNOWLARITY) };
   const parsed = knowlaritySchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Check the details." };
   const busy = await otherConnected("KNOWLARITY");

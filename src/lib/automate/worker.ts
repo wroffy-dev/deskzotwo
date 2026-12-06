@@ -7,7 +7,8 @@ import { nextDueAt, workTenant, type TenantWork } from "@/lib/automate/engine";
 import { platformPausedForWorker } from "@/lib/automate/switches";
 import { dueWakes, settleWake } from "@/lib/automate/wake";
 import { pruneSent } from "@/lib/automate/sent";
-import { hooksNextDueAt, workApiHooks } from "@/lib/api/hooks/deliver";
+import { withinTime } from "@/lib/integrations/run";
+import { integrationSwitchedOn } from "@/lib/integrations/switches";
 
 /**
  * Deskzo Automate's turn in the platform worker (scripts/platform-worker.ts), every couple of seconds:
@@ -36,12 +37,15 @@ async function workAndSettle(tenant: Tenant, readVersion: number | null, budgetM
   const hooksNext =
     work.skipped === "restoring"
       ? null
-      : await workApiHooks({ budgetMs: Math.min(10_000, budgetMs) })
-          .then(() => hooksNextDueAt())
-          .catch((err) => {
-            console.error("[hooks] posting failed", err instanceof Error ? err.message : err);
-            return new Date(Date.now() + 60_000);
-          });
+      : // Zapier's webhooks (src/lib/api/hooks): their code loaded only when Zapier is on for this workspace, and
+        // time-limited, so a subscriber that hangs never holds up Automate's turn.
+        (await integrationSwitchedOn("zapier"))
+        ? ((await withinTime("[hooks] posting", 20_000, async () => {
+            const hooks = await import("@/lib/api/hooks/deliver");
+            await hooks.workApiHooks({ budgetMs: Math.min(10_000, budgetMs) });
+            return hooks.hooksNextDueAt();
+          })) ?? new Date(Date.now() + 60_000))
+        : null;
   // Being restored: looked at again in a minute, when the restore has likely finished.
   const automateNext = work.skipped === "restoring" ? new Date(Date.now() + 60_000) : work.skipped ? null : await nextDueAt();
   const times = [automateNext, hooksNext].filter((t): t is Date => !!t);

@@ -595,6 +595,8 @@ enum NotificationType {
   CONTACTS_FROM_EMAIL
   /// A biometric terminal went quiet during office hours, or came back (owner, 30 Nov 2026 — src/lib/hr/terminal-watch.ts).
   BIOMETRIC_TERMINAL
+  /// An integration failed five times in a row and paused itself (owner, 4 Dec 2026 — src/lib/integrations/health.ts).
+  INTEGRATION_PAUSED
 }
 
 /// A statutory filing marked done (owner, 29 Oct 2026 — src/lib/compliance/deadlines.ts): GSTR-1 for October, TDS for
@@ -2083,6 +2085,25 @@ model IntegrationSwitch {
   updatedAt   DateTime @updatedAt
 
   @@map("integration_switches")
+}
+
+/**
+ * How an integration has been going in this workspace (owner, 4 Dec 2026 — "if any issue with one plugin it should have no
+ * effect on the workspace"; src/lib/integrations/health.ts): failures in a row, the last error, and a pause after too
+ * many, each pause twice as long as the last — so one failing integration never holds up the others. A row only once
+ * something has failed; a success clears it.
+ */
+model IntegrationHealth {
+  key         String    @id
+  failures    Int       @default(0)
+  lastError   String?
+  lastErrorAt DateTime?
+  lastOkAt    DateTime?
+  pausedUntil DateTime?
+  pauses      Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@map("integration_health")
 }
 
 /// The company's IndiaMART Lead Manager (owner, 4 Dec 2026 — src/lib/indiamart): its Pull API key, kept encrypted with the

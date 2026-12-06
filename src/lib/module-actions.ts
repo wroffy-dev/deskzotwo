@@ -449,6 +449,7 @@ export const ACTION_MODULES: Record<string, ActionScope> = {
   "platform/console-directory.ts": "platform",
   "platform/console-domains.ts": "platform",
   "platform/console-help.ts": "platform",
+  "platform/console-integrations.ts": "platform",
   "platform/console-mail.ts": "platform",
   "platform/console-mail-queue.ts": "platform",
   "platform/console-mail-suppressions.ts": "platform",

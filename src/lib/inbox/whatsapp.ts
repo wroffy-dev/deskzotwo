@@ -68,7 +68,7 @@ export async function whatsappReady(): Promise<boolean> {
 
 export async function sendWhatsApp(message: WhatsAppOutbound): Promise<WhatsAppSent> {
   // Switched off in Settings › Integrations: nothing goes out. What customers send still arrives (receiveWhatsApp).
-  if (!(await integrationSwitchedOn("whatsapp"))) return { ok: false, error: integrationOffMessage("whatsapp") };
+  if (!(await integrationSwitchedOn("whatsapp"))) return { ok: false, error: await integrationOffMessage("whatsapp") };
   if (testSender) return testSender(message);
   const credentials = await whatsappCredentials(message.phoneNumberId);
   if (!credentials) return { ok: false, error: "WhatsApp isn't set up — add the WhatsApp provider in Settings › Mail & messaging." };

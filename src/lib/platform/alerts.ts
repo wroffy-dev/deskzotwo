@@ -33,6 +33,8 @@ import { CLOCK_TOLERANCE_MS } from "@/lib/platform/time-sync";
 import { SPIKE, errorStats } from "@/lib/platform/errors";
 import { WORKER_STALE_MS, workerLastSeen } from "@/lib/platform/worker-heartbeat";
 import { mailQueueStats } from "@/lib/platform/mail/queue";
+import { INTEGRATIONS, integrationOf } from "@/lib/integrations/catalogue";
+import { notMigratedYet } from "@/lib/not-migrated";
 
 /** Mail due and not sent for this long: nothing is sending it. */
 const MAIL_BACKLOG_MS = 15 * 60_000;
@@ -122,7 +124,8 @@ type AlertKind =
   | "errors.new"
   | "worker.stale"
   | "mail.dead"
-  | "mail.backlog";
+  | "mail.backlog"
+  | "integration.paused";
 
 type KindSpec = {
   severity: AlertSeverity;
@@ -183,6 +186,9 @@ const KINDS: Record<AlertKind, KindSpec> = {
   // that nobody has sent for a quarter of an hour (the worker stopped, or every send failing).
   "mail.dead": { severity: "warning", category: "jobs", instance: false },
   "mail.backlog": { severity: "critical", category: "jobs", instance: false },
+  // An integration paused itself in a workspace after failing again and again (src/lib/integrations/health.ts — owner,
+  // 4 Dec 2026), one alert an integration: critical once it's paused in several, when the service itself is likely down.
+  "integration.paused": { severity: "warning", category: "workspaces", instance: false, suffixes: INTEGRATIONS.map((i) => i.key) },
 };
 
 const isKind = (k: string): k is AlertKind => Object.prototype.hasOwnProperty.call(KINDS, k);
@@ -456,6 +462,45 @@ async function mailQueueAlerts({ now }: Ctx): Promise<Alert[]> {
         detail: "Nothing is sending them: the platform worker may have stopped, or every send is failing — see the Mail log.",
         href: "/mail/queue",
         since: q.oldestDue,
+      }),
+    );
+  }
+  return out;
+}
+
+/** From this many workspaces paused on one integration at once, the service itself is likely down. */
+const INTEGRATION_OUTAGE_AT = 3;
+
+async function integrationAlerts({ now }: Ctx): Promise<Alert[]> {
+  let rows: { integrationKey: string; lastError: string | null; lastErrorAt: Date | null; tenant: TenantRef }[];
+  try {
+    rows = await controlDb().tenantIntegrationHealth.findMany({
+      where: { pausedUntil: { gt: now }, tenant: { status: { not: "DEPROVISIONED" } } },
+      orderBy: { lastErrorAt: { sort: "desc", nulls: "last" } },
+      take: 500,
+      select: { integrationKey: true, lastError: true, lastErrorAt: true, tenant: { select: TENANT_REF } },
+    });
+  } catch (err) {
+    if (notMigratedYet(err)) return [];
+    throw err;
+  }
+  const byKey = new Map<string, typeof rows>();
+  for (const r of rows) byKey.set(r.integrationKey, [...(byKey.get(r.integrationKey) ?? []), r]);
+  const out: Alert[] = [];
+  for (const [key, list] of byKey) {
+    if (!integrationOf(key)) continue;
+    const name = integrationOf(key)!.name;
+    const latest = list[0]!;
+    const one = list.length === 1;
+    const oldest = list.reduce<Date | null>((at, r) => (r.lastErrorAt && (!at || r.lastErrorAt < at) ? r.lastErrorAt : at), null);
+    out.push(
+      make("integration.paused", [part(key)], {
+        title: one ? `${name} is paused in ${latest.tenant.name}` : `${name} is paused in ${list.length} workspaces`,
+        detail: `It failed again and again${latest.lastError ? ` — last: ${cleanText(latest.lastError, 160)}` : ""}. It tries again on its own; the rest of each workspace carries on.${list.length >= INTEGRATION_OUTAGE_AT ? " In this many at once the service itself is likely down: switch it off for everyone until it's fixed." : ""}`,
+        href: "/integrations",
+        since: oldest,
+        tenant: one ? latest.tenant : null,
+        severity: list.length >= INTEGRATION_OUTAGE_AT ? "critical" : "warning",
       }),
     );
   }
@@ -914,6 +959,7 @@ async function derive(role: ConsoleRole, now: Date): Promise<Alert[]> {
     ["server errors", errorAlerts],
     ["the platform worker", workerAlerts],
     ["the mail queue", mailQueueAlerts],
+    ["integrations", integrationAlerts],
     ["trials", trialAlerts],
     ["reference syncs", referenceAlerts],
     ["security", securityAlerts],

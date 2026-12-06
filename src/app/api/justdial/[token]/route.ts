@@ -1,7 +1,7 @@
 import { readTextWithin } from "@/lib/http/body";
 import { notMigratedYet } from "@/lib/not-migrated";
 import { moduleAvailableForTenant } from "@/lib/modules-access";
-import { integrationSwitchedOn } from "@/lib/integrations/switches";
+import { integrationReceiving } from "@/lib/integrations/switches";
 import { justdialFields } from "@/lib/justdial/api";
 import { connectionForJustdial, receiveJustdial } from "@/lib/justdial/server";
 
@@ -23,7 +23,7 @@ async function take(request: Request, token: string): Promise<Response> {
   try {
     if (!(await connectionForJustdial(token))) return text("Not found", 404);
     if (!(await moduleAvailableForTenant("leads"))) return text("RECEIVED");
-    if (!(await integrationSwitchedOn("justdial"))) return text("RECEIVED");
+    if (!(await integrationReceiving("justdial"))) return text("RECEIVED");
     const body = request.method === "POST" ? ((await readTextWithin(request, MAX_BODY)) ?? "") : "";
     const fields = justdialFields(new URL(request.url).searchParams, body, request.headers.get("content-type") ?? "");
     const done = await receiveJustdial(fields);

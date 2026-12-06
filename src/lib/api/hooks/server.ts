@@ -91,7 +91,7 @@ async function keyRowOf(actor: ApiActor) {
 
 /** POST /api/v1/hooks — inside the key's API call (src/lib/api/handler.ts). The same event and address again: that hook. */
 export async function subscribeHook(actor: ApiActor, body: Record<string, unknown>): Promise<{ created: boolean; hook: Awaited<ReturnType<typeof hookOut>> }> {
-  if (!(await integrationSwitchedOn(HOOKS_INTEGRATION))) throw new ApiError(403, "integration_off", integrationOffMessage(HOOKS_INTEGRATION));
+  if (!(await integrationSwitchedOn(HOOKS_INTEGRATION))) throw new ApiError(403, "integration_off", await integrationOffMessage(HOOKS_INTEGRATION));
   const input = hookCreateSchema.parse(body);
   const kind = hookEventOf(input.event)!;
   if (!actor.scopes.includes(kind.scope)) {

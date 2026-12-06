@@ -3,7 +3,7 @@ import { clockFor } from "@/lib/time/zone";
 import { workspaceZone } from "@/lib/time/workspace";
 import { appointmentHours, firstName } from "@/lib/whatsapp-uses/catalogue";
 import { sendUse, whatsappUseSetting } from "@/lib/whatsapp-uses/server";
-import { sendSmsUse, smsUseSetting } from "@/lib/msg91/server";
+import { smsCode } from "@/lib/sms/lazy";
 
 const HOUR = 3_600_000;
 
@@ -31,10 +31,12 @@ type Way = {
  * to another time is reminded again for the new one. On the heartbeat. `sent` counts WhatsApps, `texted` SMS.
  */
 export async function runAppointmentReminders(now = new Date()): Promise<{ sent: number; texted: number; reason?: string }> {
-  const [whatsapp, sms] = await Promise.all([whatsappUseSetting("remind.appointment"), smsUseSetting("remind.appointment")]);
+  // SMS's code is loaded only when MSG91 or Twilio is on (src/lib/sms/lazy.ts); trouble reading it never stops the WhatsApp.
+  const smsLib = await smsCode().catch(() => null);
+  const [whatsapp, sms] = await Promise.all([whatsappUseSetting("remind.appointment"), smsLib ? smsLib.smsUseSetting("remind.appointment").catch(() => null) : null]);
   const ways: Way[] = [];
   if (whatsapp?.enabled) ways.push({ name: "WhatsApp", hours: appointmentHours(whatsapp.options), send: (about) => sendUse({ key: "remind.appointment", contactId: null, ...about }) });
-  if (sms?.enabled) ways.push({ name: "SMS", hours: appointmentHours(sms.options), send: (about) => sendSmsUse({ key: "remind.appointment", contactId: null, ...about }) });
+  if (smsLib && sms?.enabled) ways.push({ name: "SMS", hours: appointmentHours(sms.options), send: (about) => smsLib.sendSmsUse({ key: "remind.appointment", contactId: null, ...about }) });
   if (!ways.length) return { sent: 0, texted: 0, reason: "off" };
   const furthest = Math.max(...ways.flatMap((w) => w.hours));
   const bookings = await db.booking.findMany({

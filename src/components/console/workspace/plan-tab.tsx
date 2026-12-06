@@ -17,6 +17,8 @@ import type { PlanPanel, WorkspaceHeader } from "@/lib/platform/workspace-data";
 import { productByKey } from "@/lib/products";
 import { connectorLevelText, type AutomationLimits } from "@/lib/automate/limits";
 import { AddOverrideButton, LimitsButton, ModuleGrid, RemoveOverrideButton } from "./override-dialogs";
+import { WorkspaceIntegrations } from "@/components/console/integrations/integrations-panels";
+import type { WorkspaceIntegrationsView } from "@/lib/platform/integrations-console";
 import { PlansEditor } from "./plans-editor";
 import { McpAccessPanel } from "./mcp-access-panel";
 import type { WorkspaceMcpAccess } from "@/lib/platform/mcp-access-console";
@@ -32,13 +34,27 @@ import type { WorkspaceMcpAccess } from "@/lib/platform/mcp-access-console";
  *   Overrides  managers add and remove them.
  *   Limits     sellers override seats, AI credits, custom domains, storage and Automate's.
  *   Storage    what its files take against its limit, by kind, as last measured — and sellers measure it now.
+ *   Integrations  where it stands with each (Console › Integrations), overrides managers add and remove, and any that
+ *              keep failing here — "Try it now" for those who enter workspaces.
  *
  * A closed workspace shows all of it read-only.
  */
 
 const INTEGER = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 
-export function PlanTab({ header, plan, caps, mcp }: { header: WorkspaceHeader; plan: PlanPanel; caps: Caps; mcp: WorkspaceMcpAccess | null }) {
+export function PlanTab({
+  header,
+  plan,
+  caps,
+  mcp,
+  integrations = null,
+}: {
+  header: WorkspaceHeader;
+  plan: PlanPanel;
+  caps: Caps;
+  mcp: WorkspaceMcpAccess | null;
+  integrations?: WorkspaceIntegrationsView | null;
+}) {
   const tenant = header.tenant;
   const closed = tenant.status === "DEPROVISIONED";
   const canEditPlans = caps.sell && !closed && plan.canSetPlans;
@@ -191,6 +207,12 @@ export function PlanTab({ header, plan, caps, mcp }: { header: WorkspaceHeader; 
           </DataTable>
         )}
       </Panel>
+
+      {integrations && (
+        <Panel title="Integrations" description="What its plans keep, what staff gave or took away, and any that keep failing here. Its company can still switch each off in its own Settings.">
+          <WorkspaceIntegrations tenantId={tenant.id} view={integrations} canOverride={canOverride} canRetry={caps.enter && !closed} />
+        </Panel>
+      )}
     </div>
   );
 }

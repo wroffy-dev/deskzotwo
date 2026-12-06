@@ -15,7 +15,7 @@ import { NOTIFICATION_CATALOGUE } from "@/lib/notifications/catalogue";
  * And a biometric terminal offline or back (owner, 30 Nov 2026): attendance stops reaching Deskzo while it is, and HR
  * may not be looking at the bell.
  */
-export const EMAILED_BY_DEFAULT: ReadonlySet<NotificationType> = new Set<NotificationType>(["PROFORMA_ISSUED", "AI_CREDITS", "RENEWAL_EXPIRING", "LETTER_ISSUED", "COLLECTIONS_WEEKLY", "SMART_LIST_REMINDER", "DESK_REQUEST_UPDATE", "BIOMETRIC_TERMINAL"]);
+export const EMAILED_BY_DEFAULT: ReadonlySet<NotificationType> = new Set<NotificationType>(["PROFORMA_ISSUED", "AI_CREDITS", "RENEWAL_EXPIRING", "LETTER_ISSUED", "COLLECTIONS_WEEKLY", "SMART_LIST_REMINDER", "DESK_REQUEST_UPDATE", "BIOMETRIC_TERMINAL", "INTEGRATION_PAUSED"]);
 
 /**
  * Since when a swept reminder that is emailed by default counts as switched on, where no admin has chosen: the day

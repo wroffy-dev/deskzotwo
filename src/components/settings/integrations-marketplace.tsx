@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Settings2 } from "lucide-react";
 import {
+  retryIntegration,
   setIntegrationEnabled,
   type IntegrationCard,
   type IntegrationState,
@@ -34,7 +35,9 @@ const STATE_BADGE: Record<
 > = {
   connected: { label: "Connected", tone: "green" },
   ready: { label: "Not set up", tone: "blue" },
+  paused: { label: "Paused", tone: "amber" },
   off: { label: "Switched off", tone: "default" },
+  withdrawn: { label: "Off for now", tone: "default" },
   "not-in-plan": { label: "Not in your plan", tone: "amber" },
   soon: { label: "Coming soon", tone: "brand" },
 };
@@ -62,7 +65,7 @@ export function IntegrationsMarketplace({
       byCategory.set(c.category, (byCategory.get(c.category) ?? 0) + 1);
     return {
       all: cards.length,
-      inUse: cards.filter((c) => c.state === "connected").length,
+      inUse: cards.filter((c) => c.state === "connected" || c.state === "paused").length,
       byCategory,
     };
   }, [cards]);
@@ -70,7 +73,7 @@ export function IntegrationsMarketplace({
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return cards.filter((c) => {
-      if (filter === "in-use" && c.state !== "connected") return false;
+      if (filter === "in-use" && c.state !== "connected" && c.state !== "paused") return false;
       if (filter !== "all" && filter !== "in-use" && c.category !== filter)
         return false;
       if (!words.length) return true;
@@ -189,8 +192,21 @@ function IntegrationTile({ card }: { card: IntegrationCard }) {
   const switchable =
     card.state === "connected" ||
     card.state === "ready" ||
+    card.state === "paused" ||
     card.state === "off";
-  const on = card.state === "connected" || card.state === "ready";
+  const on = card.state === "connected" || card.state === "ready" || card.state === "paused";
+
+  function tryNow() {
+    startTransition(async () => {
+      const result = await retryIntegration(card.key);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${card.name} will be tried again straight away.`);
+      router.refresh();
+    });
+  }
 
   async function flip(next: boolean) {
     if (!next) {
@@ -217,7 +233,7 @@ function IntegrationTile({ card }: { card: IntegrationCard }) {
     <Card
       className={cn(
         "flex h-full flex-col p-4",
-        (card.state === "soon" || card.state === "not-in-plan") &&
+        (card.state === "soon" || card.state === "not-in-plan" || card.state === "withdrawn") &&
           "bg-surface-sunken/40",
       )}
     >
@@ -244,6 +260,17 @@ function IntegrationTile({ card }: { card: IntegrationCard }) {
 
       <p className="mt-3 flex-1 text-sm text-muted">{card.summary}</p>
       {card.note && <p className="mt-2 text-xs text-subtle">{card.note}</p>}
+      {card.warning && <p className="mt-2 text-xs text-warning">{card.warning}</p>}
+      {card.state === "paused" && card.mayChange && (
+        <button
+          type="button"
+          onClick={tryNow}
+          disabled={pending}
+          className="mt-2 self-start text-xs font-medium text-brand hover:underline disabled:opacity-50"
+        >
+          Try it now
+        </button>
+      )}
 
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
         {switchable ? (
@@ -261,12 +288,15 @@ function IntegrationTile({ card }: { card: IntegrationCard }) {
           <span className="text-xs text-subtle">
             {card.state === "soon"
               ? "On the way — no switch yet"
-              : "Ask the workspace owner to add it to the plan"}
+              : card.state === "withdrawn"
+                ? "Switched off by Deskzo for now"
+                : "Ask the workspace owner to add it to the plan"}
           </span>
         )}
         {card.settingsHref &&
           card.state !== "soon" &&
-          card.state !== "not-in-plan" && (
+          card.state !== "not-in-plan" &&
+          card.state !== "withdrawn" && (
             <Link
               href={card.settingsHref}
               className="inline-flex h-8 items-center gap-1.5 rounded-base border border-line-strong bg-surface px-3 text-[13px] font-medium text-text shadow-sm transition-colors hover:bg-surface-sunken"

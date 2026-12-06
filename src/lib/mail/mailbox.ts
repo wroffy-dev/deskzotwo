@@ -75,7 +75,7 @@ export async function workplaceAccess(userId: string, force = false): Promise<Ac
   });
   if (!c) return { ok: false, error: "Connect your mailbox first — My profile → Email.", reconnect: true };
   // Switched off by the company, not withdrawn by the person: nothing to reconnect — it works again once it's on.
-  if (!(await integrationSwitchedOn(WORKPLACE_INTEGRATION[c.provider]))) return { ok: false, error: integrationOffMessage(WORKPLACE_INTEGRATION[c.provider]), reconnect: false };
+  if (!(await integrationSwitchedOn(WORKPLACE_INTEGRATION[c.provider]))) return { ok: false, error: await integrationOffMessage(WORKPLACE_INTEGRATION[c.provider]), reconnect: false };
   if (!(await mailProviders()).includes(c.provider)) {
     return { ok: false, error: `Your company doesn't send mail through ${PROVIDER_NAMES[c.provider]} any more. Connect the mailbox it uses from My profile.`, reconnect: true };
   }

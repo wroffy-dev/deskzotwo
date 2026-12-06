@@ -717,7 +717,7 @@ export async function deliverNow(
   // `delivering`: only a provider that puts mail on the wire. Mock "sends" by recording, which is
   // right for a test send and wrong for mail somebody has to receive.
   const kind = options.kind ?? "EMAIL";
-  if (kind === "WHATSAPP" && !(await integrationSwitchedOn("whatsapp"))) return { ok: false, error: integrationOffMessage("whatsapp") };
+  if (kind === "WHATSAPP" && !(await integrationSwitchedOn("whatsapp"))) return { ok: false, error: await integrationOffMessage("whatsapp") };
   const chain = routeFor(await loadProviders(), { kind, messageClass }).filter((p) => !options.delivering || p.key !== "mock");
   if (chain.length === 0) return { ok: false, error: `No ${kind === "WHATSAPP" ? "WhatsApp" : "email"} provider is set up for ${messageClass.toLowerCase()} messages — add one in Settings › Mail & messaging.` };
   let last = "No provider accepted it.";
