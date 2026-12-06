@@ -40,20 +40,21 @@ const load = cache(async (slug: string, path: string[] | undefined) => {
   }
   const page = pageAt(site.spec, wanted);
   if (!page) return null;
-  return { kind: "spec" as const, spec: site.spec, page, blocks: await runAsTenant(site.tenant, () => siteLive(page)) };
+  return { kind: "spec" as const, spec: site.spec, page, searchHidden: site.searchHidden, blocks: await runAsTenant(site.tenant, () => siteLive(page)) };
 });
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug, path } = await params;
   const found = await load(slug, path);
   if (!found) return { title: "Not found", robots: { index: false } };
-  if (found.kind === "studio") return studioMetadata(found.site.doc, found.site.data, found.page, found.product, { origin: found.site.origin });
+  if (found.kind === "studio") return studioMetadata(found.site.doc, found.site.data, found.page, found.product, { origin: found.site.origin }, { searchHidden: found.site.searchHidden });
   const { spec, page } = found;
+  const hidden = page.doc.seo.noindex || found.searchHidden;
   const title = page.doc.seo.title || page.doc.title;
   return {
     title: page.slug === "home" ? `${spec.name} · ${title}` : `${title} · ${spec.name}`,
     description: page.doc.seo.description || undefined,
-    robots: page.doc.seo.noindex ? { index: false } : undefined,
+    robots: hidden ? { index: false } : undefined,
     icons: [],
   };
 }

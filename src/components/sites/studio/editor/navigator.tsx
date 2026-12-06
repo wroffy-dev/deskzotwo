@@ -24,6 +24,7 @@ import {
   ListOrdered,
   MapPin,
   Megaphone,
+  MessageSquareText,
   Package,
   PanelBottom,
   PanelTop,
@@ -259,6 +260,7 @@ const SECTION_ICON: Record<string, LucideIcon> = {
   quote: Quote,
   text: AlignLeft,
   faq: CircleHelp,
+  enquiryForm: MessageSquareText,
   cta: Megaphone,
 };
 export const sectionIcon = (type: string): LucideIcon => SECTION_ICON[type] ?? LayoutGrid;

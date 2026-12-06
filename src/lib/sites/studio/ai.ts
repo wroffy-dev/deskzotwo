@@ -53,7 +53,7 @@ export type SiteEditProposal = {
 // ─── What Deskzo AI may change ─────────────────────────────────────────────────────────────────────────────
 
 /** Sections that take an order, a booking or a payment: their words may change, never whether they are there. */
-export const FLOW_SECTIONS: ReadonlySet<string> = new Set(["productDetail", "checkout", "bookingFlow", "pickupOrder"]);
+export const FLOW_SECTIONS: ReadonlySet<string> = new Set(["productDetail", "checkout", "bookingFlow", "pickupOrder", "enquiryForm"]);
 /** Kinds of field Deskzo AI may write. Pictures are chosen by people; references point at the business's data. */
 const WRITABLE_KINDS: ReadonlySet<string> = new Set(["text", "lines", "action", "select", "toggle", "icon", "list"]);
 /** Switches people change themselves: whether prices show. */

@@ -4,6 +4,7 @@ import { statementPrintSubject } from "@/lib/statements/paths";
 import { edgeAuth } from "@/lib/auth-edge";
 import { classifyUserAgent, isMachineEndpoint, shouldBlockBot, ROBOTS_HEADER } from "@/lib/security/bots";
 import { classifySiteHost, siteRewritePath, SITE_FOLDER, type SiteHost } from "@/lib/sites/host";
+import { ENQUIRY_PATH } from "@/lib/sites/enquiry-form";
 import { permissionsPolicyFor } from "@/lib/security/headers";
 import { getSecurityPolicy } from "@/lib/security/store";
 import { recordBotHit } from "@/lib/security/bot-log";
@@ -251,11 +252,15 @@ function contentSecurityPolicyFor(pathname: string): string | null {
  * A request on a Sites host (src/lib/sites/host.ts): read-only pages, rewritten into the site folder. Headers of
  * its own rather than `harden`'s: a business's website is meant to be found, so no noindex — but the same
  * refusals of framing by others, sniffing, plugins and a foreign <base>.
+ *
+ * One POST is taken: the enquiry form's, at /enquiry.json (owner, 6 Dec 2026 — src/lib/sites/enquiry-form.ts), which
+ * no page address can be. Every other method, at every other address, is refused.
  */
 function siteResponse(req: NextRequest, site: SiteHost, pathname: string): NextResponse {
   const plain = (status: number, text: string) => new NextResponse(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } }) as NextResponse;
   let response: NextResponse;
-  if (req.method !== "GET" && req.method !== "HEAD") response = plain(405, "Method not allowed.");
+  const enquiry = req.method === "POST" && pathname === ENQUIRY_PATH;
+  if (req.method !== "GET" && req.method !== "HEAD" && !enquiry) response = plain(405, "Method not allowed.");
   else if (site.kind !== "site") response = plain(404, "Not found.");
   else {
     const url = req.nextUrl.clone();

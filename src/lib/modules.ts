@@ -800,7 +800,13 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
     description:
       "Your business's website, made from a design for your industry: edit its pages, words and colours, see it on a phone, publish it, and go back to an earlier version whenever you need to.",
     navGroup: "Website",
-    navItems: [{ href: "/site", label: "Website", icon: Globe, permission: ["site.edit", "site.publish"] }],
+    // The website's admin (owner, 6 Dec 2026): Enquiries and Settings are `site.publish`'s — they hold what people sent
+    // and change what the published site does; somebody who only edits the pages sees the Overview.
+    navItems: [
+      { href: "/site", label: "Overview", icon: Globe, permission: ["site.edit", "site.publish"] },
+      { href: "/site/enquiries", label: "Enquiries", icon: Inbox, permission: "site.publish" },
+      { href: "/site/settings", label: "Settings", icon: SlidersHorizontal, permission: "site.publish" },
+    ],
   },
   {
     key: "forms",
