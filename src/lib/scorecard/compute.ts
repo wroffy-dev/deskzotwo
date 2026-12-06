@@ -6,6 +6,7 @@ import { workspaceClock } from "@/lib/time/workspace";
 import { buildRenewalReport } from "@/lib/renewals-report";
 import { TIDY_NOTE } from "@/lib/renewal-tidy";
 import { leadRates, percent } from "@/lib/scorecard/rules";
+import { renewalFulfilled } from "@/lib/renewals";
 
 /**
  * The Sales scorecard's figures, one row a person over a window (owner, 31 Oct 2026). Every figure Targets also
@@ -121,7 +122,8 @@ export async function buildScorecard(db: PrismaClient, people: { id: string; nam
       .filter((r) => r.renewalStageNote !== TIDY_NOTE)
       .map((r) => {
         const price = Number(r.fullTermUnitPrice ?? r.unitPrice ?? 0);
-        const renewed = !!r.renewedBy && r.renewedBy.orderStatus !== "CANCELLED" && r.renewedBy.orderStatus !== "REJECTED";
+        // Renewed once the renewal order is fulfilled (owner, 6 Dec 2026).
+        const renewed = renewalFulfilled(r.renewedBy?.orderStatus);
         return {
           id: r.id,
           endDate: r.endDate!,

@@ -20,7 +20,10 @@ export type BillingOrder = {
   unitPrice: number | null;
   locationId: string | null;
   renewalStage: RenewalStage | null;
+  /** A renewal order is punched: nothing more for this order to bill, fulfilled or not. */
   renewed: boolean;
+  /** That renewal order isn't fulfilled yet, so the list says "Renewal ordered", not "Renewed" (owner, 6 Dec 2026); missing reads as no. */
+  renewalWaiting?: boolean;
   /** Keeps renewing on this plan (16 Nov 2026); missing reads as no. */
   keepRenewing?: boolean;
 };
@@ -57,7 +60,7 @@ export function nextBill(o: BillingOrder | null, today: Date): NextBill {
     // Every part raised: a plan that keeps renewing goes on into the next term, as auto-renew does.
     if (!o.keepRenewing) return { day: null, what: "All parts raised" };
   }
-  if (o.renewed) return { day: null, what: "Renewed" };
+  if (o.renewed) return { day: null, what: o.renewalWaiting ? "Renewal ordered" : "Renewed" };
   if (o.renewalStage === "LOST") return { day: null, what: "Lost — won't renew" };
   if (o.renewalStage === "ON_HOLD") return { day: null, what: "On hold" };
   const renewalDay = new Date(o.endDate!.getTime() + DAY);

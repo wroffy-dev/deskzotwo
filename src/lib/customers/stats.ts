@@ -24,7 +24,7 @@ import { DEFAULT_LOYALTY_RULES, loyaltyTier, topValueThreshold, type LoyaltyRule
  *     currency, as the archive keeps no rate. Last 12 months and the 12 before them the same, by the workspace's days.
  *   · **Orders**: orders not cancelled or refused, add-ons included; **products** the different items among them.
  *   · **Live subscriptions**: a subscription (not an add-on) not ended — or with no end — not renewed, not marked Lost.
- *   · **Renewal rate**: of its subscriptions whose term has ended, those renewed (`renewedBy`, as Renewals says).
+ *   · **Renewal rate**: of its subscriptions whose term has ended, those renewed — a renewal order fulfilled, as Renewals says.
  *   · **Pays in**: average days from an invoice's date to the payment that settled it, invoices paid in full in the last
  *     24 months. **Overdue**: the aging report's own figure (src/lib/receivables/aging.ts) — what is open past due today.
  *   · Only customers (src/lib/companies/roles.ts), not a reseller's end customers; one with nothing bought has no row.
@@ -107,7 +107,7 @@ export async function refreshCustomerStats(opts: { only?: string[]; now?: Date }
         COUNT(*) FILTER (WHERE i."type"::text = 'SUBSCRIPTION' AND cp."parentId" IS NULL AND (cp."endDate" IS NULL OR cp."endDate" >= ${today})
           AND r."id" IS NULL AND (cp."renewalStage" IS NULL OR cp."renewalStage"::text <> 'LOST'))::int AS live,
         COUNT(*) FILTER (WHERE i."type"::text = 'SUBSCRIPTION' AND cp."parentId" IS NULL AND cp."endDate" < ${today})::int AS due,
-        COUNT(*) FILTER (WHERE i."type"::text = 'SUBSCRIPTION' AND cp."parentId" IS NULL AND cp."endDate" < ${today} AND r."id" IS NOT NULL)::int AS renewed,
+        COUNT(*) FILTER (WHERE i."type"::text = 'SUBSCRIPTION' AND cp."parentId" IS NULL AND cp."endDate" < ${today} AND r."orderStatus"::text = 'FULFILLED')::int AS renewed,
         COUNT(*) FILTER (WHERE i."type"::text = 'SUBSCRIPTION' AND cp."parentId" IS NULL AND r."id" IS NULL AND cp."renewalStage"::text = 'LOST'
           AND cp."endDate" >= ${lostFrom} AND cp."endDate" < ${today})::int AS lost
       FROM "company_products" cp

@@ -1,3 +1,5 @@
+import { formatOrderId } from "@/lib/order-id";
+
 export type RenewalStatusKey = "unscheduled" | "expired" | "expiring" | "active";
 
 export type RenewalStatus = {
@@ -52,6 +54,7 @@ export type RenewalStageKey =
   | "NEGOTIATING"
   | "ON_HOLD"
   | "LOST"
+  | "ORDERED"
   | "RENEWED";
 
 export type RenewalStageTone = "default" | "blue" | "amber" | "red" | "green";
@@ -122,11 +125,19 @@ export const RENEWAL_STAGES: RenewalStageMeta[] = [
     hint: "Not renewing. Worth saying why, because that is the part worth reading back later.",
   },
   {
+    // Not in the database's enum: worked out, never pinned (owner, 6 Dec 2026).
+    key: "ORDERED",
+    label: "Order raised",
+    tone: "blue",
+    manualOnly: false,
+    hint: "The renewal order is punched, waiting to be approved or fulfilled.",
+  },
+  {
     key: "RENEWED",
     label: "Renewed",
     tone: "green",
     manualOnly: false,
-    hint: "The renewal order has been punched.",
+    hint: "The renewal order is fulfilled.",
   },
 ];
 
@@ -143,8 +154,10 @@ export const SETTABLE_RENEWAL_STAGES = RENEWAL_STAGES.filter((s) => s.manualOnly
 
 /** What the record already knows, without anybody having to say it. */
 export type RenewalSignals = {
-  /** A renewal order exists and has not been cancelled. */
+  /** The renewal order is fulfilled (`renewalFulfilled`). */
   renewed: boolean;
+  /** A renewal order is punched and still alive, fulfilled or not (a cancelled or refused one lets go: src/lib/renewal-release.ts). */
+  ordered: boolean;
   /** A proposal, proforma or invoice quotes this subscription's next term. */
   quoted: boolean;
   /** A call has been logged against this subscription. */
@@ -162,6 +175,7 @@ export type RenewalSignals = {
  */
 export function deriveRenewalStage(signals: RenewalSignals): RenewalStageKey {
   if (signals.renewed) return "RENEWED";
+  if (signals.ordered) return "ORDERED";
   if (signals.quoted) return "QUOTED";
   if (signals.contacted) return "CONTACTED";
   if (signals.taskRaised) return "TASK_RAISED";
@@ -172,8 +186,8 @@ export type ResolvedRenewalStage = RenewalStageMeta & {
   /** Where the answer came from, so the screen can say "set by Priya" rather than implying the app knew. */
   source: "auto" | "manual";
   /**
-   * Set when a pinned stage was ignored because the renewal has since been punched, so the screen
-   * can explain the discrepancy instead of silently contradicting what somebody typed.
+   * Set when a pinned stage was ignored because the renewal has since been punched (Order raised or
+   * Renewed), so the screen can explain the discrepancy instead of silently contradicting what somebody typed.
    */
   supersededManual?: RenewalStageKey;
 };
@@ -196,8 +210,8 @@ export function resolveRenewalStage(params: {
   const derived = deriveRenewalStage(params.signals);
 
   if (params.override && params.override !== derived) {
-    if (derived === "RENEWED") {
-      return { ...renewalStageMeta("RENEWED"), source: "auto", supersededManual: params.override };
+    if (derived === "RENEWED" || derived === "ORDERED") {
+      return { ...renewalStageMeta(derived), source: "auto", supersededManual: params.override };
     }
     return { ...renewalStageMeta(params.override), source: "manual" };
   }
@@ -205,4 +219,26 @@ export function resolveRenewalStage(params: {
   // A pin that agrees with the evidence is reported as derived: it is no longer doing any work, and
   // calling it manual would attribute to a person something the record says anyway.
   return { ...renewalStageMeta(derived), source: "auto" };
+}
+
+// ─── The renewal order ────────────────────────────────────────────────────────
+
+/**
+ * Whether a renewal order has renewed its subscription (owner, 6 Dec 2026): only once it is fulfilled. Punched, it is
+ * waiting for approval; approved, it is still to be fulfilled — neither is a renewal yet, and the screens, the stage and
+ * the reports that say "Renewed" all ask this. What only asks whether a renewal order exists — the reminders, Renew and
+ * Quote refusing a second one, auto-renew — still goes by the link (`renewedBy`).
+ */
+export function renewalFulfilled(orderStatus: string | null | undefined): boolean {
+  return orderStatus === "FULFILLED";
+}
+
+export type RenewalOrderNote = { text: string; renewed: boolean; tone: "success" | "warning" | "info" };
+
+/** What a subscription says about its renewal order: "Renewed — O-123", "Awaiting approval — O-123" or "Approved, not fulfilled — O-123". */
+export function renewalOrderNote(order: { orderSeq: number; orderStatus: string }): RenewalOrderNote {
+  const id = formatOrderId(order.orderSeq);
+  if (renewalFulfilled(order.orderStatus)) return { text: `Renewed — ${id}`, renewed: true, tone: "success" };
+  if (order.orderStatus === "PENDING_APPROVAL") return { text: `Awaiting approval — ${id}`, renewed: false, tone: "warning" };
+  return { text: `Approved, not fulfilled — ${id}`, renewed: false, tone: "info" };
 }

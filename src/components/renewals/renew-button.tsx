@@ -107,7 +107,7 @@ export function RenewButton({ companyProductId }: { companyProductId: string }) 
         ) : data.alreadyRenewed ? (
           <div className="space-y-4">
             <p className="text-sm text-text">
-              Already renewed by{" "}
+              {data.alreadyRenewed.status === "FULFILLED" ? "Already renewed by" : "Its renewal order, not yet fulfilled:"}{" "}
               <span className="font-mono">{formatOrderId(data.alreadyRenewed.orderSeq)}</span>{" "}
               <Badge tone="blue">{data.alreadyRenewed.status.toLowerCase().replaceAll("_", " ")}</Badge>
             </p>

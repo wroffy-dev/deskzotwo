@@ -57,6 +57,7 @@ import {
   type Tone,
   type WidgetResult,
 } from "@/lib/dashboard/charts";
+import { renewalFulfilled } from "@/lib/renewals";
 
 /**
  * The figures behind the dashboard's charts and headline cards. Server only.
@@ -773,7 +774,8 @@ async function read(ctx: DashboardContext, spec: ChartSpec, w: Window): Promise<
       });
       const rows = subs.map((s) => ({
         month: s.endDate!.toISOString().slice(0, 7),
-        renewed: !!s.renewedBy && s.renewedBy.orderStatus !== "CANCELLED" && s.renewedBy.orderStatus !== "REJECTED",
+        // Renewed once the renewal order is fulfilled (owner, 6 Dec 2026).
+        renewed: renewalFulfilled(s.renewedBy?.orderStatus),
         size: sizeGroup(s.company.employeeCount),
       }));
       const { overall, bySize } = retentionSeries(rows, months);

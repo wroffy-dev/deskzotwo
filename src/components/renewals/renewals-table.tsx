@@ -13,6 +13,7 @@ import { formatCalendarDay } from "@/lib/time/zone";
 import { formatOrderId } from "@/lib/order-id";
 import { companyPath } from "@/lib/record-links";
 import { daysUntil, getRenewalStatus } from "@/lib/renewals";
+import { RenewalOrderLine, renewalOrderPill } from "@/components/renewals/renewal-order-note";
 import { formatCurrency } from "@/lib/utils";
 import { Ago } from "@/components/ui/ago";
 import { CustomerNoticeButton } from "@/components/marketing/customer-notice-button";
@@ -191,7 +192,9 @@ export function RenewalsTable({
       <Card className="divide-y divide-line p-0 lg:hidden">
         {renewals.map((r) => {
           const left = r.endDate ? daysUntil(new Date(r.endDate)) : null;
-          const leftTone = r.renewedBy ? "bg-success-bg text-success" : left === null ? "bg-surface-sunken text-muted" : left <= 7 ? "bg-danger-bg text-danger" : left <= 30 ? "bg-warning-bg text-warning" : "bg-surface-sunken text-muted";
+          // Its renewal order, where it has one: "Renewed" only once fulfilled (owner, 6 Dec 2026).
+          const pill = r.renewedBy ? renewalOrderPill(r.renewedBy) : null;
+          const leftTone = pill ? pill.className : left === null ? "bg-surface-sunken text-muted" : left <= 7 ? "bg-danger-bg text-danger" : left <= 30 ? "bg-warning-bg text-warning" : "bg-surface-sunken text-muted";
           const who = r.endCustomer ?? r.company;
           const manager = r.renewalManager?.name ?? r.company.owner?.name ?? "Nobody";
           return (
@@ -203,7 +206,7 @@ export function RenewalsTable({
                     {who.name}
                   </CompanyLink>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${leftTone}`} suppressHydrationWarning>
-                    {r.renewedBy ? "Renewed" : left === null ? "No end" : left < 0 ? `Ended ${-left}d ago` : left === 0 ? "Today" : `${left} days`}
+                    {pill ? pill.text : left === null ? "No end" : left < 0 ? `Ended ${-left}d ago` : left === 0 ? "Today" : `${left} days`}
                   </span>
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted">
@@ -398,11 +401,7 @@ export function RenewalsTable({
                     {cols.show("status") && (
                       <td data-col="status" className="px-4 py-2.5">
                         <Badge tone={status.tone}>{status.label}</Badge>
-                        {r.renewedBy && (
-                          <span className="mt-0.5 block text-[11px] text-success">
-                            Renewed — {formatOrderId(r.renewedBy.orderSeq)}
-                          </span>
-                        )}
+                        {r.renewedBy && <RenewalOrderLine order={r.renewedBy} />}
                       </td>
                     )}
                     {cols.show("stage") && (
