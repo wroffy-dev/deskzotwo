@@ -411,6 +411,7 @@ async function main() {
       statements.length === 12 && statements.every((s) => /IF NOT EXISTS/.test(s)),
       statements.filter((s) => !/IF NOT EXISTS/.test(s)),
     );
+    ok("a server not migrated yet never asks for the new column", read("src/lib/tenancy/clients.ts").includes("site: { offline: true, featuresOff: true, takes: true }"));
     const reset = read("src/lib/reset-classes.ts");
     const entities = read("src/lib/portability/entities.ts");
     ok("the models are records for a reset", reset.includes('"SiteOrder", "SiteBooking"'));
