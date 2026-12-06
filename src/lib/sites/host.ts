@@ -1,6 +1,6 @@
-import { normaliseHost } from "@/lib/tenancy/host";
+import { normaliseHost, protocolFor } from "@/lib/tenancy/host";
 import { PLATFORM_HOSTS, SLUG_PATTERN } from "@/lib/workspace-names";
-import { checkNewSiteKey, PRIMARY_SITE_KEY } from "@/lib/sites/keys";
+import { checkNewSiteKey, PRIMARY_SITE_KEY, siteHostLabel } from "@/lib/sites/keys";
 
 /**
  * Deskzo Sites' own domain (owner, 4 Dec 2026: "deskzo.site"), set as SITES_DOMAIN. Unset: no host is a
@@ -42,6 +42,18 @@ export function classifySiteHost(host: string, env: NodeJS.ProcessEnv = process.
   if (labels.length === 1) return { kind: "site", slug, siteKey: PRIMARY_SITE_KEY, host };
   const key = checkNewSiteKey(labels[0]);
   return key.ok ? { kind: "site", slug, siteKey: key.key, host } : { kind: "siteRoot", host };
+}
+
+/**
+ * A website's public address, as visitors type it: "https://acme.deskzo.site", "https://bakery.acme.deskzo.site". Null
+ * where Sites is off on this server (no SITES_DOMAIN). On a development server, with the port the app answers on.
+ */
+export function publicSiteUrl(workspaceSlug: string, siteKey: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const domain = sitesDomain(env);
+  if (!domain) return null;
+  const port = env.PLATFORM_PORT?.trim();
+  const host = `${siteHostLabel(workspaceSlug, siteKey)}.${domain}${port ? `:${port}` : ""}`;
+  return `${protocolFor(host)}://${host}`;
 }
 
 /** The folder the site pages are rendered from. It answers on Sites' hosts only (src/proxy.ts). */

@@ -479,6 +479,25 @@ export const SECTIONS = {
     layouts: LAYOUT(["accordion", "Open one at a time"], ["twoColumn", "Heading beside the questions"]),
     fresh: () => ({ eyebrow: "", heading: "Questions", intro: "", items: [{ q: "A question people ask?", a: "The answer." }] }),
   },
+  // Owner, 6 Dec 2026 (Website › Enquiries, src/lib/sites/enquiries.ts): on the published site what it sends becomes a
+  // lead; in a preview it ends in a sample confirmation and sends nothing.
+  enquiryForm: {
+    type: "enquiryForm",
+    label: "Enquiry form",
+    description: "Name, phone or email, and a message. On the published site each one becomes a lead and is listed in Website › Enquiries.",
+    group: "Action",
+    single: true,
+    fields: [
+      eyebrow,
+      heading("Heading", 100),
+      intro,
+      { key: "askMessage", label: "Ask what they need", kind: "toggle" },
+      { key: "button", label: "Button words", kind: "text", max: 40 },
+      { key: "thanks", label: "After sending", kind: "text", max: 240, multiline: true, help: "What visitors read once it's sent." },
+    ],
+    layouts: LAYOUT(["card", "A form in a card"], ["split", "Beside your contact details"]),
+    fresh: () => ({ eyebrow: "", heading: "Send us a message", intro: "Leave your number or email and we'll get back to you.", askMessage: true, button: "Send", thanks: "" }),
+  },
   cta: {
     type: "cta",
     label: "Call to action",

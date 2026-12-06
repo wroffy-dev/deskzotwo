@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowRight, ChevronDown, Clock, Mail, MapPin, Phone } from "lucide-react";
+import { ArrowRight, ChevronDown, Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { productById, productsFor, rupees, type Person, type Service } from "@/lib/sites/studio/data";
 import { type Device, type Section, type SectionStyle, type SectionType, sectionDef } from "@/lib/sites/studio/schema";
 import { alignClasses, blockClasses, fadeClasses, headingClasses, hideClasses, isCentered, justifyClasses, onlyOnClasses, padClasses, toneVars, widthClass } from "@/components/sites/studio/style";
@@ -10,6 +10,7 @@ import { ProductBuy, ProductGallery } from "@/components/sites/studio/demo/produ
 import { Checkout } from "@/components/sites/studio/demo/checkout";
 import { Booking } from "@/components/sites/studio/demo/booking";
 import { Pickup } from "@/components/sites/studio/demo/pickup";
+import { EnquiryForm } from "@/components/sites/studio/demo/enquiry";
 
 /**
  * Every section of a version-2 site, drawn from its props and style (src/lib/sites/studio/schema.ts SECTIONS) and the
@@ -671,6 +672,70 @@ const pickupOrder: Render = (c, s) => (
   </Inner>
 );
 
+// ─── Enquiries ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The enquiry form (owner, 6 Dec 2026 — src/lib/sites/enquiry-form.ts): in a card, or beside the business's phone, email
+ * and WhatsApp. What it sends becomes a lead on the published site only.
+ */
+const enquiryForm: Render = (c, s) => {
+  const st = s.style;
+  const p = s.props;
+  const b = c.data.business;
+  const form = (
+    <EnquiryForm
+      sectionId={s.id}
+      page={c.page.slug}
+      askMessage={p.askMessage !== false}
+      button={str(p.button)}
+      thanks={str(p.thanks)}
+      buttonField={fld(c, "button")}
+    />
+  );
+  if ((st.layout ?? "card") === "split") {
+    const whatsapp = b.whatsapp.replace(/\D/g, "");
+    return (
+      <Inner width={widthClass(st.width, "wide")} className={padClasses(st, PAD)}>
+        <div className="grid gap-10 @3xl:grid-cols-2 @3xl:items-start">
+          <div className="space-y-6">
+            <Head c={c} s={s} />
+            <ul className="space-y-1 text-[var(--s-muted)]">
+              {b.phone && (
+                <li>
+                  <a href={`tel:${b.phone.replace(/\s/g, "")}`} className="inline-flex min-h-11 items-center gap-2 underline-offset-4 hover:underline">
+                    <Phone className="h-4 w-4 text-[var(--s-accent)]" aria-hidden="true" /> {b.phone}
+                  </a>
+                </li>
+              )}
+              {b.email && (
+                <li>
+                  <a href={`mailto:${b.email}`} className="inline-flex min-h-11 items-center gap-2 underline-offset-4 hover:underline">
+                    <Mail className="h-4 w-4 text-[var(--s-accent)]" aria-hidden="true" /> {b.email}
+                  </a>
+                </li>
+              )}
+              {whatsapp && (
+                <li>
+                  <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 underline-offset-4 hover:underline">
+                    <MessageCircle className="h-4 w-4 text-[var(--s-accent)]" aria-hidden="true" /> WhatsApp<span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                </li>
+              )}
+            </ul>
+          </div>
+          {form}
+        </div>
+      </Inner>
+    );
+  }
+  return (
+    <Inner width={widthClass(st.width, "narrow")} className={padClasses(st, PAD)}>
+      <Head c={c} s={s} center className="mb-8" />
+      {form}
+    </Inner>
+  );
+};
+
 // ─── Story ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 const story: Render = (c, s) => {
@@ -967,6 +1032,7 @@ const RENDER: Record<SectionType, Render> = {
   quote,
   text,
   faq,
+  enquiryForm,
   cta,
 };
 

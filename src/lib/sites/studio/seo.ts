@@ -57,12 +57,13 @@ export function pageUrl(origin: string, page: Pick<DocPage, "slug">, product?: P
   return `${origin}${product ? `/${page.slug}/${product.slug}` : pageHref(page)}`;
 }
 
-export function studioMetadata(doc: SiteDoc, data: SiteData, page: DocPage, product: Product | null, at: SiteAddress): Metadata {
+export function studioMetadata(doc: SiteDoc, data: SiteData, page: DocPage, product: Product | null, at: SiteAddress, opts: { searchHidden?: boolean } = {}): Metadata {
   const pageTitle = product ? product.name : page.seo.title || page.title;
   const title = page.slug === "home" ? `${doc.name} · ${pageTitle}` : `${pageTitle} · ${doc.name}`;
   const description = clip(product ? product.tagline || str(product.description[0]) : page.seo.description || leadText(page) || doc.chrome.footer.blurb, 160) || undefined;
   const url = pageUrl(at.origin, page, product);
-  const indexed = !data.sample && !transactionalPage(page);
+  // Kept out of search engines by Website › Settings, as a site still on its sample details is.
+  const indexed = !data.sample && !opts.searchHidden && !transactionalPage(page);
   return {
     title: { absolute: title },
     description,
@@ -148,9 +149,9 @@ export function scriptJson(value: unknown): string {
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Every page a visitor can reach but checkout, and each product's page, for /sitemap.xml. Empty while the details are samples. */
-export function studioSitemap(doc: SiteDoc, data: SiteData, at: SiteAddress, publishedAt: Date): string {
+export function studioSitemap(doc: SiteDoc, data: SiteData, at: SiteAddress, publishedAt: Date, opts: { searchHidden?: boolean } = {}): string {
   const urls: string[] = [];
-  if (!data.sample) {
+  if (!data.sample && !opts.searchHidden) {
     for (const p of doc.pages) {
       if (transactionalPage(p)) continue;
       if (p.kind === "product") for (const prod of data.products) urls.push(pageUrl(at.origin, p, prod));

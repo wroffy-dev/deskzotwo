@@ -21,6 +21,9 @@ import { runAsTenant } from "@/lib/tenancy/resolve";
  *
  * With either comes the workspace (`tenant`), for what a page reads as the workspace when it is drawn: a business's own
  * blocks and sections (src/lib/sites/live-blocks.ts). Server-side only: never handed to the page's client parts.
+ *
+ * And which website it is (`key`), and whether Website › Settings keeps it out of search engines (`searchHidden`,
+ * owner 6 Dec 2026): its pages then say noindex, its robots.txt is shut and its sitemap is empty.
  */
 
 /** The site's own address, as visitors and search engines see it. */
@@ -40,8 +43,9 @@ export const findLiveSite = cache(async (slug: string) => {
   const key = site.siteKey;
   if (key !== PRIMARY_SITE_KEY && !siteWithinPlan(await runAsTenant(tenant, () => listSites(db)), key, websitesAllowed(tenant.entitlements))) return null;
   const origin = siteOrigin(host, h.get("x-forwarded-proto"));
-  const studio = await runAsTenant(tenant, () => liveStudio(db, key));
-  if (studio) return { kind: "studio" as const, origin, tenant, ...studio };
+  const [studio, settings] = await runAsTenant(tenant, () => Promise.all([liveStudio(db, key), db.site.findUnique({ where: { key }, select: { searchHidden: true } })]));
+  const searchHidden = settings?.searchHidden === true;
+  if (studio) return { kind: "studio" as const, origin, tenant, key, searchHidden, ...studio };
   const live = await runAsTenant(tenant, () => liveSpec(db, key));
-  return live ? { kind: "spec" as const, origin, tenant, spec: live.spec } : null;
+  return live ? { kind: "spec" as const, origin, tenant, key, searchHidden, spec: live.spec } : null;
 });

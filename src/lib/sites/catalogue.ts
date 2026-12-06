@@ -263,6 +263,7 @@ const ABILITIES: Record<string, string> = {
   pickupOrder: "Order for pickup",
   menu: "Visual menu",
   faq: "Questions and answers",
+  enquiryForm: "Enquiry form",
 };
 
 /** What a version-2 design lets visitors do, in words ("Online booking", "Bag and checkout"). */

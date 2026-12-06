@@ -24377,6 +24377,11 @@ model Site {
   publishedAt        DateTime?
   /// What publishing waits for, if anything: "plan" for a premium version-2 design started before it was bought.
   publishNeeds       String?
+  /// Website › Settings (owner, 6 Dec 2026 — src/lib/sites/enquiries.ts): who the enquiry form's leads go to; null: the
+  /// lead assignment rules, as any website enquiry.
+  enquiryOwnerUserId String?
+  /// Website › Settings: kept out of search engines (noindex, robots.txt shut, an empty sitemap) though published.
+  searchHidden       Boolean  @default(false)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -24385,6 +24390,37 @@ model Site {
   snapshots SiteDraftSnapshot[]
 
   @@map("sites")
+}
+
+/// What a website's enquiry form sent (owner, 6 Dec 2026 — Website › Enquiries, src/lib/sites/enquiries.ts): one row per
+/// enquiry, kept with the lead it made, so each website shows its own. `siteKey` rather than a relation: an enquiry
+/// stays when its website is taken away, as its lead does.
+model SiteEnquiry {
+  id          String   @id @default(cuid())
+  seq         Int      @unique @default(autoincrement())
+  siteKey     String
+  /// The same enquiry sent twice the same day (a double click, a retry) is kept once: its fingerprint.
+  enquiryKey  String   @unique
+  /// The page's address it was sent from ("" for the home page), and the form section's id.
+  page        String   @default("")
+  sectionId   String   @default("")
+  name        String
+  phone       String?
+  email       String?
+  message     String?
+  /// created (a lead), contact (no Leads in the plan: the contact only), reseller, refused or failed.
+  outcome     String
+  leadId      String?
+  contactId   String?
+  note        String?
+  /// A keyed digest of the sender's address and the day (src/lib/crypto.ts digestSecret), for how many one sender may
+  /// send. Never the address itself.
+  senderHash  String
+  receivedAt  DateTime @default(now())
+
+  @@index([siteKey, receivedAt])
+  @@index([senderHash, receivedAt])
+  @@map("site_enquiries")
 }
 
 /// A published version of the website: frozen, numbered 1, 2, 3… Publishing makes one; a rollback points

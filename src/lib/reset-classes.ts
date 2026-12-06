@@ -292,6 +292,8 @@ export const RECORD_MODELS = [
   "MagicbricksEnquiry",
   // Which Housing.com enquiries were brought in (src/lib/housing): with the leads they made.
   "HousingEnquiry",
+  // What a website's enquiry form sent (src/lib/sites/enquiries.ts): with the leads they made.
+  "SiteEnquiry",
   // What happened, waiting to be posted to webhook subscriptions, and the posts' log (src/lib/api/hooks): with the records.
   "ApiHookEvent", "ApiHookDelivery",
   // How each integration has been going, and whether it's paused (src/lib/integrations/health.ts): a log — a reset

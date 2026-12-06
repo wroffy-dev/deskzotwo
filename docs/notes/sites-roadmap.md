@@ -56,10 +56,12 @@ Candidates to reuse are listed below. Read each one before building on it; none 
   - A bakery's pickup slot becomes an order with a pickup time; the daily cut-off and notice rules are already in the design.
   - A dental booking becomes an appointment request in the booking module, which the clinic confirms.
 - **Forms and messages.**
-  - Contact forms create CRM leads, with spam protection and a rate limit.
+  - Contact forms create CRM leads, with spam protection and a rate limit. **Done 6 Dec 2026:** the editor's Enquiry form section posts to `/enquiry.json` on the site's host; each enquiry becomes a lead marked Website and is listed in Website › Enquiries (`src/lib/sites/enquiries.ts`, `check:site-admin`).
   - Confirmations go out by email and WhatsApp through what the CRM already sends, and only with the customer's consent.
 
 ### Phase 2: running the shop (site admin at `/site`)
+
+**Started 6 Dec 2026** (owner: "website should be a separate menu not under marketing"): Website is its own section of the menu, under CRM, with Overview (`/site`), Enquiries (`/site/enquiries`) and Settings (`/site/settings`: the name here, the address, who enquiries go to, kept out of search engines). Enquiries and Settings need `site.publish`.
 
 - Orders, bookings and customers, as lists with their status.
 - Selling rules: discount codes, delivery zones and charges, GST on each item, invoices from the CRM's documents.
@@ -196,7 +198,7 @@ How it is switched: the `site_pro` module. Adding it to plans (`Plan`/`PlanPrice
 1. Real orders, payments and bookings (Phase 1), on test keys first.
 2. The purchase of a premium design clears `publishNeeds`. This is the configure and quote flow, owned by the plans work.
 3. `site_pro` added to plans.
-4. Site admin at `/site` and the business-data editor.
+4. Site admin at `/site` (Overview, Enquiries and Settings done 6 Dec 2026; orders, bookings and the business-data editor to come), and custom domains.
 5. The gallery and the admin console showing v2 designs, then synced to the admin repo (`ops.ts`, `crm-sync.json`).
 6. Uploads and the media library, with the security rules in section 5.
 7. Production `SITES_DOMAIN`, wildcard TLS, and custom domains.

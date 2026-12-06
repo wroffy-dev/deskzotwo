@@ -43,6 +43,8 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
   if (siteHost?.kind === "site") {
     const site = await findLiveSite(siteHost.slug);
     if (!site) return { rules: closedRobotsRules() };
+    // Kept out of search engines by Website › Settings (owner, 6 Dec 2026): shut, as a site on its sample details is.
+    if (site.searchHidden) return { rules: closedRobotsRules() };
     return site.kind === "studio" ? siteRobotsRules({ sample: site.data.sample, origin: site.origin, sitemap: true }) : siteRobotsRules({ sample: false, origin: site.origin, sitemap: false });
   }
   if (typeof host === "string" && classifyHost(host).kind === "root") {
